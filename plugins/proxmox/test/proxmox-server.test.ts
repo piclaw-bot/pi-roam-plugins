@@ -294,6 +294,11 @@ it("normalizes Proxmox URLs, API paths, token formats, progressive discovery, an
 	const help = getProxmoxWorkflowHelp("vm.snapshot.create", { includeExamples: true });
 	assert.equal(help.mutating, true);
 	assert.equal(help.destructive, false);
+
+	// The node fetches the URL itself (hypervisor-network SSRF + disk fill), so this is destructive-tier.
+	const downloadHelp = getProxmoxWorkflowHelp("storage.download_url");
+	assert.equal(downloadHelp.mutating, true);
+	assert.equal(downloadHelp.destructive, true);
 	assert.equal(help.examples?.length, 1);
 
 	const rec = buildProxmoxRecommendations("restore VM from backup");
@@ -406,6 +411,20 @@ it("enforces readOnly and allowDestructive workflow guardrails, batch retries, a
 			runProxmoxWorkflow(
 				{ ...baseAuth, readOnly: false, allowDestructive: false },
 				{ workflow: "vm.snapshot.delete", vmid: 117, snapshot_name: "safe-snap" },
+			),
+		/destructive workflows disabled/,
+	);
+	await assert.rejects(
+		() =>
+			runProxmoxWorkflow(
+				{ ...baseAuth, readOnly: false, allowDestructive: false },
+				{
+					workflow: "storage.download_url",
+					node: "pve1",
+					storage: "local",
+					download_url: "https://169.254.169.254/latest/meta-data/",
+					filename: "meta.iso",
+				},
 			),
 		/destructive workflows disabled/,
 	);

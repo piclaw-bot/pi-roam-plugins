@@ -190,7 +190,13 @@ export const PROXMOX_WORKFLOW_CAPABILITIES: Readonly<Record<ProxmoxWorkflowName,
 			"poll_ms",
 		],
 		mutating: true,
+		// Destructive tier: the Proxmox host fetches an arbitrary caller-chosen URL from its own
+		// network position (SSRF into the hypervisor network) and writes unbounded bytes to storage.
+		destructive: true,
 		recommendedFor: ["pulling ISO media directly into storage without agent-side upload"],
+		guidance: [
+			"Requires `allowDestructive: true`: the node downloads the URL itself, so only use URLs you trust from the hypervisor's network position, and check free storage first.",
+		],
 	},
 	"backup.list": {
 		category: "backup",

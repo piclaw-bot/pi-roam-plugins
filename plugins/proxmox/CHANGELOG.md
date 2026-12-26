@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.8] - 2026-12-26
+
+- `storage.download_url` now requires **Allow destructive workflows**. The Proxmox node fetches the URL itself, so a download can reach the hypervisor's network and fill storage; it no longer runs with only read-only mode turned off.
+
 ## [0.2.7] - 2026-12-26
 
 - Show progress while loading connections or resource history.

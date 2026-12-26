@@ -45,7 +45,7 @@ People with **Edit** manage the connection, token and **Workflow guardrails**. C
 
 - New clusters have **Read-only mode** on and **Allow destructive workflows** off. Agents can inspect the cluster and make raw `GET` requests.
 - Turning off **Read-only mode** allows actions such as starting a VM (`vm.start`) or running commands through the QEMU guest agent (`vm.agent.exec`).
-- Rolling back a snapshot (`vm.snapshot.rollback`), stopping a VM (`vm.stop`) and sending raw requests other than `GET` also require **Allow destructive workflows**.
+- Rolling back a snapshot (`vm.snapshot.rollback`), stopping a VM (`vm.stop`), downloading a URL into storage (`storage.download_url`, which the node fetches itself) and sending raw requests other than `GET` also require **Allow destructive workflows**.
 
 ## Run a workflow in Code Mode
 
