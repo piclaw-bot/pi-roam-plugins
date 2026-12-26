@@ -34,9 +34,7 @@ export class Store {
 		this.cli = api(cli);
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
 		this.file = join(dir, "tracker.json");
-		const saved = existsSync(this.file)
-			? JSON.parse(readFileSync(this.file, "utf8"))
-			: { settings: { enabled: true, start: 0, end: 0, repos: [] }, last: 0, cache: [], failed: [] };
+		const saved = this.load(now);
 		this.cache = saved.cache.map(({ public: _public, ...row }: CachedRepo) => row);
 		this.state = {
 			settings: saved.settings,
@@ -47,6 +45,56 @@ export class Store {
 			rows: [],
 		};
 		this.expire(now);
+	}
+	/**
+	 * A corrupt or shape-invalid cache must not crash construction (which
+	 * would brick the plugin until the file is deleted by hand). Quarantine
+	 * it next to the original for inspection and start from defaults.
+	 */
+	private load(now: number) {
+		const defaults = {
+			settings: { enabled: true, start: 0, end: 0, repos: [] as string[] },
+			last: 0,
+			cache: [] as CachedRepo[],
+			failed: [] as string[],
+		};
+		if (!existsSync(this.file)) return defaults;
+		try {
+			const saved = JSON.parse(readFileSync(this.file, "utf8")) as typeof defaults;
+			const valid =
+				saved !== null &&
+				typeof saved === "object" &&
+				typeof saved.settings?.enabled === "boolean" &&
+				Number.isFinite(saved.settings?.start) &&
+				Number.isFinite(saved.settings?.end) &&
+				Array.isArray(saved.settings?.repos) &&
+				saved.settings.repos.every((r) => typeof r === "string") &&
+				Number.isFinite(saved.last) &&
+				Array.isArray(saved.failed) &&
+				saved.failed.every((r) => typeof r === "string") &&
+				Array.isArray(saved.cache) &&
+				saved.cache.every(
+					(row) =>
+						row !== null &&
+						typeof row === "object" &&
+						typeof row.name === "string" &&
+						Number.isFinite(row.at) &&
+						Number.isFinite(row.active) &&
+						Array.isArray(row.days) &&
+						Array.isArray(row.work),
+				);
+			if (!valid) throw new Error("tracker cache has an unexpected shape");
+			return saved;
+		} catch {
+			try {
+				let quarantine = `${this.file}.corrupt-${now}`;
+				for (let n = 1; existsSync(quarantine); n++) quarantine = `${this.file}.corrupt-${now}-${n}`;
+				renameSync(this.file, quarantine);
+			} catch {
+				/* Quarantine is best-effort; defaults still let the plugin start. */
+			}
+			return defaults;
+		}
 	}
 	private publish(next: Snapshot, cache: CachedRepo[] | null = null, now = Date.now()) {
 		if (cache) {
@@ -107,7 +155,8 @@ export class Store {
 			this.catalogUntil = Date.now() + 60 * 60_000;
 			if (force) this.reloadAfter = Date.now() + 30_000;
 			return names;
-		} catch {
+		} catch (error) {
+			if (error instanceof Error && error.name === "AbortError") throw error;
 			throw invalid("args", "Cannot list repositories. Check gh auth status and GitHub access on this Pi.");
 		}
 	}
@@ -148,6 +197,7 @@ export class Store {
 		);
 		if (!pending.size) return false;
 		if (manual && now < this.manualAfter) throw invalid("args", "Wait a few seconds before refreshing again.");
+		if (manual) this.manualAfter = now + 5000;
 		this.inFlight = pending;
 		this.publish({ ...before, busy: true }, null, now);
 		try {
@@ -169,7 +219,6 @@ export class Store {
 				if (old) rows.push(stale ? { ...old, public: false } : old);
 			}
 			this.publish({ ...this.state, last: all ? now : before.last, busy: false, failed }, rows, now);
-			if (manual) this.manualAfter = now + 5000;
 			return true;
 		} finally {
 			this.inFlight.clear();

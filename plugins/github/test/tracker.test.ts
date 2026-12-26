@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -432,4 +432,40 @@ it("rejects unscoped errors, HTTP refusals and incomplete public rows", async ()
 		);
 		assert.equal(rows.size, 0);
 	}
+});
+
+it("quarantines a corrupt tracker cache instead of crashing construction", async () => {
+	for (const contents of ["{not json", JSON.stringify({ settings: { repos: "team/a" } }), "null"]) {
+		const dir = await mkdtemp(join(tmpdir(), "github-tracker-corrupt-"));
+		try {
+			await writeFile(join(dir, "tracker.json"), contents);
+			const store = new Store(dir, async () => "", now);
+			assert.deepEqual(store.state.settings.repos, []);
+			assert.deepEqual(store.state.rows, []);
+			const files = await readdir(dir);
+			assert.ok(
+				files.some((f) => f.startsWith("tracker.json.corrupt-")),
+				files.join(","),
+			);
+			// The quarantined original is preserved for inspection.
+			const quarantined = files.find((f) => f.startsWith("tracker.json.corrupt-"))!;
+			assert.equal(await readFile(join(dir, quarantined), "utf8"), contents);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}
+});
+
+it("propagates aborts and does not mask failures behind JSON.parse", async () => {
+	const controller = new AbortController();
+	const aborting = api(async () => {
+		controller.abort();
+		throw Object.assign(new Error("aborted"), { name: "AbortError", stdout: "" });
+	});
+	await assert.rejects(aborting(["graphql"], controller.signal), (error: Error) => error.name === "AbortError");
+	// Non-JSON failure body: scoped-error check must not throw SyntaxError.
+	const failing = api(async () => {
+		throw Object.assign(new Error("gh failed"), { code: 1, stdout: "HTTP/2.0 200 OK\n\n<html>proxy</html>" });
+	});
+	await assert.rejects(failing(["graphql"]), /GitHub request failed/);
 });

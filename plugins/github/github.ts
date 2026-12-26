@@ -103,6 +103,7 @@ export async function collect(
 			reply = JSON.parse(await cli(query(batch), signal));
 			if (!reply.data || reply.errors?.some((e) => !batch.some((_, i) => e.path?.[0] === `r${i}`))) continue;
 		} catch {
+			if (signal?.aborted) return rows;
 			continue;
 		}
 		for (const [i, job] of batch.entries()) {

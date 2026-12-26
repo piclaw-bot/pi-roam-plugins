@@ -26,6 +26,9 @@ export function api(cli = gh): Cli {
 		try {
 			output = await cli([...args, "--include"], signal);
 		} catch (error) {
+			// Cancellation is not a GitHub failure: propagate it untouched so
+			// callers can tell "aborted" apart from "request failed".
+			if (signal?.aborted) throw signal.reason ?? error;
 			failure = error as typeof failure;
 			output = failure?.stdout ?? "";
 		}
@@ -44,11 +47,17 @@ export function api(cli = gh): Cli {
 		const now = Date.now();
 		if (depleted) retryAt[bucket] = reset > now ? reset : now + 60_000;
 		if (retry || (limited && !depleted)) retryAt.shared = Math.max(retryAt.shared, now + (retry || 60) * 1000);
-		if (
-			limited ||
-			/^HTTP\/\S+ [45]\d\d/m.test(output) ||
-			(failure && (!graphql || failure.code !== 1 || !JSON.parse(body)?.errors?.length))
-		)
+		// A non-JSON body (proxy page, truncated output) must not mask the
+		// real failure behind a SyntaxError from JSON.parse.
+		let graphqlErrors = false;
+		if (graphql && failure?.code === 1) {
+			try {
+				graphqlErrors = ((JSON.parse(body) as { errors?: unknown[] })?.errors?.length ?? 0) > 0;
+			} catch {
+				graphqlErrors = false;
+			}
+		}
+		if (limited || /^HTTP\/\S+ [45]\d\d/m.test(output) || (failure && !graphqlErrors))
 			throw new Error("GitHub request failed");
 		return body;
 	};

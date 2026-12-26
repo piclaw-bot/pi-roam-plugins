@@ -95,6 +95,7 @@ const ClusterRecord = proxmoxPlugin.thingValue(ClusterKind, "record", {
 });
 
 const OVERVIEW_CACHE_TTL_MS = 5_000;
+const OVERVIEW_CACHE_LIMIT = 128;
 
 function hasStoredCredential(stored: StoredClusterRecord): boolean {
 	return stored.secretToken !== null || stored.pendingSealed !== null;
@@ -433,7 +434,19 @@ export default defineFacet((host, self) => {
 							{ signal: ctx.abortSignal },
 						);
 						await record.update((cur) => ({ ...cur, status: health }), ctx);
+						overviewCache.delete(thing);
 						overviewCache.set(thing, { expiresAt: Date.now() + OVERVIEW_CACHE_TTL_MS, overview });
+						// Evict expired entries, then oldest-first past the cap, so
+						// clusters that are never revisited cannot accumulate forever.
+						const sweepAt = Date.now();
+						for (const [key, entry] of overviewCache) {
+							if (entry.expiresAt <= sweepAt) overviewCache.delete(key);
+						}
+						while (overviewCache.size > OVERVIEW_CACHE_LIMIT) {
+							const oldest = overviewCache.keys().next().value;
+							if (oldest === undefined) break;
+							overviewCache.delete(oldest);
+						}
 						return overview;
 					});
 				},

@@ -713,6 +713,7 @@ export default defineFacet((host, self) => {
 				[WEBTERM_SOCKET_PATH]: {
 					public: true,
 					handler: async (socket, request, ctx) => {
+						pruneTickets();
 						const rawTicket = request.params.ticket ?? "";
 						const ticket = tickets.get(rawTicket);
 						tickets.delete(rawTicket);

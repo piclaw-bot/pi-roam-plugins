@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.5] - 2026-12-26
+
+- Recover from a corrupt tracker cache by quarantining it and starting from defaults instead of failing to load. Cancellation now propagates as an abort, non-JSON GitHub failures are no longer masked, and the manual-refresh throttle also applies after a failed refresh.
+
 ## [0.1.4] - 2026-12-26
 
 - Send a public issue or pull request URL from the bubble at the right of its row. Hover or use the keyboard to reveal it; on touch screens it stays visible.

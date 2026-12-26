@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.8] - 2026-12-26
+
+- Prune expired attach tickets when a terminal socket connects, not only when a new ticket is minted.
+
 ## [0.1.7] - 2026-12-26
 
 - Show progress while connecting to a terminal.
