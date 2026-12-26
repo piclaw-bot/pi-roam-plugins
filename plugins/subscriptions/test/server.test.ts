@@ -42,7 +42,7 @@ function jsonResponse(body: unknown, status = 200, headers?: Record<string, stri
 	});
 }
 
-it("keeps Radius credentials on the configured HTTPS gateway and rejects invalid destinations before dispatch", async () => {
+it("sends Radius credentials only to a pi.dev subdomain origin and rejects other destinations before dispatch", async () => {
 	const calls: string[] = [];
 	const fetcher = async (url: string, init: RequestInit) => {
 		calls.push(url);
@@ -54,16 +54,42 @@ it("keeps Radius credentials on the configured HTTPS gateway and rejects invalid
 		});
 	};
 	for (const raw of [
-		"http://gateway.example",
+		// Non-pi.dev hosts, including suffix lookalikes, must never receive the token.
+		"https://evil.com",
+		"evil.com",
+		"https://pi.dev.evil.com",
+		"https://evilpi.dev",
+		"https://pi.dev",
+		"https://..pi.dev",
+		"https://a..pi.dev",
+		"https://radius.pi.dev.evil.com",
+		// Scheme, credentials, port and anything beyond the origin are rejected, not stripped.
+		"http://radius.pi.dev",
+		"ftp://radius.pi.dev",
+		"https://user@radius.pi.dev",
+		"https://user:pass@radius.pi.dev",
+		"https://radius.pi.dev:9443",
+		"radius.pi.dev:9443",
+		"https://radius.pi.dev/v1",
+		"https://radius.pi.dev?next=https://evil.com",
+		"https://radius.pi.dev#fragment",
 		"https://invalid host",
-		"ftp://gateway.example",
-		"https://user@gateway.example",
 	]) {
-		await assert.rejects(fetchRadiusUsage("fixture", fetcher, raw), /HTTPS Radius gateway/);
+		await assert.rejects(fetchRadiusUsage("fixture", fetcher, raw), /HTTPS Radius gateway/, raw);
 	}
 	assert.equal(calls.length, 0);
-	await fetchRadiusUsage("fixture", fetcher, "gateway.example:9443/v1");
-	assert.deepEqual(calls, ["https://gateway.example:9443/v1/billing"]);
+	// The default, the bare default host, an explicit default port and another
+	// pi.dev subdomain are all accepted as bare origins.
+	await fetchRadiusUsage("fixture", fetcher);
+	await fetchRadiusUsage("fixture", fetcher, "radius.pi.dev");
+	await fetchRadiusUsage("fixture", fetcher, "https://radius.pi.dev:443/");
+	await fetchRadiusUsage("fixture", fetcher, "https://sub.pi.dev");
+	assert.deepEqual(calls, [
+		"https://radius.pi.dev/v1/billing",
+		"https://radius.pi.dev/v1/billing",
+		"https://radius.pi.dev/v1/billing",
+		"https://sub.pi.dev/v1/billing",
+	]);
 });
 
 it("normalises payloads across all eleven Pi Roam subscription and credit usage adapters", async () => {

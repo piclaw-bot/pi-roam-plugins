@@ -925,9 +925,35 @@ function normalizeGatewayOrigin(raw?: string | undefined): string {
 	if (!trimmed) return "https://radius.pi.dev";
 	const url = trimmed.includes("://") ? trimmed : `https://${trimmed}`;
 	const parsed = URL.parse(url);
-	// Never forward a custom gateway's credentials to a fallback service on parse failure.
-	if (!parsed || parsed.protocol !== "https:" || parsed.username || parsed.password) {
-		throw new SubscriptionUsageError("Configure a valid HTTPS Radius gateway without embedded credentials.");
+	// The gateway URL comes from credential/sign-in metadata, so it is not a
+	// trusted destination for the bearer token: only accept an origin on a
+	// pi.dev subdomain (radius.pi.dev by default). The exact ".pi.dev" suffix
+	// rejects lookalikes such as evilpi.dev and pi.dev.evil.com, and every
+	// label must be non-empty so "..pi.dev" cannot slip through. A non-default
+	// port, path, query or fragment is rejected rather than silently stripped,
+	// so the accepted value is exactly the origin the token is sent to.
+	// Never forward a custom gateway's credentials to a fallback service on
+	// parse failure either.
+	const hostname = parsed?.hostname ?? "";
+	const labels = hostname.split(".");
+	const allowedHost =
+		hostname.endsWith(".pi.dev") &&
+		labels.length >= 3 &&
+		labels.every((label) => /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label));
+	if (
+		!parsed ||
+		parsed.protocol !== "https:" ||
+		parsed.username ||
+		parsed.password ||
+		parsed.port !== "" ||
+		parsed.pathname !== "/" ||
+		parsed.search !== "" ||
+		parsed.hash !== "" ||
+		!allowedHost
+	) {
+		throw new SubscriptionUsageError(
+			"Configure a valid HTTPS Radius gateway on a pi.dev subdomain without embedded credentials.",
+		);
 	}
 	return parsed.origin;
 }

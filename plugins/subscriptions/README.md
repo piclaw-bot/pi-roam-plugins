@@ -29,7 +29,7 @@ Choose **Show in sidebar** or **Hide in sidebar** in the footer, or change **Sho
 Pi Roam finds configured model providers (`ModelProvider` things) in Global and other workspaces. It uses their `ProviderMark` icons to identify accounts.
 
 - GitHub Copilot and OpenCode Go report subscription limits. Anthropic and xAI require a subscription OAuth sign-in.
-- Radius, OpenRouter, DeepSeek, Moonshot AI and Moonshot AI CN report balances. Radius supports both the Global account and custom HTTPS gateways.
+- Radius, OpenRouter, DeepSeek, Moonshot AI and Moonshot AI CN report balances. Radius supports both the Global account and custom HTTPS gateways on a `pi.dev` subdomain; gateway addresses pointing anywhere else are refused so credentials are never sent to them.
 - For **OpenAI** with **Sign in with ChatGPT**, select [ChatGPT usage](https://chatgpt.com/settings/usage). This opens the account signed in to ChatGPT in your browser, which may differ from the one in Pi Roam. This sign-in does not grant access to the Codex usage endpoint.
 - **OpenAI Codex** shows its own usage windows in Pi Roam. Subscriptions skips OpenAI and OpenAI Codex accounts that use API keys, including keys that override stored sign-ins.
 

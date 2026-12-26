@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.13] - 2026-12-26
+
+- Send Radius credentials only to a `pi.dev` subdomain. A gateway address from sign-in metadata that points anywhere else, uses plain HTTP, a non-default port or anything beyond the origin is now refused instead of receiving the billing request.
+
 ## [0.1.12] - 2026-12-26
 
 - Show progress while checking connected accounts before the list is available.
