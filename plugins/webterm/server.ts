@@ -58,6 +58,7 @@ import {
 import { PlaceFoldersOf } from "@earendil-works/pi-roam/v1/server/files";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import {
+	buildWebtermFallbackEnv,
 	buildWebtermSpawnEnv,
 	encodeWebtermKeys,
 	formatTerminalExport,
@@ -71,6 +72,8 @@ import {
 	WEBTERM_RUNTIME_WASM_PATH,
 	WEBTERM_SCOPE,
 	WEBTERM_SOCKET_PATH,
+	WEBTERM_UPLOAD_MAX_BASE64_LENGTH,
+	WEBTERM_UPLOAD_MAX_BATCH_BYTES,
 	WEBTERM_UPLOAD_MAX_BYTES,
 	WEBTERM_UPLOAD_MAX_FILES,
 	WebtermBidiPreference,
@@ -79,11 +82,13 @@ import {
 	WebtermRendererPreference,
 	WebtermService,
 	type WebtermSummary,
+	webtermUploadExtensionForMime,
 } from "./contract.ts";
 import { webtermPlugin } from "./plugin.ts";
 
 const TICKET_TTL_MS = 60_000;
 const MAX_TERMINALS_PER_SESSION = 12;
+const MAX_EXITED_TERMINALS_PER_SESSION = 12;
 
 interface AttachTicket {
 	readonly ticket: string;
@@ -118,6 +123,7 @@ interface ManagedTerminal {
 	rows: number;
 	running: boolean;
 	exitCode: number | null;
+	exitedAtMs: number | null;
 	write(bytes: Uint8Array): void;
 	resize(cols: number, rows: number): void;
 	dispose(): void;
@@ -264,6 +270,17 @@ export default defineFacet((host, self) => {
 		}
 	};
 
+	// Bound retained exited terminals per session; evict oldest (with their rings).
+	const reapExitedTerminals = (session: SessionId) => {
+		const exited = Array.from(terminalsById.values())
+			.filter((t) => t.session === session && !t.running)
+			.sort((a, b) => (a.exitedAtMs ?? a.createdAtMs) - (b.exitedAtMs ?? b.createdAtMs));
+		for (const t of exited.slice(0, Math.max(0, exited.length - MAX_EXITED_TERMINALS_PER_SESSION))) {
+			terminalsById.delete(t.id);
+			t.dispose();
+		}
+	};
+
 	const lowestFreeWindowNumber = (session: SessionId): number => {
 		const used = new Set<number>();
 		for (const t of terminalsById.values()) {
@@ -402,6 +419,7 @@ export default defineFacet((host, self) => {
 						rows: initRows,
 						running: true,
 						exitCode: null,
+						exitedAtMs: null,
 						write(bytes: Uint8Array) {
 							if (!managed.running) return;
 							if (remoteHandle) {
@@ -466,7 +484,7 @@ export default defineFacet((host, self) => {
 						const sh = process.env.SHELL || "/bin/sh";
 						fallbackProc = spawn(sh, [], {
 							cwd: resolvedCwd,
-							env: { ...process.env, ...spawnEnv },
+							env: buildWebtermFallbackEnv(process.env, spawnEnv),
 							stdio: ["pipe", "pipe", "pipe"],
 						});
 						fallbackProc.stdout?.on("data", (buf: Buffer) =>
@@ -606,17 +624,50 @@ export default defineFacet((host, self) => {
 						throw invalid("args", `Failed creating uploads directory: ${mkRes.error.message}`);
 					}
 
-					const paths: string[] = [];
+					// Validate whole batch from base64 length before decoding or touching the fs.
+					let batchBytes = 0;
 					for (const f of files) {
-						const rawBytes = new Uint8Array(Buffer.from(f.base64, "base64"));
-						if (rawBytes.byteLength > WEBTERM_UPLOAD_MAX_BYTES) {
+						if (
+							f.base64.length > WEBTERM_UPLOAD_MAX_BASE64_LENGTH ||
+							f.base64.length % 4 !== 0 ||
+							!/^[a-zA-Z0-9+/]*={0,2}$/.test(f.base64)
+						) {
+							throw invalid("args", `File "${f.name}" exceeds 16 MiB upload limit or is invalid base64.`);
+						}
+						const padding = f.base64.endsWith("==") ? 2 : f.base64.endsWith("=") ? 1 : 0;
+						const bytes = (f.base64.length / 4) * 3 - padding;
+						if (bytes > WEBTERM_UPLOAD_MAX_BYTES) {
 							throw invalid("args", `File "${f.name}" exceeds 16 MiB upload limit.`);
 						}
-						const safeBase = sanitizeWebtermUploadName(f.name, f.mime.split("/")[1] ?? "bin");
+						batchBytes += bytes;
+						if (batchBytes > WEBTERM_UPLOAD_MAX_BATCH_BYTES) {
+							throw invalid("args", "Uploads are limited to 32 MiB per batch.");
+						}
+					}
+					// Allocate every destination (asserting containment) before the first write,
+					// so validation/allocation failures leave no orphans.
+					const sep = machineHost.platform === "windows" ? "\\" : "/";
+					const planned: { target: string; safeBase: string; base64: string }[] = [];
+					const plannedTargets = new Set<string>();
+					for (const f of files) {
+						const safeBase = sanitizeWebtermUploadName(
+							f.name,
+							webtermUploadExtensionForMime(f.mime),
+							machineHost.platform,
+						);
 						let target = "";
 						for (let attempt = 0; attempt < 16; attempt += 1) {
-							const prefix = randomBytes(4).toString("hex");
-							const cand = joinMachinePath(uploadDir, `${prefix}-${safeBase}`, machineHost.platform);
+							const prefix = randomBytes(16).toString("hex");
+							const basename = `${prefix}-${safeBase}`;
+							const cand = joinMachinePath(uploadDir, basename, machineHost.platform);
+							if (
+								basename.includes("/") ||
+								basename.includes("\\") ||
+								!cand.startsWith(`${uploadDir.replace(/[/\\]+$/, "")}${sep}`)
+							) {
+								throw invalid("args", "Invalid upload filename.");
+							}
+							if (plannedTargets.has(cand)) continue;
 							const st = await machineHost.env.fileInfo(cand, callCtx);
 							if (!st.ok && st.error.code === "not_found") {
 								target = cand;
@@ -624,9 +675,18 @@ export default defineFacet((host, self) => {
 							}
 						}
 						if (!target) throw invalid("args", "Could not allocate unique upload filename.");
-						const wr = await machineHost.env.writeFile(target, rawBytes, callCtx);
-						if (!wr.ok) throw invalid("args", `Failed saving "${safeBase}": ${wr.error.message}`);
-						paths.push(target);
+						plannedTargets.add(target);
+						planned.push({ target, safeBase, base64: f.base64 });
+					}
+					const paths: string[] = [];
+					for (const item of planned) {
+						const wr = await machineHost.env.writeFile(
+							item.target,
+							new Uint8Array(Buffer.from(item.base64, "base64")),
+							callCtx,
+						);
+						if (!wr.ok) throw invalid("args", `Failed saving "${item.safeBase}": ${wr.error.message}`);
+						paths.push(item.target);
 					}
 
 					const quotedText = quoteWebtermUploadPaths(paths, machineHost.platform);

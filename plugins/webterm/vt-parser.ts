@@ -6,6 +6,8 @@ export const WEBTERM_RING_MAX_BYTES = 512 * 1024;
 export const WEBTERM_EXPORT_MAX_BYTES = 4 * 1024 * 1024;
 export const WEBTERM_UPLOAD_MAX_FILES = 8;
 export const WEBTERM_UPLOAD_MAX_BYTES = 16 * 1024 * 1024;
+export const WEBTERM_UPLOAD_MAX_BATCH_BYTES = 32 * 1024 * 1024;
+export const WEBTERM_UPLOAD_MAX_BASE64_LENGTH = Math.ceil(WEBTERM_UPLOAD_MAX_BYTES / 3) * 4;
 
 export const EXPORT_HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 
@@ -567,28 +569,51 @@ export function encodeWebtermKeys(keys: readonly string[]): Uint8Array {
 	return new TextEncoder().encode(parts.join(""));
 }
 
-export function sanitizeWebtermUploadName(rawName: string, fallbackExt = "png"): string {
+export function webtermUploadExtensionForMime(mime: string): string {
+	return /^[\w!#$&^.+-]+\/([a-z0-9]{1,16})(?:\+[a-z0-9-]+)?$/i.exec(mime)?.[1]?.toLowerCase() ?? "bin";
+}
+
+export function sanitizeWebtermUploadName(
+	rawName: string,
+	fallbackExt = "png",
+	platform: "posix" | "windows" = "posix",
+): string {
+	const ext = fallbackExt.replace(/^\./, "");
+	const fallback = `clipboard.${/^[a-z0-9]{1,16}$/i.test(ext) ? ext : "bin"}`;
+	const windows = platform === "windows";
 	let buf = "";
 	for (const ch of rawName) {
 		const code = ch.charCodeAt(0);
-		if (ch === "/" || ch === "\\" || ch === ":" || code === 0) {
+		if (ch === "/" || ch === "\\" || ch === ":" || code === 0 || (windows && '<>"|?*'.includes(ch))) {
 			if (!buf.endsWith("_")) buf += "_";
-		} else if (code >= 32 && code !== 127) {
+		} else if (
+			code >= 32 &&
+			code !== 127 &&
+			(!windows || !((code >= 128 && code <= 159) || code === 0x2028 || code === 0x2029))
+		) {
 			buf += ch;
 		}
 	}
-	const cleaned = buf.trim();
-	if (!cleaned || cleaned === "." || cleaned === "..") {
-		return `clipboard.${fallbackExt.replace(/^\./, "") || "bin"}`;
+	const cleaned = windows ? buf.trim().replace(/[. ]+$/, "") : buf.trim();
+	if (!cleaned || cleaned === "." || cleaned === "..") return fallback;
+	if (windows && /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(cleaned)) return `_${cleaned}`.slice(0, 120);
+	if (cleaned.length <= 120) return cleaned;
+	const dot = cleaned.lastIndexOf(".");
+	if (dot > 0 && cleaned.length - dot <= 16) {
+		const ending = cleaned.slice(dot);
+		return `${cleaned.slice(0, 120 - ending.length)}${ending}`;
 	}
-	return cleaned.slice(0, 120);
+	const bounded = cleaned.slice(0, 120);
+	return windows ? bounded.replace(/[. ]+$/, "") || fallback : bounded;
 }
 
 export function quoteWebtermUploadPaths(paths: readonly string[], platform: "posix" | "windows"): string {
 	return paths
 		.map((p) => {
 			if (platform === "windows") {
-				return /^[A-Za-z0-9_./\\:-]+$/.test(p) ? p : `"${p.replace(/"/g, '""')}"`;
+				// PowerShell literal strings do not interpolate $(...), backticks, or $env:.
+				// Typographic single quotes are delimiters too (mirrors powertoys quoteShellPath).
+				return `'${p.replace(/['‘’‚‛]/g, "$&$&")}'`;
 			}
 			return /^[A-Za-z0-9_./:@+-]+$/.test(p) ? p : `'${p.replace(/'/g, "'\\''")}'`;
 		})
@@ -604,4 +629,35 @@ export function buildWebtermSpawnEnv(scheme: "light" | "dark", ghosttyResourcesD
 		GHOSTTY_RESOURCES_DIR: ghosttyResourcesDir,
 		COLORFGBG: scheme === "dark" ? "15;0" : "0;15",
 	};
+}
+
+const WEBTERM_FALLBACK_ENV_ALLOWLIST = [
+	"PATH",
+	"HOME",
+	"USER",
+	"LOGNAME",
+	"SHELL",
+	"LANG",
+	"TZ",
+	"TMPDIR",
+	"XDG_RUNTIME_DIR",
+	"XDG_CONFIG_HOME",
+	"XDG_DATA_HOME",
+	"XDG_CACHE_HOME",
+] as const;
+
+/** Env for the daemonless local fallback shell: allowlist only, never the server's full env. */
+export function buildWebtermFallbackEnv(
+	source: Record<string, string | undefined>,
+	spawnEnv: Record<string, string>,
+): Record<string, string> {
+	const env: Record<string, string> = {};
+	for (const key of WEBTERM_FALLBACK_ENV_ALLOWLIST) {
+		const value = source[key];
+		if (value !== undefined) env[key] = value;
+	}
+	for (const [key, value] of Object.entries(source)) {
+		if (key.startsWith("LC_") && value !== undefined) env[key] = value;
+	}
+	return { ...env, ...spawnEnv };
 }

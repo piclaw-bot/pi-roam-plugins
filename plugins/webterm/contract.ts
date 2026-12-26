@@ -25,6 +25,7 @@ import { webtermPlugin } from "./plugin.ts";
 
 export { messages } from "./messages.ts";
 export {
+	buildWebtermFallbackEnv,
 	buildWebtermSpawnEnv,
 	EXPORT_HTML_CSP,
 	encodeWebtermKeys,
@@ -37,8 +38,11 @@ export {
 	type VtMetadataState,
 	WEBTERM_EXPORT_MAX_BYTES,
 	WEBTERM_RING_MAX_BYTES,
+	WEBTERM_UPLOAD_MAX_BASE64_LENGTH,
+	WEBTERM_UPLOAD_MAX_BATCH_BYTES,
 	WEBTERM_UPLOAD_MAX_BYTES,
 	WEBTERM_UPLOAD_MAX_FILES,
+	webtermUploadExtensionForMime,
 } from "./vt-parser.ts";
 
 export const WEBTERM_SCOPE = "rcarmo.webterm";

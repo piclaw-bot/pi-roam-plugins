@@ -17,6 +17,7 @@ import {
 import { CODEMODE_TOOL_NAME, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
 import {
+	buildWebtermFallbackEnv,
 	buildWebtermSpawnEnv,
 	EXPORT_HTML_CSP,
 	encodeWebtermKeys,
@@ -27,6 +28,7 @@ import {
 	stripVtToPlainText,
 	VtMetadataScanner,
 	WebtermService,
+	webtermUploadExtensionForMime,
 } from "../contract.ts";
 import { webtermRoute } from "../contract.web.ts";
 
@@ -70,6 +72,23 @@ it("scans OSC 0/7/133/7501 & standalone BEL, bounds retained ring, encodes tmux 
 
 	assert.equal(sanitizeWebtermUploadName("../shot 1.png"), ".._shot 1.png");
 	assert.equal(quoteWebtermUploadPaths(["/tmp/my file.png"], "posix"), "'/tmp/my file.png'");
+	// Windows: PowerShell literal quoting, no $(...)/$env:/backtick interpolation.
+	assert.equal(quoteWebtermUploadPaths(["C:\\up\\x $(calc).txt"], "windows"), "'C:\\up\\x $(calc).txt'");
+	assert.equal(quoteWebtermUploadPaths(["C:\\a'b.txt"], "windows"), "'C:\\a''b.txt'");
+	// Mime-derived extension is allowlisted; traversal payloads fall back to .bin.
+	assert.equal(webtermUploadExtensionForMime("image/png"), "png");
+	assert.equal(webtermUploadExtensionForMime("x/..\\..\\evil"), "bin");
+	assert.equal(sanitizeWebtermUploadName(".", "..\\..\\evil", "windows"), "clipboard.bin");
+	assert.equal(sanitizeWebtermUploadName("a<b>.txt ", "png", "windows"), "a_b_.txt");
+	assert.equal(sanitizeWebtermUploadName("CON.txt", "png", "windows"), "_CON.txt");
+	// Fallback shell env is allowlisted, server secrets do not leak.
+	const fallback = buildWebtermFallbackEnv(
+		{ PATH: "/usr/bin", HOME: "/home/pi", SECRET_TOKEN: "nope", LC_ALL: "C" },
+		{ TERM: "xterm-256color" },
+	);
+	assert.equal(fallback.PATH, "/usr/bin");
+	assert.equal(fallback.LC_ALL, "C");
+	assert.equal("SECRET_TOKEN" in fallback, false);
 
 	const env = buildWebtermSpawnEnv("dark", "/tmp/ghostty");
 	assert.equal(env.PI_IMAGE_PROTOCOL, "kitty");
