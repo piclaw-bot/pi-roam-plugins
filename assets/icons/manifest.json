@@ -187,6 +187,20 @@
       "darkAssetPath": "assets/icons/dark/subscriptions.svg"
     },
     {
+      "slug": "musecode",
+      "title": "Muse Code",
+      "pluginName": "rcarmo.musecode",
+      "issueNumber": null,
+      "tier": "tier2",
+      "tierLabel": "MODEL",
+      "roamManifestIcon": "terminal",
+      "subtitle": "Meta Muse Provider",
+      "summary": "Muse Spark and Wonder models through the local muse command, with subscription allowance reporting.",
+      "assetPath": "assets/icons/musecode.svg",
+      "lightAssetPath": "assets/icons/light/musecode.svg",
+      "darkAssetPath": "assets/icons/dark/musecode.svg"
+    },
+    {
       "slug": "telemetry",
       "title": "Telemetry",
       "pluginName": "rcarmo.telemetry",

@@ -217,6 +217,18 @@ export const ICON_ITEMS: readonly IconManifestItem[] = [
 		...itemPaths("subscriptions"),
 	},
 	{
+		slug: "musecode",
+		title: "Muse Code",
+		pluginName: "rcarmo.musecode",
+		issueNumber: null,
+		tier: "tier2",
+		tierLabel: "MODEL",
+		roamManifestIcon: "terminal",
+		subtitle: "Meta Muse Provider",
+		summary: "Muse Spark and Wonder models through the local muse command, with subscription allowance reporting.",
+		...itemPaths("musecode"),
+	},
+	{
 		slug: "telemetry",
 		title: "Telemetry",
 		pluginName: "rcarmo.telemetry",
@@ -760,6 +772,21 @@ export const ICON_SPECS: Record<string, IconGeometrySpec> = {
 					[0, 0, "green"],
 					[0, 2, "cyan"],
 					[2, 0, "green"],
+				],
+			},
+		],
+	},
+	musecode: {
+		wire: [`<rect x="14" y="16" width="36" height="32" rx="4"/>`, `<path d="M20 26L27 32L20 38M31 39H44"/>`],
+		groups: [
+			{
+				originX: 40,
+				originY: 20,
+				cellSize: 4.5,
+				cells: [
+					[0, 0, "blue"],
+					[1, 0, "cyan"],
+					[0, 1, "cyan"],
 				],
 			},
 		],

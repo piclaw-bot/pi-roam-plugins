@@ -364,6 +364,46 @@
       "contributors": []
     },
     {
+      "slug": "musecode",
+      "pluginName": "rcarmo.musecode",
+      "packageName": "@rcarmo/pi-roam-plugin-musecode",
+      "title": "Muse Code",
+      "version": "0.1.0",
+      "description": "Meta Muse Spark and Wonder models in Pi Roam through the muse command installed on the Pi's machine, with that command's own subscription login and allowance reporting.",
+      "icon": "terminal",
+      "iconSvg": "plugins/musecode/icon.svg",
+      "default": "off",
+      "path": "plugins/musecode",
+      "facets": [
+        "server",
+        "worker",
+        "web"
+      ],
+      "requires": [
+        "pi.providers",
+        "pi.shell-env"
+      ],
+      "tags": [
+        "meta",
+        "muse",
+        "provider",
+        "subscription",
+        "usage"
+      ],
+      "compatibleVersions": "^1.10.0",
+      "homepage": "https://rcarmo.github.io/pi-roam-plugins/plugins/musecode/",
+      "install": {
+        "source": "git:github.com/rcarmo/pi-roam-plugins",
+        "enable": "pi-roam plugin on rcarmo.musecode"
+      },
+      "updatedAt": "2026-12-28",
+      "owner": {
+        "login": "rcarmo",
+        "url": "https://github.com/rcarmo"
+      },
+      "contributors": []
+    },
+    {
       "slug": "notify",
       "pluginName": "rcarmo.notify",
       "packageName": "@rcarmo/pi-roam-plugin-notify",

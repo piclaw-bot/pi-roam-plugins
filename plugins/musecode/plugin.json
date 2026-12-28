@@ -1,0 +1,10 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"default": "off",
+	"description": "Meta Muse Spark and Wonder models in Pi Roam through the muse command installed on the Pi's machine, with that command's own subscription login and allowance reporting.",
+	"icon": "terminal",
+	"name": "rcarmo.musecode",
+	"requires": ["pi.providers", "pi.shell-env"],
+	"title": "Muse Code",
+	"version": "0.1.0"
+}

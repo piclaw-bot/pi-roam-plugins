@@ -1,0 +1,37 @@
+{
+	"description": "Meta Muse Spark and Wonder models in Pi Roam through the muse command installed on the Pi's machine, with that command's own subscription login and allowance reporting.",
+	"devDependencies": {
+		"@earendil-works/pi-roam": "^1.11.0"
+	},
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"exports": {
+		"./contract": "./contract.ts"
+	},
+	"homepage": "https://rcarmo.github.io/pi-roam-plugins/plugins/musecode/",
+	"license": "MIT",
+	"name": "@rcarmo/pi-roam-plugin-musecode",
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"roam": {
+		"contributors": [],
+		"owner": "rcarmo",
+		"tags": [
+			"muse",
+			"meta",
+			"provider",
+			"subscription",
+			"usage"
+		]
+	},
+	"type": "module",
+	"version": "0.1.0",
+	"keywords": [
+		"pi-roam-plugin",
+		"muse",
+		"meta",
+		"provider"
+	]
+}
