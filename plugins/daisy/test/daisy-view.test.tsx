@@ -5,15 +5,24 @@
 // roam-test: server plugins/daisy/test/screenshot.node.ts
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
-import { allow, constant, BACKGROUND_CONTEXT as context, deny, type Static } from "@earendil-works/pi-roam/v1";
+import {
+	allow,
+	constant,
+	BACKGROUND_CONTEXT as context,
+	defineFacet,
+	deny,
+	invalid,
+	type Static,
+} from "@earendil-works/pi-roam/v1";
 import { Machine, type MachineRow, Machines } from "@earendil-works/pi-roam/v1/environments";
 import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import type { Send } from "@earendil-works/pi-roam/v1/sessions";
 import { ids, ROOT_CONVERSATION } from "@earendil-works/pi-roam/v1/testing";
-import { useHeld, useRegistry } from "@earendil-works/pi-roam/v1/web";
+import { Components, componentOf, useHeld, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { PreferenceSections } from "@earendil-works/pi-roam/v1/web/preferences";
 import { SessionSideProvider } from "@earendil-works/pi-roam/v1/web/transcript";
 import { fireEvent, waitFor } from "@testing-library/dom";
+import { FolderTerminalAction } from "../../../shared/folder-terminal.web.ts";
 import { CloseReady } from "../../../shared/pane-close/test/close-request.tsx";
 import {
 	sidePaneId,
@@ -35,6 +44,7 @@ import {
 	DaisySession,
 	type DaisyShared,
 	type DaisyView,
+	messages,
 	type ScanArgs,
 	type ScanResult,
 	type SegmentDetailQueryArgs,
@@ -163,6 +173,7 @@ async function mountDaisy(
 		readonly live?: boolean;
 		readonly closeTest?: boolean;
 		readonly withFiles?: boolean;
+		readonly terminal?: (target: { session: string; machine: string; folder: string }) => void;
 		readonly matches?: (input: FindFilesInput) => FindFilesResult | Promise<FindFilesResult>;
 		readonly machineList?: "empty" | "unavailable" | "failed";
 		readonly scan?: (args: ScanArgs) => ScanResult | Promise<ScanResult>;
@@ -424,7 +435,29 @@ async function mountDaisy(
 				},
 			],
 			builtIns: ["things", "chrome", "preferences", "sessions", "transcript", "mentions", "layout", "coding"],
-			facets: [{ name: "rcarmo.daisy", facet: daisyWeb }],
+			facets: [
+				{ name: "rcarmo.daisy", facet: daisyWeb },
+				...(options.terminal
+					? [
+							{
+								name: "fixture.terminal",
+								facet: defineFacet((_host, self) => {
+									self.contribute(Components, [
+										componentOf(FolderTerminalAction, (target) => (
+											<button
+												type="button"
+												aria-label={`Open in Ghostty: ${target.folder}`}
+												onClick={() => options.terminal?.(target)}
+											>
+												T
+											</button>
+										)),
+									]);
+								}),
+							},
+						]
+					: []),
+			],
 		},
 		context,
 	);
@@ -524,7 +557,7 @@ it("scans the selected machine and shows the sunburst with a native Files action
 	});
 	const scan = await screen.findByRole("button", { name: "Scan" });
 	await user.click(scan);
-	await screen.findByText(/100 MiB in \/home\/example/);
+	await screen.findByText("Scan total: 100 MiB");
 	assert.equal(scans.length, 1);
 	assert.ok(document.querySelector("[data-sunburst]") !== null);
 	assert.ok(document.querySelector('[data-sunburst-segment="Videos"]') !== null);
@@ -537,8 +570,18 @@ it("scans the selected machine and shows the sunburst with a native Files action
 	assert.equal(chat.textContent?.trim(), "");
 	const current = document.querySelector("[data-daisy-current-path]")!;
 	assert.ok(current.contains(chat));
-	assert.equal(current.querySelector("bdi")?.textContent, "/home/example");
+	assert.equal(current.querySelector("bdi[data-selectable]")?.textContent, "/home/example");
 	assert.ok(chat.compareDocumentPosition(current.querySelector("bdi")!) & Node.DOCUMENT_POSITION_FOLLOWING);
+	assert.equal(document.querySelector("[data-sunburst] nav")?.textContent, "Scan root");
+	assert.equal(
+		document.querySelector("[data-sunburst] foreignObject div div:last-child")?.textContent,
+		"/home/example",
+	);
+	assert.ok(!document.querySelector("[data-daisy-result] aside")?.textContent?.includes("/home/example"));
+	assert.ok(
+		current.getBoundingClientRect().top >=
+			document.querySelector("[data-sunburst] p")!.getBoundingClientRect().bottom,
+	);
 	await captureDaisyPane();
 	// Zoom into Videos using its chart segment.
 	fireEvent.click(document.querySelector('[data-sunburst-segment="Videos"]')!, { detail: 1 });
@@ -600,33 +643,33 @@ it("distinguishes scanning and failure from idle, keeping the previous result on
 	const idle = "Scan this folder to see what’s using space.";
 	await screen.findByText(idle);
 	await user.click(screen.getByRole("button", { name: "Scan" }));
-	await screen.findByText(/100 MiB in/);
+	await screen.findByText("Scan total: 100 MiB");
 	const rescan = screen.getByRole("button", { name: "Rescan" });
 	await user.click(rescan);
 	await screen.findByText("Scanning ~…");
 	assert.equal(rescan.getAttribute("aria-busy"), "true");
 	assert.ok(screen.queryByRole("button", { name: "Cancel scan" }));
-	assert.ok(screen.queryByText(/100 MiB in/));
+	assert.ok(screen.queryByText("Scan total: 100 MiB"));
 	assert.ok(!screen.queryByText(idle));
 	await user.click(rescan);
 	assert.equal(scans.length, 2);
 	attempt.resolve();
 	assert.match((await screen.findByRole("alert")).textContent ?? "", /Scan refused by fixture/);
 	await screen.findByText("Last completed scan; it may be out of date.");
-	assert.ok(screen.queryByText(/100 MiB in/));
+	assert.ok(screen.queryByText("Scan total: 100 MiB"));
 	assert.ok(!screen.queryByText("Scanning ~…"));
 	assert.ok(!screen.queryByText(idle));
 
 	await openSetup({ screen, user });
 	fireEvent.change(screen.getByLabelText("Folder to scan"), { target: { value: "/fixture/new" } });
 	await screen.findByText(/Choose Scan folder to apply these changes/);
-	assert.ok(screen.queryByText(/100 MiB in/));
+	assert.ok(screen.queryByText("Scan total: 100 MiB"));
 	await user.click(screen.getByRole("button", { name: "Scan folder" }));
 	await waitFor(() => assert.equal(scans.length, 3));
 	assert.equal(scans[2]?.root, "/fixture/new");
 	await screen.findByRole("alert");
 	assert.ok(!screen.queryByText(idle));
-	assert.ok(!screen.queryByText(/100 MiB in/));
+	assert.ok(!screen.queryByText("Scan total: 100 MiB"));
 });
 
 it("keeps scan controls on demand and preserves focused options through width and scheme changes", async (t) => {
@@ -724,7 +767,7 @@ it("commits the chosen preferences and blocks a second pick while saving", async
 it("adopts only snapshots for the independent pane's exact raw root and options", async (t) => {
 	const { screen, user, reads, publish } = await mountDaisy(t);
 	await user.click(await screen.findByRole("button", { name: "Scan" }));
-	await screen.findByText(/100 MiB in \/home\/example/);
+	await screen.findByText("Scan total: 100 MiB");
 	await openSetup({ screen, user });
 	await user.click(screen.getByRole("checkbox", { name: "Follow shared view" }));
 	await user.keyboard("{Escape}");
@@ -738,7 +781,7 @@ it("adopts only snapshots for the independent pane's exact raw root and options"
 
 	const matching = { ...resultFor("matching-request", "~", thisDevice), totalBytes: 120 * 1024 ** 2 };
 	publish(matching, watchKey(thisDevice, "~", watchOptions));
-	await screen.findByText(/120 MiB in \/home\/example/);
+	await screen.findByText("Scan total: 120 MiB");
 	assert.deepEqual(reads, ["matching-request"]);
 });
 
@@ -762,7 +805,7 @@ it("drops a late scan and revokes an open preview even with another target avail
 	await openSetup({ screen, user });
 	fireEvent.change(await screen.findByLabelText("Folder to scan"), { target: { value: "/fixture/current" } });
 	await user.click(await screen.findByRole("button", { name: "Scan folder" }));
-	await screen.findByText(/100 MiB in \/fixture\/current/);
+	await screen.findByRole("group", { name: "Storage sunburst for /fixture/current" });
 	release.resolve();
 	await user.click(await screen.findByRole("button", { name: summaryTitle }));
 	await screen.findByRole("dialog", { name: summaryTitle });
@@ -800,7 +843,7 @@ it("checks the exact segment at submit, cancels a late guard and safely retries"
 		},
 	});
 	await user.click(await screen.findByRole("button", { name: "Scan" }));
-	await screen.findByText(/100 MiB in \/home\/example/);
+	await screen.findByText("Scan total: 100 MiB");
 	const segmentId = "/home/example/Videos";
 	fireEvent.click(document.querySelector('[data-sunburst-segment="Videos"]')!);
 	await waitFor(() =>
@@ -876,7 +919,7 @@ it("keeps target drafts out of live activity and peer adoption, then submits loc
 		live: true,
 		beforePresent: () => reply.promise,
 	});
-	await screen.findByText(/100 MiB in \/home\/example/);
+	await screen.findByText("Scan total: 100 MiB");
 	assert.equal(scans.length, 1);
 	await openSetup({ screen, user });
 	const folder = screen.getByLabelText<HTMLInputElement>("Folder to scan");
@@ -889,13 +932,13 @@ it("keeps target drafts out of live activity and peer adoption, then submits loc
 	await user.click(screen.getByText("Include Pi files"));
 	assert.equal(presented.length, 0);
 	assert.equal(scans.length, 1);
-	assert.ok(screen.queryByText(/100 MiB in \/home\/example/));
+	assert.ok(screen.queryByText("Scan total: 100 MiB"));
 
 	const peerView = { ...watchOptions, machine: thisDevice, root: "/fiction/peer", zoomPath: [], selectedPath: null };
 	publishView({ ...peerView, revision: 1 }, "Fixture peer one");
 	await waitFor(() => assert.ok(Boolean(document.querySelector('[data-fixture-revision="1"]'))));
 	assert.equal(folder.value, "/fiction/draft");
-	assert.ok(screen.queryByText(/100 MiB in \/home\/example/));
+	assert.ok(screen.queryByText("Scan total: 100 MiB"));
 	assert.equal(scans.length, 1);
 
 	fireEvent.keyDown(ignores, { key: "Enter" });
@@ -909,13 +952,13 @@ it("keeps target drafts out of live activity and peer adoption, then submits loc
 	assert.equal(folder.value, "/fiction/draft");
 	assert.equal(ignores.value, "fictional-cache");
 	assert.equal(scans.length, 1);
-	assert.ok(screen.queryByText(/100 MiB in \/home\/example/));
+	assert.ok(screen.queryByText("Scan total: 100 MiB"));
 
 	await user.click(document.querySelector("[data-daisy-follow-checkbox]")!);
 	await waitFor(() => assert.ok(looks.some((look) => look.machine === thisDevice && !look.following)));
 	assert.ok(looks.every((look) => look.root === "~" && look.extraIgnores.length === 0));
 	await user.click(screen.getByRole("button", { name: "Scan folder" }));
-	await screen.findByText(/100 MiB in \/fiction\/draft/);
+	await screen.findByRole("group", { name: "Storage sunburst for /fiction/draft" });
 	assert.deepEqual(
 		scans.map(({ root, extraIgnores, oneFileSystem, gitignore, includePiFiles }) => [
 			root,
@@ -954,7 +997,7 @@ it("reports cancel refusal for a joined scan and never tries the owner's ID", as
 	cancelReply.resolve(false);
 	await screen.findByText(/Could not cancel this scan/);
 	joined.resolve();
-	await screen.findByText(/100 MiB in \/home\/example/);
+	await screen.findByText("Scan total: 100 MiB");
 });
 
 it("keeps a reviewed snapshot and retry ID through live refresh, but refuses an evicted scan", async (t) => {
@@ -965,7 +1008,7 @@ it("keeps a reviewed snapshot and retry ID through live refresh, but refuses an 
 		},
 	});
 	await user.click(await screen.findByRole("button", { name: "Scan" }));
-	await screen.findByText(/100 MiB in \/home\/example/);
+	await screen.findByText("Scan total: 100 MiB");
 	const trigger = () => screen.getByRole("button", { name: summaryTitle });
 	await user.click(trigger());
 	const note = await screen.findByLabelText<HTMLTextAreaElement>("Optional note");
@@ -973,7 +1016,7 @@ it("keeps a reviewed snapshot and retry ID through live refresh, but refuses an 
 	const key = watchKey(thisDevice, "~", watchOptions);
 	const next = { ...resultFor("fixture-new", "~", thisDevice), totalBytes: 120 * 1024 ** 2 };
 	publish(next, key);
-	await screen.findByText(/120 MiB in \/home\/example/);
+	await screen.findByText("Scan total: 120 MiB");
 	const preview = () => document.querySelector("[data-pane-send-preview]")?.textContent;
 	assert.match(preview() ?? "", /100 MiB/);
 	assert.equal(note.value, "Keep this reviewed note");
@@ -991,7 +1034,7 @@ it("keeps a reviewed snapshot and retry ID through live refresh, but refuses an 
 	// A pointer started before another refresh cannot bind the older text to the newer ID.
 	fireEvent.pointerDown(trigger(), { button: 0 });
 	publish({ ...next, scanId: "fixture-newest", totalBytes: 140 * 1024 ** 2 }, key);
-	await screen.findByText(/140 MiB in \/home\/example/);
+	await screen.findByText("Scan total: 140 MiB");
 	fireEvent.click(trigger());
 	await screen.findByRole("dialog", { name: summaryTitle });
 	assert.match(preview() ?? "", /140 MiB/);
@@ -1009,7 +1052,7 @@ it("keeps keyboard zoom focused while the shared view is being acknowledged", as
 		beforePresent: (args) => (args.zoomPath.length > 0 ? reply.promise : Promise.resolve()),
 	});
 	await user.click(await screen.findByRole("button", { name: "Scan" }));
-	await screen.findByText(/100 MiB in \/home\/example/);
+	await screen.findByText("Scan total: 100 MiB");
 	const path = document.querySelector<SVGPathElement>('[data-sunburst-segment="Videos"]');
 	assert.ok(path);
 	path.focus();
@@ -1062,7 +1105,7 @@ for (const width of [360, 760]) {
 			return {
 				...scan,
 				truncated: true,
-				warnings: ["The scan hit its entry limit; some segments were omitted."],
+				warnings: ["The scan hit its entry or output limit; some segments were omitted."],
 				nodes: [
 					...scan.nodes,
 					{
@@ -1151,7 +1194,7 @@ for (const width of [360, 760]) {
 			nodes: scanned.nodes.map((node) => (node.depth === 0 ? { ...node, size: totalBytes } : node)),
 		};
 		publish(refreshed, watchKey(thisDevice, "~", watchOptions));
-		await screen.findByText(/120 MiB in \/home\/example/);
+		await screen.findByText("Scan total: 120 MiB");
 		assert.equal(current(), longName);
 		await paint();
 		fireEvent.click(document.querySelector("[data-sunburst-up]")!, { detail: 1 });
@@ -1222,6 +1265,61 @@ it("posts the current segment reference to chat and gives a grouped segment its 
 	assert.equal(sent.length, 2);
 });
 
+it("explains a refused folder completion and clears it on edit without scanning", async (t) => {
+	const { screen, user, behavior, scans } = await mountDaisy(t, {
+		matches: (input) => {
+			if (input.query === "/fixture/alias/")
+				throw invalid("args", "daisy: ambiguous folder", { message: messages.message("ambiguousFolder") });
+			return { machine: input.machine!, rootFolder: "/fixture", truncated: false, items: [] };
+		},
+	});
+	await openSetup({ screen, user });
+	const input = screen.getByRole<HTMLInputElement>("combobox", { name: "Folder to scan" });
+	await user.click(input);
+	for (const width of [390, 760]) {
+		await behavior.setViewport({ width, height: 800, phone: width === 390 }, "light");
+		fireEvent.change(input, { target: { value: "/fixture/alias/" } });
+		await screen.findByText(/cannot safely identify paths containing U\+FFFD/);
+		for (const theme of ["light", "dark"] as const) {
+			await behavior.setViewport({ width, height: 800, phone: width === 390 }, theme);
+			assert.equal(document.activeElement === input, true);
+			const list = screen.getByRole("listbox", { name: "Folder to scan" });
+			assert.ok(list.scrollWidth <= list.clientWidth + 1);
+			assert.ok(!screen.queryByRole("option"));
+		}
+		fireEvent.change(input, { target: { value: "/fixture/safe/" } });
+		await screen.findByText("No matching folders");
+		assert.ok(!screen.queryByText(/U\+FFFD/));
+	}
+	assert.equal(scans.length, 0);
+});
+
+it("clears a folder refusal when Escape then ArrowDown retries the same query successfully", async (t) => {
+	const query = "/fixture/alias/";
+	let attempts = 0;
+	const { screen, user, scans } = await mountDaisy(t, {
+		matches: (input) => {
+			if (input.query === query && ++attempts === 1)
+				throw invalid("args", "daisy: ambiguous folder", { message: messages.message("ambiguousFolder") });
+			return { machine: input.machine!, rootFolder: "/fixture", truncated: false, items: [] };
+		},
+	});
+	await openSetup({ screen, user });
+	const input = screen.getByRole<HTMLInputElement>("combobox", { name: "Folder to scan" });
+	await user.click(input);
+	fireEvent.change(input, { target: { value: query } });
+	await screen.findByText(/cannot safely identify paths containing U\+FFFD/);
+	await user.keyboard("{Escape}");
+	assert.equal(input.getAttribute("aria-expanded"), "false");
+	await user.keyboard("{ArrowDown}");
+	await waitFor(() => assert.equal(attempts, 2));
+	await screen.findByText("No matching folders");
+	assert.ok(!screen.queryByText(/U\+FFFD/));
+	assert.equal(input.value, query);
+	assert.equal(document.activeElement === input, true);
+	assert.equal(scans.length, 0);
+});
+
 it("uses WorkspacePathFinder to complete folders on the chosen machine, and only scans on submit", async (t) => {
 	const requests: FindFilesInput[] = [];
 	const folder = "/fixture/Projects";
@@ -1278,3 +1376,182 @@ it("uses WorkspacePathFinder to complete folders on the chosen machine, and only
 	await user.click(screen.getByRole("button", { name: "Scan folder" }));
 	await waitFor(() => assert.equal(scans[0]?.root, nested));
 });
+
+const nextPaint = () =>
+	new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
+it("keeps the file picker and keyboard focus in place on a short last page", async (t) => {
+	const { screen, user, behavior } = await mountDaisy(t, {
+		scan: (args) => {
+			const scan = resultFor(args.scanId, args.root, args.machine);
+			return {
+				...scan,
+				method: "walk",
+				nodes: [
+					scan.nodes[0]!,
+					...Array.from({ length: 10 }, (_, i) => ({
+						...scan.nodes[1]!,
+						name: `item-${i}`,
+						path: `${scan.root}/item-${i}`,
+						kind: "file" as const,
+						size: 0,
+					})),
+				],
+			};
+		},
+	});
+	await user.click(await screen.findByRole("button", { name: "Scan" }));
+	const trigger = await screen.findByRole("button", { name: "Files and folders" });
+	for (const width of [390, 1280]) {
+		for (const scheme of ["light", "dark"] as const) {
+			await behavior.setViewport({ width, height: 900, phone: width < 600 }, scheme);
+			trigger.focus();
+			await user.keyboard("{Enter}");
+			const next = await screen.findByRole("button", { name: "Next entries" });
+			const previous = screen.getByRole("button", { name: "Previous entries" });
+			const search = screen.getByPlaceholderText<HTMLInputElement>("Filter by name");
+			await user.hover(next);
+			const position = (element: Element) => {
+				const { x, y } = element.getBoundingClientRect();
+				return [Math.round(x), Math.round(y)];
+			};
+			const controls = () => [search, previous, next].map(position);
+			const before = controls();
+			await user.tab();
+			assert.ok(document.activeElement === search);
+			await user.tab();
+			await user.tab();
+			assert.ok(document.activeElement === next);
+			await user.keyboard("{Enter}");
+			await screen.findByRole("button", { name: "File: item-9, 0 B" });
+			await nextPaint();
+			assert.deepEqual(controls(), before, `short page at ${width}px in ${scheme}`);
+			assert.ok(document.activeElement === next);
+			assert.equal(next.getAttribute("aria-disabled"), "true");
+			await user.keyboard("{Shift>}{Tab}{/Shift}");
+			assert.ok(document.activeElement === previous);
+			await user.keyboard("{Enter}");
+			await screen.findByRole("button", { name: "File: item-0, 0 B" });
+			await nextPaint();
+			assert.ok(document.activeElement === previous);
+			assert.equal(previous.getAttribute("aria-disabled"), "true");
+			assert.deepEqual(controls(), before);
+			await user.click(next);
+			await screen.findByRole("button", { name: "File: item-9, 0 B" });
+			await user.type(search, "item-9");
+			assert.ok(document.activeElement === search);
+			assert.equal(search.value, "item-9");
+			await nextPaint();
+			assert.deepEqual(position(search), before[0]);
+			// SearchField consumes the first Escape to clear its query.
+			await user.keyboard("{Escape}");
+			await waitFor(() => assert.equal(search.value, ""), { timeout: 2000 });
+			assert.ok(document.activeElement === search);
+			await nextPaint();
+			assert.deepEqual(position(search), before[0]);
+			await user.keyboard("{Escape}");
+			await waitFor(() => assert.ok(document.activeElement === trigger), { timeout: 2000 });
+		}
+	}
+});
+
+for (const method of ["du", "walk"] as const) {
+	it(`selects tiny and empty ${method} files, shares the file and opens either terminal at its parent`, async (t) => {
+		const terminals: { session: string; machine: string; folder: string }[] = [];
+		const folder = "/home/example/Videos";
+		const { screen, user, behavior, scans, machines, presented, errors } = await mountDaisy(t, {
+			withFiles: true,
+			terminal: (target) => terminals.push(target),
+			scan: (args) => {
+				const scan = resultFor(args.scanId, args.root, args.machine);
+				return {
+					...scan,
+					method,
+					nodes: [
+						...scan.nodes,
+						...Array.from({ length: 10 }, (_, i) => {
+							const name = i === 9 ? "empty.txt" : i === 8 ? "shortcut" : `tiny-${i}.bin`;
+							return {
+								name,
+								path: `${folder}/${name}`,
+								size: i < 8 ? 512 : 0,
+								depth: 2,
+								parent: 1,
+								kind: i === 8 ? ("link" as const) : ("file" as const),
+								partial: false,
+							};
+						}),
+					],
+				};
+			},
+		});
+		await user.click(await screen.findByRole("button", { name: "Scan" }));
+		const trigger = await screen.findByRole("button", { name: "Files and folders" });
+		await user.click(trigger);
+		await user.click(await screen.findByRole("button", { name: "Folder: Videos, 60.0 MiB" }));
+		const path = document.querySelector("[data-daisy-current-path]")!;
+		await waitFor(() => assert.equal(path.querySelector("bdi")?.textContent, folder));
+		const buttons = () => screen.getAllByRole("button", { name: `Open in Ghostty: ${folder}` });
+		assert.equal(buttons().length, 2);
+		assert.ok(document.querySelector("[data-daisy-toolbar]")?.contains(buttons()[0]!));
+		assert.ok(path.contains(buttons()[1]!));
+		await user.click(buttons()[0]!);
+		assert.equal(document.querySelectorAll("[data-sunburst-segment]").length, 0);
+		trigger.focus();
+		await user.keyboard("{Enter}");
+		await screen.findByText(method === "du" ? /Allocated space in this scan/ : /Apparent sizes in this scan/);
+		if (method === "du") await screen.findByText(/Only one name per hard-linked file is shown, even at 0 B/);
+		await screen.findByText(/Some entries may be missing/);
+		assert.equal(screen.getAllByRole("button", { name: /^File: tiny-/ }).length, 8);
+		await user.click(await screen.findByRole("button", { name: "Next entries" }));
+		await screen.findByRole("button", { name: "Symbolic link: shortcut, 0 B" });
+		const search = screen.getByPlaceholderText<HTMLInputElement>("Filter by name");
+		await user.type(search, "empty");
+		for (const width of [320, 1040])
+			for (const scheme of ["light", "dark"] as const) {
+				await behavior.setViewport({ width, height: 820, phone: width < 600 }, scheme);
+				assert.ok(document.activeElement === search);
+				assert.equal(search.value, "empty");
+				const dialog = screen.getByRole("dialog", { name: "Files and folders" });
+				assert.ok(dialog.scrollWidth <= dialog.clientWidth + 1);
+				assert.ok(path.scrollWidth <= path.clientWidth + 1);
+			}
+		const zero = screen.getByRole("button", { name: "File: empty.txt, 0 B" });
+		zero.focus();
+		await user.keyboard("{Enter}");
+		const file = `${folder}/empty.txt`;
+		await waitFor(() => assert.equal(path.querySelector("bdi")?.textContent, file));
+		await waitFor(() => assert.ok(document.activeElement === trigger));
+		await waitFor(() => assert.equal(presented.at(-1)?.selectedPath, file));
+		assert.deepEqual(presented.at(-1)?.zoomPath, [folder, file]);
+		assert.ok(screen.getByRole("button", { name: `Open in Files: ${folder}` }));
+		await user.click(buttons()[1]!);
+		assert.deepEqual(
+			terminals,
+			Array.from({ length: 2 }, () => ({ session, machine: thisDevice, folder })),
+		);
+		await user.click(screen.getByRole("button", { name: askTitle }));
+		await screen.findByRole("dialog", { name: askTitle });
+		assert.ok(
+			document
+				.querySelector("[data-pane-send-preview]")
+				?.textContent?.includes(
+					JSON.stringify({ machine: thisDevice, path: file, scanId: scans[0]!.scanId, segmentId: file }),
+				),
+		);
+		await user.keyboard("{Escape}");
+		await waitFor(() => assert.ok(!screen.queryByRole("dialog")));
+		await user.click(trigger);
+		await user.click(await screen.findByRole("button", { name: "File: tiny-0.bin, 512 B" }));
+		await waitFor(() => assert.equal(path.querySelector("bdi")?.textContent, `${folder}/tiny-0.bin`));
+		assert.equal(scans.length, 1);
+		await user.click(trigger);
+		await screen.findByRole("dialog", { name: "Files and folders" });
+		machines.set({ rows: rows.map((row) => ({ ...row, access: "read" as const })), moreAfter: false });
+		await screen.findByText(/Read only/);
+		assert.ok(!screen.queryByRole("dialog"));
+		assert.ok(!screen.queryByRole("button", { name: /^Open in Ghostty/ }));
+		assert.ok(!document.body.textContent?.includes("tiny-0.bin"));
+		assert.deepEqual(errors, []);
+	});
+}

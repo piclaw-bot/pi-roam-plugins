@@ -2,7 +2,7 @@
 
 Open **Daisy** in a session to see what is using storage on This device or any other machine Pi Roam can connect to — SSH hosts, Radius machines, Hydra machines, and any future machine kind. Pick a machine and a folder, scan, and read the result as an interactive sunburst: each ring is one directory level, and each segment's angle is its share of its parent.
 
-[![Daisy showing a fictional home-folder scan as a sunburst, with an Open in Files action.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/daisy-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/daisy-pane.png)
+[![Daisy showing a fictional home-folder scan as a sunburst, with Files and folders below the chart.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/daisy-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/daisy-pane.png)
 
 ## Scan a machine
 
@@ -10,7 +10,9 @@ Choose **+ → Daisy** in a session or run **Open Daisy pane** from `Cmd+K` / `C
 
 Click a sunburst segment or focus it and press Enter or Space to zoom in. Click or activate the centre to go up one level, use a breadcrumb to jump to an ancestor, or press Escape in the chart. Point at a segment to outline it and see its path and size. Keyboard focus also shows the reading. Scan details sit beside the chart on wider panes and below it on narrow panes.
 
-Use the icons beside **Rescan** to open the current folder. The folder icon (**Open in Files**) opens it on the scanned machine. For a file or a grouped remainder, this is the containing folder. The terminal icon (**Open in Ghostty**) starts Ghostty in the same folder when Webterm is on and the machine supports kept terminals. It does not move the conversation or type a command.
+Choose **Files and folders** below the chart to see the current folder’s retained entries, largest first. Filter by name or page through the results. The pager keeps keyboard focus at the first and last pages. This includes tiny files and entries measured at 0 B, even when they have no visible segment. Select a folder to go into it or a file or link to inspect its path and size. Reopen the list to select a sibling. The list uses the scan snapshot, not a live directory listing, and does not open file contents. GNU `du` lists at most one name for each hard-linked file, even if it is empty. Use **Open in Files** to check the live folder.
+
+Use the icons beside **Rescan** to open the current folder. The folder icon (**Open in Files**) opens it on the scanned machine. For a file, link or grouped remainder, this is the containing folder. With Webterm on, the terminal icon (**Open in Ghostty**) appears both in the toolbar and beside the selectable path below the chart instructions. Either button starts a shell in the same folder if the machine supports kept terminals. It does not move the conversation or type a command.
 
 Scanning and reading retained paths, sizes and snapshots need **Use** access to the machine in that workspace. With **Read** access you can open the pane and see machine status, but not scan or see storage data. A machine last seen unavailable can still be scanned; Daisy tries to connect again and says so plainly when it cannot. One scan runs per machine at a time. Requests for the same folder and options join only within one workspace. **Cancel scan** requests cancellation of a scan you started. If you joined someone else’s scan, Daisy tells you it could not cancel it.
 
@@ -22,7 +24,7 @@ Daisy can outline a segment another viewer has selected. In **Scan setup**, **Fo
 
 ## How sizes are measured
 
-When GNU `du` can return NUL-delimited paths, Daisy measures allocated disk usage on the machine. `df` supplies capacity and free space when available. `du` reports directories, so a folder's own files appear as its `(other)` segment. On Windows, with non-compatible `du` (including BSD variants), or for roots that contain Pi-managed data (unless **Include Pi files** is on), a bounded walk measures apparent file sizes and excludes the managed data; a POSIX walk still asks `df` for capacity. On Windows, capacity and free space for a drive-letter folder come from PowerShell's `Get-PSDrive` when it can answer — on a quota-limited drive that is the quota the account sees, not necessarily the volume size — and network (UNC) folders report no capacity. If PowerShell fails or times out, Daisy keeps the scan and warns that capacity is unavailable. **Stay on one filesystem** is only available to `du` scans; turn it off if Daisy needs to walk. Daisy resolves the requested root and refuses Pi-managed folders, including aliases to them, unless **Include Pi files** is on — then they scan like any other folder and `du` may measure them. It does not traverse child symbolic links.
+When GNU `du` can return NUL-delimited paths, Daisy measures allocated disk usage on the machine. `df` supplies capacity and free space when available. `du --all` reports individual files and links as well as directories. Daisy uses GNU `stat` to identify entries without following links. On Windows, with non-compatible `du` (including BSD variants), or for roots that contain Pi-managed data (unless **Include Pi files** is on), a bounded walk measures apparent file sizes and excludes the managed data; a POSIX walk still asks `df` for capacity. On Windows, capacity and free space for a drive-letter folder come from PowerShell's `Get-PSDrive` when it can answer — on a quota-limited drive that is the quota the account sees, not necessarily the volume size — and network (UNC) folders report no capacity. If PowerShell fails or times out, Daisy keeps the scan and warns that capacity is unavailable. **Stay on one filesystem** is only available to `du` scans; turn it off if Daisy needs to walk. Daisy resolves the requested root and refuses Pi-managed folders, including aliases to them, unless **Include Pi files** is on — then they scan like any other folder and `du` may measure them. It does not traverse child symbolic links.
 
 Hard links, sparse files and clones are counted differently by the two methods, and the scan details say which method measured. `du` counts a hardlinked file once per scan and reports allocated blocks, so a sparse file shows the space it really occupies; APFS clones, btrfs reflinks and snapshots still report their allocated blocks, which can overstate what deleting them would free. The walk has no inode or block data to work with, so it counts every hard link at full apparent size and a sparse file at its full length, and does not distinguish clones, reflinks or snapshots. A walk total can therefore exceed the space actually allocated, and its warning says so rather than presenting apparent sizes as disk usage.
 
@@ -32,7 +34,15 @@ By default Daisy skips build and cache folders — `node_modules`, `.git`, `.svn
 
 Daisy warns and skips a whole `.gitignore` file if it cannot read it, if it exceeds 128 KiB or if it would take the scan over 4,096 rules or 1 MiB of rule files. Earlier files still apply. If matching a single entry exceeds the work limit, Daisy stops the scan without publishing a total. The live-update toggle and remote rescan interval are in **Your preferences → Daisy**.
 
-Scans are bounded: depth at most 12, at most 20,000 retained entries (small folders fold into `(other)`), capped output and a ten-minute wait limit for a scan. Cancellation of commands and directory reads depends on the machine connection. The scan details warn when the measured total may be incomplete or when the scan limits omit some entries.
+Scans report up to 12 levels and retain at most 20,000 entries. At the depth limit, scan the folder directly to see its children. Folder totals include measured space that is not listed separately. A chart segment labelled `(other)` can include directory overhead and omitted entries. It is not a file.
+
+If the `du --all` output exceeds 8 MiB, or if GNU `stat` fails or takes more than 15 seconds, Daisy tries a directory-only `du` scan with the same exclusions and filesystem setting. If the first scan completed, Daisy keeps its totals and uses the retry only to identify folders. A failed or partial retry cannot replace those totals. Check **Scan details** for omissions and partial totals.
+
+On POSIX, different names can decode to the same text. Daisy refuses a scan or folder lookup if the requested or resolved path contains the Unicode replacement character (U+FFFD). This includes aliases to such folders. Daisy omits child names with this character from suggestions and scans, even when intentional. Their space remains in `du` totals.
+
+A walk skips these names and marks the total as partial when it sees them. The machine can also drop names that are not valid UTF-8 before Daisy sees them. Their sizes can be missing even when the skipped count is zero.
+
+Scans have a ten-minute wait limit. Cancellation of commands and directory reads depends on the machine connection.
 
 ## Ask the agent
 

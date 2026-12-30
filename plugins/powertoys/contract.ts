@@ -443,12 +443,15 @@ export const HorizontalTerminalTabsPreference = powertoysPlugin.preference<boole
 	default: false,
 });
 
-/** Shows the Hydra glyph in the native location button while composing on a Hydra machine. */
-export const HydraLocationIconPreference = powertoysPlugin.preference<boolean>("hydra-location-icon", {
+/** Keep the original key and version so the personal setting survives upgrades. */
+export const MachineLocationIconPreference = powertoysPlugin.preference<boolean>("hydra-location-icon", {
 	version: 1,
 	schema: bool(),
 	default: false,
 });
+
+/** @deprecated Use MachineLocationIconPreference. */
+export const HydraLocationIconPreference = MachineLocationIconPreference;
 
 export const ModelAllowlistItemSchema = obj({
 	provider: ProviderId,

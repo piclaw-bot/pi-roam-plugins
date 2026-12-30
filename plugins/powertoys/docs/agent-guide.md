@@ -12,7 +12,7 @@ Compare `durationMs`, `status`, `modelCalls`, `toolCalls` and `subagentRuns`. A 
 
 Call `rcarmo__powertoys__system_metrics({})` for a live sample. Compare CPU, memory pressure, I/O and event loop delay over the affected period when possible. A later sample cannot establish what caused a past delay. The host can differ from the project’s machine.
 
-The System sidebar is for owners. Personal preview options, model filters, horizontal terminal tabs and the Hydra composer icon have no agent controls. Only a person can turn on **Use the Hydra icon in the compose box** in **Your preferences → PowerToys**; it is off by default and changes only the glyph in the existing location button.
+The System sidebar is for owners. Personal preview options, model filters, horizontal terminal tabs and the composer location icon have no agent controls. Only a person can turn on **Show the machine icon in the compose box** in **Your preferences → PowerToys**. It is off by default and changes only the icon in the location button for a machine the person can read.
 
 The seeded **Settings → PowerToys** Global item is for people and shows the same preference controls as **Your preferences → PowerToys**. It has no agent tool; agents must not create, delete or edit its settings.
 

@@ -70,6 +70,7 @@ import {
 	type SnapshotMeta,
 } from "./contract.ts";
 import {
+	ambiguousPath,
 	clampDepth,
 	diffSnapshots,
 	expandRoot,
@@ -1150,6 +1151,14 @@ export default defineFacet((host, self) => {
 						withAbortSignal(AbortSignal.timeout(REACH_TIMEOUT_MS), ctx),
 					);
 					if (!at) throw invalid("args", "daisy: the selected machine is unavailable");
+					const ambiguousFolder = () =>
+						invalid("args", "daisy: ambiguous POSIX folder path (U+FFFD)", {
+							message: messages.message("ambiguousFolder"),
+						});
+					// Check the full query too: its final component is a search prefix,
+					// not part of the directory the finder checks before enumeration.
+					if (ambiguousPath(query, at.platform)) throw ambiguousFolder();
+					let omitted = false;
 					const result = await completeFolderPath({
 						host: at,
 						reach: { kind: "use" },
@@ -1157,10 +1166,19 @@ export default defineFacet((host, self) => {
 						query,
 						...(limit === undefined ? {} : { limit }),
 						context: ctx,
-						allowDirectory: (path) => !at.hidden.some((hidden) => isUnder(path, hidden, at.platform)),
+						// Called for the expanded and canonical parent before opening the
+						// reader, then for each candidate. Keep unambiguous siblings.
+						allowDirectory: (path) => {
+							if (ambiguousPath(path, at.platform)) {
+								omitted = true;
+								return false;
+							}
+							return !at.hidden.some((hidden) => isUnder(path, hidden, at.platform));
+						},
 					});
 					await checkAccess();
 					ctx.abortSignal?.throwIfAborted();
+					if (omitted && !result.items.length) throw ambiguousFolder();
 					return { machine, ...result };
 				},
 			};

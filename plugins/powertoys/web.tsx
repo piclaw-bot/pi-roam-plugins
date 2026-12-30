@@ -61,10 +61,10 @@ import {
 	FocusTitlePreference,
 	HideInvitePreference,
 	HorizontalTerminalTabsPreference,
-	HydraLocationIconPreference,
 	IPadScribblePreference,
 	LinkPreviewsPreference,
 	LocalImagesPreference,
+	MachineLocationIconPreference,
 	PaneControlsPreference,
 	PowertoysSettingsKind,
 	PowertoysTerminalUpload,
@@ -559,7 +559,7 @@ function PowertoysPreferenceSection() {
 	const [focusTitleEnabled, setFocusTitleEnabled] = usePreference(FocusTitlePreference);
 	const [paneControlsEnabled, setPaneControlsEnabled] = usePreference(PaneControlsPreference);
 	const [termDropEnabled, setTermDropEnabled] = usePreference(TerminalDropPastePreference);
-	const [hydraLocationIconEnabled, setHydraLocationIconEnabled] = usePreference(HydraLocationIconPreference);
+	const [machineLocationIconEnabled, setMachineLocationIconEnabled] = usePreference(MachineLocationIconPreference);
 
 	const [horizontalTabs, setHorizontalTabs] = usePreference(HorizontalTerminalTabsPreference);
 	const horizontalTabsAction = useAction();
@@ -573,7 +573,7 @@ function PowertoysPreferenceSection() {
 	const focusTitleAction = useAction();
 	const paneControlsAction = useAction();
 	const termDropAction = useAction();
-	const hydraLocationIconAction = useAction();
+	const machineLocationIconAction = useAction();
 
 	const activeError =
 		linkPreviewsAction.error ??
@@ -589,7 +589,7 @@ function PowertoysPreferenceSection() {
 		focusTitleAction.error ??
 		paneControlsAction.error ??
 		termDropAction.error ??
-		hydraLocationIconAction.error ??
+		machineLocationIconAction.error ??
 		horizontalTabsAction.error;
 	return (
 		<Stack
@@ -704,12 +704,14 @@ function PowertoysPreferenceSection() {
 					onChange={(next) => void termDropAction.run((ctx) => setTermDropEnabled(next, ctx))}
 				/>
 				<CheckRow
-					checked={hydraLocationIconEnabled}
-					data={{ "data-powertoys-hydra-icon-checkbox": "" }}
-					description={t("hydraLocationIconDescription")}
-					disabled={hydraLocationIconAction.pending}
-					label={t("hydraLocationIconLabel")}
-					onChange={(next) => void hydraLocationIconAction.run((ctx) => setHydraLocationIconEnabled(next, ctx))}
+					checked={machineLocationIconEnabled}
+					data={{ "data-powertoys-machine-icon-checkbox": "" }}
+					description={t("machineLocationIconDescription")}
+					disabled={machineLocationIconAction.pending}
+					label={t("machineLocationIconLabel")}
+					onChange={(next) =>
+						void machineLocationIconAction.run((ctx) => setMachineLocationIconEnabled(next, ctx))
+					}
 				/>
 				<CheckRow
 					checked={horizontalTabs}

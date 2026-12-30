@@ -1,8 +1,12 @@
 # Changelog
 
-## [1.1.1] - 2026-12-30
+## [1.2.1] - 2026-12-30
 
 - Keep the latest 400 nested tool observations per parent. Wait for saved preferences before enabling controls, and show the solo invite only when presence and access are known.
+
+## [1.2.0] - 2026-12-30
+
+- Fix the compose box location icon. **Show the machine icon in the compose box** now uses the icon for each supported machine type. It keeps your previous Hydra setting.
 
 ## [1.1.0] - 2026-12-29
 

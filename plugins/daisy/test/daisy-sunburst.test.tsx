@@ -161,7 +161,7 @@ for (const width of [390, 1280]) {
 		assert.equal(currentCrumb()?.textContent, "Projects");
 		await page.user.keyboard("{Escape}");
 		await waitFor(() => assert.equal(activeSegment(), "Projects"));
-		assert.equal(currentCrumb()?.textContent, root);
+		assert.equal(currentCrumb()?.textContent, "Scan root");
 		assert.deepEqual(zooms, [[folder], [folder, leaf], [folder], []]);
 		assert.equal(
 			keysOutside.some((key) => key === "Enter" || key === " "),
@@ -177,7 +177,7 @@ it("does not recover focus for controlled updates from outside", async (t) => {
 	const zooms: (readonly string[])[] = [];
 	const onZoom = (path: readonly string[]) => zooms.push(path);
 	page.render(<Fixture accept={false} onZoom={onZoom} />);
-	const crumb = await page.screen.findByRole("button", { name: root });
+	const crumb = await page.screen.findByRole("button", { name: "Scan root" });
 	crumb.focus();
 	await page.user.keyboard("{Shift>}{Tab}{/Shift}");
 	assert.equal(activeSegment(), "Videos");

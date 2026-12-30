@@ -9,7 +9,21 @@
 // Result diagnostics shared with the pane so each condition is shown only once.
 export const SCAN_WARNINGS = {
 	duPartial: "du reported errors; unreadable folders are missing or partial.",
-	duLimited: "The scan hit its entry limit; some segments were omitted.",
+	duLimited: "The scan hit its entry or output limit; some segments were omitted.",
+	duFoldersOnly:
+		"Only folders are shown. File output exceeded 8 MiB or file types could not be read. Try a smaller scan or check GNU stat.",
+	duRetryIncomplete:
+		"The folder-only retry was incomplete or changed. Daisy kept the original total and confirmed folders.",
+	duAmbiguous:
+		"Names containing U+FFFD may refer to different files. They are omitted, but their space remains in the folder totals.",
+	walkAmbiguous:
+		"The walk skipped ambiguous names containing U+FFFD and their sizes. The machine may omit other undecodable names without reporting them.",
+	walkEncoding:
+		"The machine may silently omit names that are not valid UTF-8. Their sizes and skipped counts can be missing.",
+	duHardLinks:
+		"Hard links detected. GNU du reports only one name per file, including empty files. Other names may be missing from this scan.",
+	duUntyped:
+		"Some entries could not be identified. Their space is included in folder totals, but their names are omitted.",
 	walkSkipped: "Some entries were skipped (ignored, hidden or unreadable).",
 	walkLimited: "The walk hit its scan limits; some entries or sizes may be missing.",
 	// The machine env reports no inode, link-count or allocated-block data, so a
@@ -68,6 +82,11 @@ export function shouldIgnore(name: string, patterns: readonly string[]): boolean
 }
 
 export type RootPlatform = "posix" | "windows";
+
+/** POSIX decoding can map invalid bytes to a different, literal U+FFFD sibling. */
+export function ambiguousPath(path: string, platform: RootPlatform): boolean {
+	return platform === "posix" && path.includes("\uFFFD");
+}
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are refused, not trimmed out.
 const ROOT_CONTROL = /[\u0000-\u001f\u007f]/;
@@ -143,13 +162,15 @@ export interface FlatNode {
 }
 
 export interface DuParse {
+	readonly ambiguous: boolean;
 	readonly nodes: FlatNode[];
 	readonly totalBytes: number;
 	readonly truncated: boolean;
 }
 
 /**
- * Parses `du -k -d <depth> -- <root>` output (`<KiB>\t<path>` per record, root last).
+ * Parses GNU `du -B1` output (`<bytes>\t<path>` per record, root last).
+ * For --all scans the caller must identify leaf types before publishing the nodes.
  * A missing root means no usable total (for example when the stream hit its cap first).
  * GNU `du -0` permits newline characters in paths without ambiguity.
  */
@@ -164,23 +185,34 @@ export function parseDuOutput(
 	const records = text.split(options.nulTerminated ? "\0" : "\n");
 	if (options.nulTerminated) records.pop(); // Ignore an unterminated (potentially truncated) record.
 	const entries: { path: string; bytes: number; depth: number }[] = [];
+	let ambiguous = false;
 	const seen = new Set<string>();
 	for (const record of records) {
 		const tab = record.indexOf("\t");
 		if (tab <= 0) continue;
-		const kib = record.slice(0, tab).trim();
-		if (!/^\d+$/.test(kib)) continue;
-		const bytes = Number(kib) * 1024;
+		const count = record.slice(0, tab).trim();
+		if (!/^\d+$/.test(count)) continue;
+		const bytes = Number(count);
 		const rawPath = options.nulTerminated ? record.slice(tab + 1) : record.slice(tab + 1).replace(/\r$/, "");
 		if (!rawPath) continue;
 		const path = rawPath.replace(/\/+$/, "") || "/";
-		const depth = path === normalizedRoot ? 0 : path.slice(prefix.length).split("/").length;
-		if (!Number.isFinite(bytes) || seen.has(path) || (depth !== 0 && !path.startsWith(prefix))) continue;
+		if (path !== normalizedRoot && !path.startsWith(prefix)) continue;
+		const relative = path === normalizedRoot ? "" : path.slice(prefix.length);
+		// The host supplies decoded strings, not the original bytes. Even one
+		// replacement character could target a *different* path on a later stat.
+		if (ambiguousPath(relative, "posix")) {
+			ambiguous = true;
+			continue;
+		}
+		const parts = relative ? relative.split("/") : [];
+		if (parts.some((part) => !part || part === "." || part === "..")) continue;
+		const depth = parts.length;
+		if (!Number.isFinite(bytes) || seen.has(path)) continue;
 		seen.add(path);
 		entries.push({ path, bytes, depth });
 	}
 	const rootEntry = entries.find((entry) => entry.depth === 0);
-	if (!rootEntry) return { nodes: [], totalBytes: 0, truncated: entries.length > 0 };
+	if (!rootEntry) return { nodes: [], totalBytes: 0, truncated: entries.length > 0, ambiguous };
 
 	entries.sort((a, b) => a.depth - b.depth || b.bytes - a.bytes);
 	const indexByPath = new Map<string, number>();
@@ -209,13 +241,13 @@ export function parseDuOutput(
 			partial: false,
 		});
 	}
-	return { nodes: withRemainders(nodes), totalBytes: rootEntry.bytes, truncated };
+	return { nodes: withRemainders(nodes), totalBytes: rootEntry.bytes, truncated, ambiguous };
 }
 
 /**
  * Adds a "(other)" child wherever listed children sum to less than the parent, so
- * partition shares are honest. The remainder is the parent's own files plus anything
- * below the depth or node bound.
+ * partition shares are honest. The remainder includes directory overhead and any
+ * unlisted entries; it is not an extra charge against the total.
  */
 export function withRemainders(nodes: readonly FlatNode[], foldedParents?: ReadonlySet<number>): FlatNode[] {
 	const childSum = new Map<number, number>();

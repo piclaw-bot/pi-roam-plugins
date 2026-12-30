@@ -1,6 +1,6 @@
 // The setup popup edits the pane’s local draft. The pane owns access, commits and scans.
 import { Button, Field, IconButton, Input, ProgressiveDisclosure, Stack } from "@earendil-works/elanor-react";
-import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { isChordError, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import {
 	CheckRow,
@@ -11,11 +11,12 @@ import {
 	RowList,
 	RowNote,
 	SettingsIcon,
+	useErrorText,
 	useHeld,
 	useMessages,
 	type usePopup,
 } from "@earendil-works/pi-roam/v1/web";
-import type { KeyboardEvent } from "react";
+import { type KeyboardEvent, useState } from "react";
 import { WorkspacePathFinder } from "../../shared/workspace-finder/path-typeahead.tsx";
 import { DaisyFolderFinder } from "./contract.ts";
 import styles from "./daisy.module.css";
@@ -76,6 +77,9 @@ export function DaisyScanSetup({
 	const setupLabel = t(dirty ? "scanSetupDraft" : "scanSetup");
 	const finder = useHeld(DaisyFolderFinder, canUse && machine ? {} : undefined, []);
 	const findFiles = finder.kind === "ready" ? finder.held.plain.findFiles : undefined;
+	const errorText = useErrorText();
+	const [refusal, setRefusal] = useState<{ machine: MachineId; query: string; error: unknown }>();
+	const refused = refusal && refusal.machine === machine && refusal.query === fields.root.trimStart();
 	return (
 		<Popover.Root popup={popup}>
 			<Popover.Trigger
@@ -107,13 +111,29 @@ export function DaisyScanSetup({
 									placeholder={t("rootPlaceholder")}
 									openLabel={t("scanFolder")}
 									folderLabel={t("folderMatch")}
-									noMatchesLabel={t("noFolderMatches")}
-									findFiles={findFiles}
+									noMatchesLabel={refused ? errorText(refusal.error) : t("noFolderMatches")}
+									findFiles={
+										findFiles &&
+										(async (args, ctx) => {
+											// ArrowDown can retry a dismissed query without editing the field.
+											setRefusal(undefined);
+											try {
+												return await findFiles(args, ctx);
+											} catch (error) {
+												if (!ctx.abortSignal?.aborted && args.machine && isChordError(error, "invalid"))
+													setRefusal({ machine: args.machine, query: args.query, error });
+												throw error;
+											}
+										})
+									}
 									pickDirectory
 									suggestOnFocus={false}
 									readOnly={applying}
 									submitPending={scanning}
-									onChange={(root) => onEdit({ root })}
+									onChange={(root) => {
+										setRefusal(undefined);
+										onEdit({ root });
+									}}
 									onEscape={onFieldKeyDown}
 									onOpenFile={onApply}
 								/>
