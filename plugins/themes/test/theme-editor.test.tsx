@@ -54,7 +54,7 @@ it("edits a token, saves, activates, previews in folder and rejects bad import",
 		target: { value: '{"theme":{"mode":"dark","dark":{"accent":"url(evil)"}}}' },
 	});
 	await page.user.click(document.querySelector<HTMLButtonElement>("[data-theme-import-apply]")!);
-	await waitFor(() => assert.ok(document.body.textContent?.includes("must be a #rrggbb colour")));
+	await waitFor(() => assert.ok(document.body.textContent?.includes("base must be a short string")));
 	assert.deepEqual(page.errors, []);
 });
 
