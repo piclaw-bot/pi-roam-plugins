@@ -156,7 +156,7 @@ jobs:
             "https://github.com/oakoliver/oak-oil/releases/download/v$CARGO_OIL_VERSION/$asset"
           echo "$want  $asset" | sha256sum --strict -c -
           mkdir -p "$HOME/.local/bin"
-          tar -xzf "$asset" -C "$HOME/.local/bin" cargo-oil
+          tar -xzf "$asset" -C "$HOME/.local/bin" --strip-components=1 "cargo-oil-v$CARGO_OIL_VERSION-$target/cargo-oil"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "CARGO_OIL_VERSION=$CARGO_OIL_VERSION" >> "$GITHUB_ENV"
           echo "OAKOIL_HOME=$RUNNER_TEMP/oakoil" >> "$GITHUB_ENV"
