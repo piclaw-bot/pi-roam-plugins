@@ -83,10 +83,14 @@ it("restores the saved first-paint tokens for all 56 palettes, including both au
 			if (preset.mode !== "auto" && preset.mode !== mode) continue;
 			const vars = preset.id === "default" ? {} : deriveSemanticVariables(preset[mode]!, mode);
 			const explicitScheme = preset.mode === "auto" ? null : mode;
-			const raw = JSON.stringify({ version: 2, personal: { palette: preset.id, explicitScheme, vars } });
+			const raw = JSON.stringify({
+				version: 2,
+				personal: { palette: preset.id, explicitScheme, renderedScheme: mode, vars },
+			});
 			const restored: Record<string, string> = {};
 			const dataset: Record<string, string> = {};
 			runInNewContext(THEME_HEAD_SCRIPT, {
+				matchMedia: () => ({ matches: mode === "dark" }),
 				localStorage: { getItem: () => raw },
 				document: {
 					documentElement: {
@@ -107,6 +111,35 @@ it("restores the saved first-paint tokens for all 56 palettes, including both au
 	}
 });
 
+it("does not paint a stale Auto palette, tint or browser colour in the opposite scheme", () => {
+	for (const renderedScheme of [undefined, "invalid", "dark", "light"]) {
+		const personal = {
+			palette: "github",
+			stripedTables: true,
+			explicitScheme: null,
+			renderedScheme,
+			themeColor: "#222222",
+			vars: { "--semantic-color-text-primary": "#ffffff" },
+		};
+		const dataset: Record<string, string> = {};
+		let stripes = false;
+		runInNewContext(THEME_HEAD_SCRIPT, {
+			localStorage: { getItem: () => JSON.stringify({ version: 2, personal }) },
+			matchMedia: () => ({ matches: renderedScheme === "light" }),
+			document: {
+				documentElement: {
+					dataset,
+					toggleAttribute(_key: string, enabled: boolean) {
+						stripes = enabled;
+					},
+				},
+			},
+		});
+		assert.deepEqual(dataset, {});
+		assert.ok(stripes);
+	}
+});
+
 it("restores only recognised tokens with bounded colour or shadow values before first paint", () => {
 	const restored: Record<string, string> = {};
 	const run = (raw: string) =>
@@ -114,6 +147,7 @@ it("restores only recognised tokens with bounded colour or shadow values before 
 			localStorage: { getItem: () => raw },
 			document: {
 				documentElement: {
+					dataset: {},
 					toggleAttribute() {},
 					style: {
 						setProperty(key: string, value: string) {
@@ -124,6 +158,7 @@ it("restores only recognised tokens with bounded colour or shadow values before 
 			},
 		});
 	const raw = JSON.stringify({
+		explicitScheme: "light",
 		vars: {
 			"--semantic-color-text-primary": "#123456",
 			"--unknown": "#abcdef",

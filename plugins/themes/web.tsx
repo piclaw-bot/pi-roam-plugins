@@ -245,7 +245,11 @@ export function ThemeAppearanceHold() {
 	});
 	const settled = list.kind !== "loading" && holds.every((hold) => hold.kind !== "loading");
 	const resolved = workspace !== null && !ignoreFolder ? resolveFolderTheme(candidates) : null;
-	const cached = useMemo(() => (workspace !== null ? readRememberedFolderTheme(workspace) : null), [workspace]);
+	const baseMode: ThemeMode = chromeTheme === "system" ? (systemDark ? "dark" : "light") : chromeTheme;
+	const cached = useMemo(
+		() => (workspace !== null ? readRememberedFolderTheme(workspace, baseMode) : null),
+		[workspace, baseMode],
+	);
 	const folder: FolderAppearance | null = preview
 		? {
 				thing: "",
@@ -329,7 +333,6 @@ export function ThemeAppearanceHold() {
 	useLayoutEffect(() => {
 		const root = document.documentElement;
 		const preset = resolveThemePreset(activePalette);
-		const baseMode: ThemeMode = chromeTheme === "system" ? (systemDark ? "dark" : "light") : chromeTheme;
 
 		for (const key of appliedInlineKeys.current) root.style.removeProperty(key);
 		appliedInlineKeys.current.clear();
@@ -343,6 +346,7 @@ export function ThemeAppearanceHold() {
 			stripedTables: personalStripes,
 			ignoreFolderThemes: ignoreFolder,
 			explicitScheme: scheme,
+			renderedScheme: scheme ?? baseMode,
 			themeColor: color,
 			vars,
 		});
@@ -411,6 +415,7 @@ export function ThemeAppearanceHold() {
 						glow: state.glow,
 						stripedTables: striped,
 						explicitScheme: state.mode === "auto" ? null : state.mode,
+						renderedScheme: mode,
 						themeColor,
 						vars,
 						updatedAt: Date.now(),
@@ -447,6 +452,7 @@ export function ThemeAppearanceHold() {
 						stripedTables: personalStripes,
 						ignoreFolderThemes: ignoreFolder,
 						explicitScheme: null,
+						renderedScheme: baseMode,
 						themeColor: null,
 						vars: tintVars,
 					},

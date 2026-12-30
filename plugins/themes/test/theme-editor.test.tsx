@@ -1,11 +1,13 @@
 // catalogue-test: server
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, Locate, withTicks } from "@earendil-works/pi-roam/v1";
 import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { useHeld } from "@earendil-works/pi-roam/v1/web";
 import { fireEvent, waitFor } from "@testing-library/dom";
 import { IgnoreFolderThemesPreference, PalettePreference, ThemeEditorView, ThemeKind } from "../contract.ts";
+import { ThemeEditor } from "../editor.tsx";
 import { REMEMBERED_KEY } from "../remembered.ts";
 import { themeStateFromBase } from "../theme-state.ts";
 import themesWeb from "../web.tsx";
@@ -101,9 +103,40 @@ it("follows a moved theme from above, respects Disable here and falls back when 
 	await page.things.setSwitch({ workspace: page.team, item: { kind: "thing", thing }, shown: true });
 	await page.loaded();
 	assert.equal(canvas(), "#282a36", "inherits from the parent");
-	page.show(thing, ThemeEditorView);
+	// Host navigation normally loads Locate before the view. Mount the actual editor
+	// with its own hold to exercise a delayed placement independently of that gate.
+	function DirectEditor() {
+		const hold = useHeld(ThemeKind.contract, { thing, workspace: page.team }, ["theme"]);
+		return hold.kind === "ready" ? (
+			<ThemeEditor
+				workspace={page.team}
+				thing={thing}
+				held={hold.held}
+				route={{ value: undefined, inner: [], go() {}, replace() {} }}
+			/>
+		) : null;
+	}
+	page.frames.gate(Locate.name);
+	try {
+		page.render(<DirectEditor />);
+		await waitFor(() => assert.ok(page.frames.held().some((f) => f.kind === "hold" && f.contract === Locate.name)));
+		const pending = await page.screen.findByRole<HTMLButtonElement>(
+			"button",
+			{ name: "Activation" },
+			{ timeout: 3500 },
+		);
+		const field = page.screen.getByRole<HTMLInputElement>("textbox", { name: "Accent hex" });
+		fireEvent.change(field, { target: { value: "#123456" } });
+		assert.ok(pending.disabled);
+		assert.ok(page.screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled);
+		assert.equal(page.screen.queryByRole("button", { name: "Stop using in this folder" }) === null, true);
+	} finally {
+		page.frames.release();
+	}
 	await page.loaded();
-	assert.ok(page.screen.queryByRole("button", { name: "Stop using in parent folder" }) !== null);
+	assert.match(document.body.textContent ?? "", /Inherited from Global/);
+	assert.ok(!page.screen.getByRole<HTMLButtonElement>("button", { name: "Stop using in parent folder" }).disabled);
+	assert.ok(!page.screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled);
 	page.show(other, ThemeEditorView);
 	await page.loaded();
 	const personal = await page.host.get(MyPreferences, { key: PalettePreference.name }, context);

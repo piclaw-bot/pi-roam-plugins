@@ -15,6 +15,7 @@ import {
 	useLocate,
 	useMakeIn,
 	useMessages,
+	useNames,
 	useTargetNames,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -55,7 +56,14 @@ export function ThemeEditor({ held, workspace, thing }: ThingViewProps<typeof Th
 	const { things } = useTargetNames({ things: [thing], at: workspace });
 	const name = things.get(thing)?.name ?? t("kindTitle");
 	const location = useLocate({ kind: "thing", workspace, thing });
-	const inherited = location.kind === "ready" && location.placement === "above";
+	const names = useNames();
+	const placed =
+		location.kind === "ready" &&
+		(location.placement === "above" || location.placement === "here") &&
+		location.row.letIn &&
+		location.row.thing === thing;
+	const home = placed ? location.path.find((row) => row.workspace === (location.row.from ?? workspace)) : undefined;
+	const inherited = home !== undefined && home.workspace !== workspace;
 	const saved = held.data.theme;
 	const configure = held.can.configure;
 
@@ -120,7 +128,7 @@ export function ThemeEditor({ held, workspace, thing }: ThingViewProps<typeof Th
 	};
 
 	const save = () => {
-		if (!configure || conflict || action.pending) return;
+		if (!home || !configure || conflict || action.pending) return;
 		void action.run(async (ctx) => {
 			const committed = await configure.save({ theme: draft, expectedRevision: base.revision }, ctx);
 			load(committed);
@@ -129,7 +137,7 @@ export function ThemeEditor({ held, workspace, thing }: ThingViewProps<typeof Th
 	};
 
 	const toggleActive = () => {
-		if (!configure || conflict || action.pending) return;
+		if (!home || !configure || conflict || action.pending) return;
 		void action.run(async (ctx) => {
 			const committed = await configure.setActive({ active: !saved.active, expectedRevision: saved.revision }, ctx);
 			setBase(committed);
@@ -169,7 +177,13 @@ export function ThemeEditor({ held, workspace, thing }: ThingViewProps<typeof Th
 
 	return (
 		<div className={styles.editor} data-theme-editor="">
-			<p className={styles.lead}>{t(inherited ? "inheritedLead" : "editorLead")}</p>
+			<p className={styles.lead}>
+				{!home
+					? t("unknownHome")
+					: inherited
+						? t("inheritedLead", names.place(home.kind, home.name))
+						: t("editorLead")}
+			</p>
 			<p className={styles.status} data-theme-active={saved.active ? "true" : "false"}>
 				{saved.active ? t("editorActive") : t("editorInactive")}
 				{draft.base !== "" ? ` · ${resolveThemePreset(draft.base).label}` : ""}
@@ -414,7 +428,7 @@ export function ThemeEditor({ held, workspace, thing }: ThingViewProps<typeof Th
 				<Button
 					data-theme-save=""
 					density="compact"
-					disabled={locked || !dirty || conflict}
+					disabled={!home || locked || !dirty || conflict}
 					hierarchy="primary"
 					onClick={save}
 					pending={action.pending}
@@ -425,14 +439,16 @@ export function ThemeEditor({ held, workspace, thing }: ThingViewProps<typeof Th
 				<Button
 					data-theme-activate=""
 					density="compact"
-					disabled={locked || conflict}
+					disabled={!home || locked || conflict}
 					hierarchy="secondary"
 					onClick={toggleActive}
 					type="button"
 				>
-					{saved.active
-						? t(inherited ? "deactivateInherited" : "deactivate")
-						: t(inherited ? "activateInherited" : "activate")}
+					{!home
+						? t("activation")
+						: saved.active
+							? t(inherited ? "deactivateInherited" : "deactivate")
+							: t(inherited ? "activateInherited" : "activate")}
 				</Button>
 				<Button density="compact" disabled={locked} hierarchy="secondary" onClick={duplicate} type="button">
 					{t("duplicate")}

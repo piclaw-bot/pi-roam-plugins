@@ -591,21 +591,15 @@ export interface ThemeCandidate {
 /**
  * Nearest-ancestor resolution: the active, let-in, not-hidden, not-archived
  * theme at the greatest level wins. Multiple actives at one level (a hidden
- * sibling unhidden, a move race) resolve deterministically to the most
- * recently updated, then by thing id — exclusivity holds in effect even when
- * flags briefly disagree.
+ * sibling unhidden, or two active themes moved together) use the stable
+ * Thing id. Saving a palette must never change which theme is selected.
  */
 export function resolveFolderTheme(candidates: readonly ThemeCandidate[]): ThemeCandidate | null {
 	const eligible = candidates.filter(
 		(c) => c.letIn && !c.hidden && c.archived !== true && c.state !== null && c.state.active,
 	);
 	if (eligible.length === 0) return null;
-	return [...eligible].sort(
-		(a, b) =>
-			b.level - a.level ||
-			(b.state?.updatedAt ?? 0) - (a.state?.updatedAt ?? 0) ||
-			(a.thing < b.thing ? -1 : a.thing > b.thing ? 1 : 0),
-	)[0]!;
+	return [...eligible].sort((a, b) => b.level - a.level || (a.thing < b.thing ? -1 : a.thing > b.thing ? 1 : 0))[0]!;
 }
 
 /** Sibling thing ids (same home folder) that activating `target` must deactivate. */

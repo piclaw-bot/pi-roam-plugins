@@ -235,7 +235,7 @@ it("remembered cache: v1 reads, v2 folder entries validate, newer/oversized fall
 		// v1 personal entry still reads; no folder entry.
 		store.set(REMEMBERED_KEY, JSON.stringify({ palette: "dracula", tint: "", stripedTables: true, vars: {} }));
 		assert.equal(readRememberedTheme().palette, "dracula");
-		assert.equal(readRememberedFolderTheme("ws-1"), null);
+		assert.equal(readRememberedFolderTheme("ws-1", "light"), null);
 		// Write v2 with a folder entry; other folders do not see it.
 		writeRememberedTheme(
 			{
@@ -261,13 +261,29 @@ it("remembered cache: v1 reads, v2 folder entries validate, newer/oversized fall
 				},
 			},
 		);
-		const entry = readRememberedFolderTheme("ws-1");
+		const entry = readRememberedFolderTheme("ws-1", "light");
 		assert.equal(entry?.thing, "thing-1");
 		assert.deepEqual(Object.keys(entry!.vars), ["--semantic-color-background-canvas"]);
-		assert.equal(readRememberedFolderTheme("ws-2"), null);
+		assert.equal(readRememberedFolderTheme("ws-2", "light"), null);
+		assert.ok(entry);
+		for (const renderedScheme of [undefined, "invalid", "dark"]) {
+			store.set(
+				REMEMBERED_KEY,
+				JSON.stringify({
+					version: 2,
+					personal: readRememberedTheme(),
+					folders: { "ws-1": { ...entry, mode: "auto", explicitScheme: null, renderedScheme } },
+				}),
+			);
+			assert.equal(readRememberedFolderTheme("ws-1", "light"), null);
+			assert.equal(
+				readRememberedFolderTheme("ws-1", "dark")?.thing,
+				renderedScheme === "dark" ? "thing-1" : undefined,
+			);
+		}
 		// Clearing removes only that folder.
 		writeRememberedTheme(readRememberedTheme(), { workspace: "ws-1", entry: null });
-		assert.equal(readRememberedFolderTheme("ws-1"), null);
+		assert.equal(readRememberedFolderTheme("ws-1", "light"), null);
 		// Newer version and oversized entries fall back to defaults.
 		store.set(REMEMBERED_KEY, JSON.stringify({ version: 99, personal: { palette: "dracula" }, folders: {} }));
 		assert.equal(readRememberedTheme().palette, "default");
@@ -285,7 +301,7 @@ it("remembered cache: v1 reads, v2 folder entries validate, newer/oversized fall
 			}),
 		);
 		assert.equal(readRememberedTheme().palette, "nord");
-		assert.equal(readRememberedFolderTheme("ws-1"), null);
+		assert.equal(readRememberedFolderTheme("ws-1", "light"), null);
 	} finally {
 		delete (globalThis as Record<string, unknown>).localStorage;
 	}
@@ -316,6 +332,38 @@ it("editor person saves and activates; sibling deactivates; revision fence holds
 	await k.holding(ann, k.pi, first, async (ref, ctx) => {
 		await until(ref.theme!, (state) => state.active === false, within("first deactivated", ctx));
 	});
+});
+
+it("saving a theme moved into an occupied folder does not select it", async () => {
+	const ann = await k.person("Ann");
+	const below = await k.workspace("theme-move" as SessionId);
+	const first = await k.thingIn(k.pi, "First", { base: "nord" });
+	const second = await k.thingIn(below, "Second", { base: "dracula" });
+	for (const [where, thing] of [
+		[k.pi, first],
+		[below, second],
+	] as const) {
+		await k.holding(ann, where, thing, (ref, ctx) => ref.setActive!({ active: true, expectedRevision: 0 }, ctx));
+	}
+	await k.things.move({ from: below, workspace: k.pi, thing: second }, context);
+	const selection = async () =>
+		resolveFolderTheme(
+			await Promise.all(
+				[first, second].map(async (thing) => ({
+					thing,
+					name: thing,
+					level: 0,
+					hidden: false,
+					letIn: true,
+					state: await k.holding(ann, k.pi, thing, (ref, ctx) => until(ref.theme!, () => true, ctx)),
+				})),
+			),
+		);
+	const before = await selection();
+	assert.ok(before);
+	const other = before.thing === first ? second : first;
+	await k.holding(ann, k.pi, other, (ref, ctx) => ref.save!({ theme: dracula(), expectedRevision: 1 }, ctx));
+	assert.equal((await selection())?.thing, before.thing);
 });
 
 it("concurrent activations end with exactly one active sibling", async () => {

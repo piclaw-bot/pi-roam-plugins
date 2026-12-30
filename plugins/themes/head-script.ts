@@ -36,10 +36,15 @@ export const THEME_HEAD_SCRIPT = `(() => {
 	if (!state || typeof state !== "object") return;
 	const root = document.documentElement;
 	root.toggleAttribute("data-rcarmo-striped-tables", state.stripedTables === true);
+	// Auto and Default tint colours belong to one rendering, not both schemes.
+	const fixed = state.explicitScheme === "light" || state.explicitScheme === "dark";
+	const scheme = fixed ? state.explicitScheme : root.dataset.colorScheme ??
+		(typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+	if ((state.renderedScheme ?? (fixed ? state.explicitScheme : null)) !== scheme) return;
 	if (typeof state.palette === "string" && state.palette !== "default" && ${JSON.stringify(THEME_IDS)}.includes(state.palette)) {
 		root.dataset.piTheme = state.palette;
 	}
-	if (state.explicitScheme === "light" || state.explicitScheme === "dark") {
+	if (fixed) {
 		root.dataset.colorScheme = state.explicitScheme;
 	}
 	if (typeof state.themeColor === "string" && /^#[0-9a-fA-F]{6}$/.test(state.themeColor)) {

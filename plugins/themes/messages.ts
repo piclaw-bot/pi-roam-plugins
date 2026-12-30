@@ -33,8 +33,10 @@ export const messages = themesPlugin.messages({
 		customTintClear: "Reset tint",
 		activeBadge: "Active",
 		inheritedBadge: "Inherited",
-		inheritedLead:
-			"This theme comes from a parent folder. Saving or changing activation affects that folder and its descendants. Duplicate it to make a local copy.",
+		unknownHome: "Save and activation require a confirmed home folder.",
+		activation: "Activation",
+		inheritedLead: (home: string) =>
+			`Inherited from ${home}. Saving or changing activation affects that folder and its descendants. Duplicate it to make a local copy.`,
 		activateInherited: "Use in parent folder",
 		deactivateInherited: "Stop using in parent folder",
 		kindTitle: "Theme",

@@ -24,6 +24,7 @@ export interface RememberedThemeState {
 	readonly stripedTables: boolean;
 	readonly ignoreFolderThemes?: boolean;
 	readonly explicitScheme: ThemeMode | null;
+	readonly renderedScheme?: ThemeMode;
 	readonly themeColor: string | null;
 	readonly vars: Readonly<Record<string, string>>;
 }
@@ -36,6 +37,7 @@ export interface RememberedFolderTheme {
 	readonly glow: boolean;
 	readonly stripedTables: boolean;
 	readonly explicitScheme: ThemeMode | null;
+	readonly renderedScheme?: ThemeMode;
 	readonly themeColor: string | null;
 	readonly vars: Readonly<Record<string, string>>;
 	readonly updatedAt: number;
@@ -86,6 +88,9 @@ function readPersonal(parsed: Record<string, unknown>): RememberedThemeState {
 		stripedTables: parsed.stripedTables === true,
 		ignoreFolderThemes: parsed.ignoreFolderThemes === true,
 		explicitScheme,
+		...(parsed.renderedScheme === "dark" || parsed.renderedScheme === "light"
+			? { renderedScheme: parsed.renderedScheme }
+			: {}),
 		themeColor,
 		vars: readVars(parsed.vars),
 	};
@@ -96,12 +101,17 @@ function readFolderEntry(value: unknown): RememberedFolderTheme | null {
 	const entry = value as Record<string, unknown>;
 	if (typeof entry.thing !== "string" || !ID_SHAPE.test(entry.thing)) return null;
 	if (entry.mode !== "light" && entry.mode !== "dark" && entry.mode !== "auto") return null;
+	const renderedScheme = entry.renderedScheme ?? entry.mode;
+	// Prior fixed-mode entries describe their colours. Prior Auto entries do not.
+	if (renderedScheme !== "light" && renderedScheme !== "dark") return null;
+	if (entry.mode !== "auto" && entry.mode !== renderedScheme) return null;
 	const vars = readVars(entry.vars);
 	if (Object.keys(vars).length === 0) return null;
 	return {
 		thing: entry.thing,
 		name: typeof entry.name === "string" ? entry.name.slice(0, 200) : "",
 		mode: entry.mode,
+		renderedScheme,
 		glow: entry.glow === true,
 		stripedTables: entry.stripedTables === true,
 		explicitScheme: entry.explicitScheme === "light" || entry.explicitScheme === "dark" ? entry.explicitScheme : null,
@@ -167,9 +177,10 @@ export function readRememberedTheme(): RememberedThemeState {
 }
 
 /** The remembered folder theme for `workspace`, or null. Strictly validated. */
-export function readRememberedFolderTheme(workspace: string): RememberedFolderTheme | null {
+export function readRememberedFolderTheme(workspace: string, scheme: ThemeMode): RememberedFolderTheme | null {
 	if (!ID_SHAPE.test(workspace)) return null;
-	return readFile().folders[workspace] ?? null;
+	const entry = readFile().folders[workspace];
+	return entry && (entry.mode !== "auto" || entry.renderedScheme === scheme) ? entry : null;
 }
 
 /**
