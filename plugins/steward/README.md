@@ -1,6 +1,6 @@
 # Steward
 
-Wrap an upstream model provider in a place, hide the upstream there, and expose selected models. An optional Auto model routes among a separate set of models, including ones hidden from direct selection.
+Let sessions in one workspace use only the models you approve from a provider, instead of the provider’s full list. An optional Auto model picks among a separate set, including models hidden from direct selection.
 
 **Experimental.** Marked experimental on 2026-12-29. It changes which models a place can reach and how their cost is recorded. Try it in one workspace before rolling it out, and keep an eye on usage.
 

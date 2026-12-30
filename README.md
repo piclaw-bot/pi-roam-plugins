@@ -6,14 +6,23 @@ They appear under **Settings → This Pi → Plugins → Yours**. Switch on the 
 
 Browse the catalogue and roadmap at **[rcarmo.github.io/pi-roam-plugins](https://rcarmo.github.io/pi-roam-plugins/)**.
 
+## Choose a plugin by task
+
+- To organise work, use [Plan](plugins/plan/) for a shared session checklist, [Kanban](plugins/kanban/) to move cards across a Markdown board, or [Goals](plugins/goals/) to let an agent work towards an objective within limits you set.
+- To open a file, use [Editor](plugins/editor/) for code and Markdown, [Viewer](plugins/viewer/) for 3D models and SVG previews, [Draw.io](plugins/drawio/) to edit a diagram, or [Office](plugins/office/) to review a document or spreadsheet.
+- To check spend, use [Usage](plugins/usage/) for past token use and estimated cost, [Subscriptions](plugins/subscriptions/) for the allowance your provider reports, or [Telemetry](plugins/telemetry/) to compare several Pis through an external metrics service.
+- To start or follow up on work, use [Scheduler](plugins/scheduler/) for work at a set time, [Webhooks](plugins/webhooks/) for work started by an incoming request, or [Notify](plugins/notify/) for alerts when a session fails. You can also turn on alerts for completed turns.
+
 ## Install
 
-From the **Plugins** view in Pi Roam (**Add plugin**), enter `git:github.com/rcarmo/pi-roam-plugins`, or install from the CLI:
+From the **Plugins** view in Pi Roam (**Add plugin**), enter `git:github.com/rcarmo/pi-roam-plugins`, or install from the CLI and enable one plugin to try it:
 
 ```sh
 pi-roam plugin install git:github.com/rcarmo/pi-roam-plugins --yes
-pi-roam plugin on rcarmo.themes rcarmo.powertoys rcarmo.subscriptions
+pi-roam plugin on rcarmo.plan
 ```
+
+Replace `rcarmo.plan` with the ID of any plugin in the table below.
 
 For declarative configuration in `pi.json`:
 
@@ -49,8 +58,8 @@ The [catalogue](https://rcarmo.github.io/pi-roam-plugins/) lists current version
 | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/office.svg" /><img src="assets/icons/light/office.svg" width="32" height="32" alt="" /></picture> | [Office](plugins/office/) | `rcarmo.office` | Read documents, spreadsheets, slides and delimited data, and generate files from Code Mode. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/plan.svg" /><img src="assets/icons/light/plan.svg" width="32" height="32" alt="" /></picture> | [Plan](plugins/plan/) | `rcarmo.plan` | Edit a shared session checklist and send the saved plan to the agent. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/portainer.svg" /><img src="assets/icons/light/portainer.svg" width="32" height="32" alt="" /></picture> | [Portainer](plugins/portainer/) | `rcarmo.portainer` | Inspect Docker hosts, stacks, containers and disk usage. Share a resource reference or host totals. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/powertoys.svg" /><img src="assets/icons/light/powertoys.svg" width="32" height="32" alt="" /></picture> | [PowerToys](plugins/powertoys/) | `rcarmo.powertoys` | Creatufre comforts for Pi Roam. Inline previews in chat, basic voice support, monitor local system resources and inspect session timing. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/hydra.svg" /><img src="assets/icons/light/hydra.svg" width="32" height="32" alt="" /></picture> | [Hydra](plugins/hydra/) | `rcarmo.hydra` | Access Linux servers withouth boethering with IP addresses or networking at all. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/powertoys.svg" /><img src="assets/icons/light/powertoys.svg" width="32" height="32" alt="" /></picture> | [PowerToys](plugins/powertoys/) | `rcarmo.powertoys` | Preview links and images in chat, dictate drafts, check Pi server resources, or find slow steps in a session. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/hydra.svg" /><img src="assets/icons/light/hydra.svg" width="32" height="32" alt="" /></picture> | [Hydra](plugins/hydra/) | `rcarmo.hydra` | Add a trusted Linux host to the machine picker for Files, terminals and agent work. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/proxmox.svg" /><img src="assets/icons/light/proxmox.svg" width="32" height="32" alt="" /></picture> | [Proxmox](plugins/proxmox/) | `rcarmo.proxmox` | Inspect Proxmox VE nodes, guests and storage. Share a resource reference or cluster totals. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/restic.svg" /><img src="assets/icons/light/restic.svg" width="32" height="32" alt="" /></picture> | [Restic](plugins/restic/) | `rcarmo.restic` | Browse and compare Restic snapshots, run manual or scheduled backups, check integrity, and review pruning or selected-path restores. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/icons/dark/scheduler.svg" /><img src="assets/icons/light/scheduler.svg" width="32" height="32" alt="" /></picture> | [Scheduler](plugins/scheduler/) | `rcarmo.scheduler` | Schedule one-off or recurring agent prompts and shell scripts. |

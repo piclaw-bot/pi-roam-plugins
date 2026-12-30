@@ -1,19 +1,12 @@
 # Proxmox
 
-Compare resource use across Proxmox VE nodes, guests and storage pools in the **Proxmox** session pane. The dashboard reads Proxmox without changing it. Agents need permission to change the cluster through Code Mode.
+See how busy your Proxmox VE nodes and guests have been over the last hour, day or week, and how full each storage pool is, without leaving Pi Roam. The dashboard only reads; agents can change the cluster only when its settings allow it.
 
 [![Proxmox pane comparing one hour of resource usage on two nodes, with a running VM, an LXC container and storage usage for ZFS and NFS.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/proxmox-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/proxmox-pane.png)
 
-## Connect a cluster
-
-1. In **This Pi**, a project or a session, open **Settings → Things → + New → Proxmox cluster**. Sessions below that workspace can inherit the connection.
-2. Enter a hostname, IP address or full API URL. A bare hostname uses HTTPS on port 8006. Use a Proxmox API token with access only to the resources and actions you want to share.
-3. Enter the **Token ID** (for example, `monitor@pve!piroam`) and **Token secret**. Pasting `PVEAPIToken=user@realm!id=secret` or `user@realm!id=secret` into **Token secret** fills in the ID too.
-4. Select **Test connection**. Pi Roam checks the Proxmox VE version and reads available cluster details. Draft tests only dial public addresses. For a LAN or tailnet server, select **Save anyway** when the draft test is refused, then run **Test connection** from the saved connection’s settings. The saved test requires **Edit**.
-
-Pi Roam verifies TLS certificates by default. Use **Allow self-signed TLS** only on a trusted network. Prefer HTTPS: an `http://` proxy URL sends the token to the proxy in clear text. If you change the API URL, enter the secret again.
-
 ## Find a node, guest or storage pool
+
+If no cluster is available yet, start with [Connect a cluster](#connect-a-cluster).
 
 Choose **+ → Proxmox** in a session and select a cluster. Each section has its own filter. Enter several terms to match them together, such as a guest tag and a node name. **Escape** clears the active search. Collapsing a section keeps its filter.
 
@@ -24,6 +17,15 @@ Choose **+ → Proxmox** in a session and select a cluster. Each section has its
 Use the pin button on a node, QEMU VM or LXC card to move it to the top of its matching list. Use **Unpin** to return it to its original order. Pi Roam saves your pins and which of **Nodes**, **Guests** and **Storage** are collapsed for each cluster, including on read-only dashboards. Closing the pane or reloading keeps these choices. Search text, page number and open guest details are not saved.
 
 Pi Roam keeps the most recent 24 pins per list and 64 changed sections across your clusters. These choices do not affect other people. If you edit the layout from two browser tabs, the last saved Proxmox layout wins.
+
+## Connect a cluster
+
+1. In **This Pi**, a project or a session, open **Settings → Things → + New → Proxmox cluster**. Sessions below that workspace can inherit the connection.
+2. Enter a hostname, IP address or full API URL. A bare hostname uses HTTPS on port 8006. Use a Proxmox API token with access only to the resources and actions you want to share.
+3. Enter the **Token ID** (for example, `monitor@pve!piroam`) and **Token secret**. Pasting `PVEAPIToken=user@realm!id=secret` or `user@realm!id=secret` into **Token secret** fills in the ID too.
+4. Select **Test connection**. Pi Roam checks the Proxmox VE version and reads available cluster details. Draft tests only dial public addresses. For a LAN or tailnet server, select **Save anyway** when the draft test is refused, then run **Test connection** from the saved connection’s settings. The saved test requires **Edit**.
+
+Pi Roam verifies TLS certificates by default. Use **Allow self-signed TLS** only on a trusted network. Prefer HTTPS: an `http://` proxy URL sends the token to the proxy in clear text. If you change the API URL, enter the secret again.
 
 ## Use an SSH Machine with a guest
 

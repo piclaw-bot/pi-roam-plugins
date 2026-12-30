@@ -1,12 +1,23 @@
 # Mindmap
 
-Open `.mindmap.yaml` and `.mindmap.yml` files in the **Mindmap** session pane to edit node trees and cross-references, or work on the same saved map with people and agents in the session.
+Sketch a plan or a topic as a tree of ideas and work on it with the people and agents in your session. Each map stays a plain YAML file in your workspace.
 
 [![Mindmap session pane showing an architecture mind map in horizontal layout with Markdown node formatting, layout controls and a dashed cross-reference link.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/mindmap-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/mindmap-pane.png)
 
 ## Open a mind map
 
+Mindmap has no command to create a map. To start one, save a file such as `trip.mindmap.yaml` in a workspace folder:
+
+```yaml
+title: Trip plan
+children:
+  - title: Travel
+  - title: Stay
+```
+
 Choose **Mindmap** from a session pane’s **+** menu, run **Open mind map**, or enter a `.mindmap.yaml` or `.mindmap.yml` path in the top bar. Opening a target that already has a **Mindmap** tab in the area focuses that tab instead of creating a duplicate.
+
+To try an edit, select **Stay** and choose **Add child**, then press `Enter` to rename **New node** and `Enter` again to apply. Changes save automatically. Editing needs **Use** access to the machine; with **Read** access the map opens **Read-only**.
 
 General `.yaml` and `.yml` files keep their normal **Files** viewers. Selecting a non-mindmap file in the **Mindmap** path bar opens it in **Files**. At any time, choose **YAML source** to inspect the current YAML in a selectable pane or **Open in Files** to open the underlying file in **Files**.
 

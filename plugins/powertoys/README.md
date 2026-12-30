@@ -1,6 +1,17 @@
 # PowerToys
 
-Use PowerToys to find slow steps in a session, monitor the Pi server or preview links and images beside messages. In **Your preferences → PowerToys**, you can also filter the model picker and customise panes, terminals and the compose box.
+Find out why a reply was slow, see whether the Pi is running short of disk or memory, or get previews beside chat messages. Each feature is separate, so you turn on only the ones you want.
+
+## Pick the features you need
+
+Several features are off until you turn them on in **Your preferences → PowerToys**, where you can also customise panes, terminals and the compose box.
+
+- To check whether the Pi is short of disk or memory, look at **System** at the bottom of the sidebar. Only Pi owners see it.
+- To find why a reply was slow, choose **Timing** from a session’s **+** menu.
+- To see thumbnails of images in chat, turn on **Preview local images in the timeline**. Owners can also turn on **Preview remote links in the timeline**; the Pi server then visits public links in visible messages (see [Preview links and images](#preview-links-and-images)).
+- To dictate a message, turn on **Enable voice dictation** and press **Dictate** beside Send.
+- To see which chats have agents working, turn on **Show active agents in the sidebar footer**.
+- To shorten the model picker, add models to **Allowed models** under **Active model allowlist** and turn on **Filter model pickers and subagent tool choices**.
 
 ## Global settings
 

@@ -1,6 +1,6 @@
 # Syncthing
 
-Open **Syncthing** from the session’s **+** menu to pair devices, share folders and keep earlier versions of files. Only a Pi owner can see or change this machine’s sync settings.
+Sync a folder between this Pi and your other devices, and keep earlier versions of files in case a change goes wrong. Only a Pi owner can see or change this machine’s sync settings.
 
 **Experimental.** Syncthing is off by default. Try it with a test folder before sharing files you rely on.
 
@@ -17,6 +17,8 @@ The sync root defaults to `~/PiSync` on the server. To use another location, set
 ![A folder synced to a connected device, with controls to edit, pause or remove each.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/syncthing-pane.png)
 
 ## Pair devices
+
+Open **Syncthing** from the session’s **+** menu.
 
 1. Open **Device ID** and choose **Copy device ID**, then enter the ID on the other device, or choose **Add device** and paste its ID here. On first run, both actions are shown in the pane.
 2. In **Requests**, choose **Review device**. Verify the full ID with the person operating the other device before choosing **Pair device**. A device name alone is not proof of identity.

@@ -1,12 +1,12 @@
 # Telemetry
 
-Compare token use and estimated costs across several Pi Roam installations in the **Usage** pane. Telemetry sends new metrics to Graphite or VictoriaMetrics and queries that server for the combined figures.
+If you run several Pis, see their token use and estimated costs together in the **Usage** pane instead of checking each one. Telemetry sends new metrics to Graphite or VictoriaMetrics and queries that server for the combined figures.
 
 [![Weekly token usage for three Pi Roam instances, with a combined total and a chart for each instance on the same scale.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/telemetry-tokens.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/telemetry-tokens.png)
 
 ## Connect a metrics server
 
-Enable [Usage (`rcarmo.usage`)](../usage/) first. Use a trusted network or tunnel: Carbon TCP and HTTP queries send data in clear text without authentication.
+Enable [Usage (`rcarmo.usage`)](../usage/) first; on its own, Usage covers only this Pi. Use a trusted network or tunnel: Carbon TCP and HTTP queries send data in clear text without authentication.
 
 Only a Pi owner can change these settings. On each Pi that should send metrics:
 

@@ -1,6 +1,6 @@
 # Hydra
 
-Add a Linux host to Pi Roam’s machine picker. Use it for sessions, agent work, Files and terminals, with the permissions you already set in the workspace. 
+Use the Linux machine that already has the files and tools for the job, without leaving Pi Roam. A paired host appears in the machine picker for sessions, agent work, Files and terminals, with the permissions you already set in the workspace.
 
 Unlike Tailscale, Hydra is designed to not bring remote machines into your network, and you never have to worry about IPs, DNS, routings, etc. just to get work done, and you can use Pi Roam to define who gets access to which machines by simply moving them to the right places in your project tree.
 

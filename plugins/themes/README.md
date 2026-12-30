@@ -6,9 +6,11 @@ Choose a colour palette for Pi Roam’s interface, code highlighting and termina
 
 ## Choose a palette
 
-Open **Your preferences → Themes** or run **Open theme gallery…** from `Cmd+K` or `Ctrl+K`. Search the 56 palettes by name or ID, then select a swatch. If you know the name, run **Choose colour palette…** to switch directly. Agents can list palettes, accent swatches and visible folder themes (names and mode only) with `rcarmo__themes__catalog__list` in Code Mode.
+Open **Your preferences → Themes** or run **Open theme gallery…** from `Cmd+K` or `Ctrl+K`. Search the 56 palettes by name or ID, then select a swatch. If you know the name, run **Choose colour palette…** to switch directly.
 
 **Light** and **Dark** filter the gallery to palettes with a fixed appearance. **Auto** lists palettes such as Default, GitHub and Solarized that follow Pi Roam’s appearance setting. If Pi Roam follows the system, those palettes switch when the system changes.
+
+Agents can list palettes, accent swatches and visible folder themes with `rcarmo__themes__catalog__list` in Code Mode. For each folder theme, the tool returns its name, mode, active status and home folder depth.
 
 ## Folder themes
 

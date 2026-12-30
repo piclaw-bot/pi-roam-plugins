@@ -1,20 +1,22 @@
 # Plan
 
-Share a checklist with the agent and other people in a session. Open **Plan** from the session’s **+** menu to see what’s finished, what’s in progress and what’s next.
+Agree the steps with the agent once, then see at a glance what’s finished, what’s in progress and what’s next. Everyone in the session follows the same checklist.
 
 [![Three of six steps complete, one in progress and two pending. The Plan pane shows 50% progress.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/plan-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/plan-pane.png)
 
-## Follow progress in the conversation
-
-A successful Plan tool update shows a read-only **Plan** card while that revision is still current. The progress count covers the whole checklist. A newer change anywhere in the session removes the old card.
-
-The card shows up to six consecutive steps under their original top-level Markdown headings. It normally shows two steps before the in-progress step and three after it. Near either end, it shifts to fit as many steps as possible. If no step is in progress, it shows the last six. Counts above and below the list show how many steps are out of view. An ellipsis marks a shortened label.
-
-Choose **Open Plan** to see the full checklist. This focuses an existing Plan tab without changing its draft or conversation. A new tab follows the session view’s conversation. **Enable plan pane** also controls whether the card offers this button. Read access is required to see the card.
-
 ## Work through a plan
 
-Anyone with read access can follow progress. You need **Send** access to edit the plan or submit it to the agent.
+Open **Plan** from the session’s **+** menu. Anyone with read access can follow progress. You need **Send** access to edit the plan or submit it to the agent.
+
+For example, choose **Edit**, replace the starter items with your own steps and choose **Save and send**:
+
+```markdown
+- [ ] Reproduce the upload failure
+- [ ] Fix the parser
+- [ ] Run the tests
+```
+
+The agent continues with the next step, and each status change appears in the pane for everyone in the session.
 
 - Choose **Edit** to replace the five starter items with your own Markdown checklist. The editor highlights headings, links and code, and colours each checklist marker by status as you type. Save with **Done**, `Cmd+S` or `Ctrl+S`. A new or edited plan can contain up to 64 KiB of Markdown, 512 tasks and 4,000 characters per task. Older plans still show every task; edit the Markdown to bring a plan within the limits.
 - Click the circle beside a step to cycle through pending (`[ ]`), in progress (`[-]`) and complete (`[x]`). Only one step can be in progress. Starting another returns the previous one to pending.
@@ -26,6 +28,14 @@ Drafts stay in your pane until you save or send them. A newer shared edit can bl
 Switching tabs keeps your draft. An agent’s close request skips panes with unsaved edits or a draft being saved. Closing the tab yourself discards the draft.
 
 You can also run **Open plan pane** from `Cmd+K` or `Ctrl+K`. To hide the pane from session menus, turn off **Enable plan pane** in **Your preferences → Plan**.
+
+## Follow progress in the conversation
+
+A successful Plan tool update shows a read-only **Plan** card while that revision is still current. The progress count covers the whole checklist. A newer change anywhere in the session removes the old card.
+
+The card shows up to six consecutive steps under their original top-level Markdown headings. It normally shows two steps before the in-progress step and three after it. Near either end, it shifts to fit as many steps as possible. If no step is in progress, it shows the last six. Counts above and below the list show how many steps are out of view. An ellipsis marks a shortened label.
+
+Choose **Open Plan** to see the full checklist. This focuses an existing Plan tab without changing its draft or conversation. A new tab follows the session view’s conversation. **Enable plan pane** also controls whether the card offers this button. Read access is required to see the card.
 
 ## Review a change of order
 

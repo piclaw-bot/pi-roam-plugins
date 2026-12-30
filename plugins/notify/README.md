@@ -1,6 +1,6 @@
 # Notify
 
-Get a Pushover or webhook alert when an agent finishes a turn or encounters an error. Set up delivery in **Your preferences → Notify** and open **+ → Notify** in a session to check the log.
+Leave an agent working and still find out if a session fails, or when a turn finishes if you turn that on. Alerts go to Pushover on your phone or to a webhook.
 
 [![Notify delivery log showing three alerts sent through Pushover and a webhook, and one backup alert suppressed during quiet hours.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/notify-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/notify-pane.png)
 
@@ -11,7 +11,7 @@ Channel settings and the delivery log require Pi owner access. Open **Your setti
 - **Pushover**: Enter the **App token** and **User key**, optionally name a device, then select **Seal Pushover**.
 - **HTTPS Web Push / webhook**: Enter the final public HTTPS URL and select **Seal endpoint**. The endpoint must accept a JSON POST with `trigger`, `priority`, `title`, `message` and `timestamp`. If you supply an **HMAC signing secret**, Notify signs the body with HMAC-SHA256 and sends the signature in `x-notify-signature`.
 
-Choose **Send test notification**. Notify gives each channel ten seconds to respond, refuses redirects and requires every address returned for the webhook host to be public. To stop sending to a channel, select **Clear Pushover** or **Clear Web Push / webhook**.
+Choose **Send test notification**, then open **+ → Notify** in a session and check that the test entry shows `sent`. Notify gives each channel ten seconds to respond, refuses redirects and requires every address returned for the webhook host to be public. To stop sending to a channel, select **Clear Pushover** or **Clear Web Push / webhook**.
 
 ## Choose when to send alerts
 

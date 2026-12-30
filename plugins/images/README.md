@@ -1,8 +1,12 @@
 # Images
 
-Images gives session agents offline tools to inspect, edit and convert workspace images. ImageMagick WASM handles raster images, and resvg renders SVGs. Both use bundled Inter and Niphra fonts or a font explicitly supplied from the workspace.
+Ask the agent to resize, crop or convert a workspace image instead of opening a separate editor. Images adds the tools it uses; there is no image editor pane.
+
+ImageMagick WASM handles raster images, and resvg renders SVGs. Both use bundled Inter and Niphra fonts or a font explicitly supplied from the workspace.
 
 ## Choose a Code Mode tool
+
+For example, ask “Resize photos/cover.jpg to 1200 pixels wide”. The agent saves the result beside the original, such as `photos/cover-resize.jpg`.
 
 - **`rcarmo__images__tools__process` — one standard action.** Inspect an image, resize it, convert its format, rasterise an SVG or turn a spritesheet into a GIF. Actions have built-in defaults. For edits that write a file, omit `output` to use a filename derived from the input.
 - **`rcarmo__images__tools__magick` — finer control or several steps.** Run one ImageMagick primitive or chain up to 12 in one job. For example, crop, resize and adjust colour before saving, with no intermediate image files. A pipeline that changes the image needs an explicit `output` path. Omit `output` for inspection-only pipelines.

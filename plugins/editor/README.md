@@ -6,7 +6,7 @@ Edit code, configuration files and Markdown on a local machine or SSH host. Open
 
 ## Open and search a file
 
-In **Files**, open a source file, shell script, SQL query or Markdown document. If it opens in another view, choose **Show as → Edit** in the **File** pane.
+In **Files**, open a source file, shell script, SQL query or Markdown document. If it opens in another view, choose **Show as → Edit** in the **File** pane. For example, open a Markdown file: it starts in **Live preview**. Tick a task or change a heading, then choose **Save** (`Mod+S`) to write the file.
 
 For files without an extension, such as `Makefile` and `Dockerfile`, choose **+ → Editor** or run **Open editor pane**. Type part of a name, use the arrow keys to select a match and press `Enter`. You can also type a path and choose **Open**. Use `Tab` to complete a path such as `/dir/prefix`.
 
