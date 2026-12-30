@@ -10,6 +10,7 @@ import {
 	BACKGROUND_CONTEXT as context,
 	defineFacet,
 	invalid,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type Self,
 	type SessionId,
@@ -380,6 +381,27 @@ it("accepts legacy local activation but requires an explicit home for inherited 
 			const cleared = await current.setActive({ ...stop, expectedHome: k.pi }, ctx);
 			assert.equal(cleared.active, false);
 			assert.deepEqual(await until(local.theme!, () => true, ctx), cleared);
+		},
+		context,
+		{ principal: ann },
+	);
+});
+
+it("resolves legacy PI_WORKSPACE activation to the concrete Pi folder only", async () => {
+	const ann = await k.person("Ann");
+	const thing = await k.thingIn(k.pi, "Root theme");
+	assert.notEqual(k.pi, PI_WORKSPACE);
+	await k.host.root(
+		async (ctx) => {
+			const alias = await ctx.get(ThemeKindV1.contract, { workspace: PI_WORKSPACE, thing });
+			const concrete = await ctx.get(ThemeKind.contract, { workspace: k.pi, thing });
+			assert.ok(alias.setActive);
+			const selected = await alias.setActive({ active: true, expectedRevision: 0 }, ctx);
+			assert.ok(selected.active);
+			assert.deepEqual(await until(concrete.theme!, () => true, ctx), selected);
+			const cleared = await alias.setActive({ active: false, expectedRevision: 1 }, ctx);
+			assert.equal(cleared.active, false);
+			assert.deepEqual(await until(concrete.theme!, () => true, ctx), cleared);
 		},
 		context,
 		{ principal: ann },

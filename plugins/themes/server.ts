@@ -11,10 +11,12 @@ import {
 	method,
 	obj,
 	PersonId,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type Reference,
 	ThingId,
 	ThingPlace,
+	Workspace,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Gives, PageHeadScripts, thingServer } from "@earendil-works/pi-roam/v1/server";
@@ -238,8 +240,15 @@ export default defineFacet((host, self) => {
 					if (!checked.ok) throw refused("refusedInvalid", checked.error);
 					return write(expectedRevision, ctx, checked.state);
 				},
-				setActive: ({ active, expectedRevision, expectedHome }, ctx) =>
-					write(expectedRevision, ctx, active, expectedHome ?? workspace),
+				setActive: async ({ active, expectedRevision, expectedHome }, ctx) => {
+					// A v1 reference may hold Pi by alias. Resolve the reference, not the moving Thing.
+					const pinned =
+						expectedHome ??
+						(workspace === PI_WORKSPACE
+							? (await ctx.get(Workspace, { workspace: PI_WORKSPACE })).info.value.workspace
+							: workspace);
+					return write(expectedRevision, ctx, active, pinned);
+				},
 			};
 		},
 	});
