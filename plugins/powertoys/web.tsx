@@ -248,33 +248,21 @@ export function PowertoysHold({ onTimingMenuChange }: { readonly onTimingMenuCha
 	}, [horizontalTabsEnabled]);
 
 	const timingPaneEnabled =
-		timingPaneHold.kind === "ready"
-			? readPreferenceValue(TimingPanePreference, timingPaneHold.held.data.current)
-			: TimingPanePreference.default;
+		timingPaneHold.kind === "ready" && readPreferenceValue(TimingPanePreference, timingPaneHold.held.data.current);
 	const systemMetersEnabled =
-		systemMetersHold.kind === "ready"
-			? readPreferenceValue(SystemMetersPreference, systemMetersHold.held.data.current)
-			: SystemMetersPreference.default;
+		systemMetersHold.kind === "ready" &&
+		readPreferenceValue(SystemMetersPreference, systemMetersHold.held.data.current);
 	const resizeEnabled =
-		resizeHold.kind === "ready"
-			? readPreferenceValue(ComposerResizePreference, resizeHold.held.data.current)
-			: ComposerResizePreference.default;
+		resizeHold.kind === "ready" && readPreferenceValue(ComposerResizePreference, resizeHold.held.data.current);
 	const hideInviteEnabled =
-		hideInviteHold.kind === "ready"
-			? readPreferenceValue(HideInvitePreference, hideInviteHold.held.data.current)
-			: HideInvitePreference.default;
+		hideInviteHold.kind === "ready" && readPreferenceValue(HideInvitePreference, hideInviteHold.held.data.current);
 	const focusTitleEnabled =
-		focusTitleHold.kind === "ready"
-			? readPreferenceValue(FocusTitlePreference, focusTitleHold.held.data.current)
-			: FocusTitlePreference.default;
+		focusTitleHold.kind === "ready" && readPreferenceValue(FocusTitlePreference, focusTitleHold.held.data.current);
 	const paneControlsEnabled =
-		paneControlsHold.kind === "ready"
-			? readPreferenceValue(PaneControlsPreference, paneControlsHold.held.data.current)
-			: PaneControlsPreference.default;
+		paneControlsHold.kind === "ready" &&
+		readPreferenceValue(PaneControlsPreference, paneControlsHold.held.data.current);
 	const termDropEnabled =
-		termDropHold.kind === "ready"
-			? readPreferenceValue(TerminalDropPastePreference, termDropHold.held.data.current)
-			: TerminalDropPastePreference.default;
+		termDropHold.kind === "ready" && readPreferenceValue(TerminalDropPastePreference, termDropHold.held.data.current);
 
 	const metersReady = isOwner && systemMetersHold.kind === "ready";
 	const metersAction = useAction(systemMetersHold.kind === "ready" ? systemMetersHold.held : undefined);

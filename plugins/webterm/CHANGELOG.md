@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.16] - 2026-12-30
+
+- Expired terminal attach tickets are swept even when no new ticket is minted, and at most 256 tickets are retained.
+
 ## [0.1.15] - 2026-12-29
 
 - Show **Open in Ghostty** as a terminal icon in Daisy’s toolbar. The tooltip names the destination folder.

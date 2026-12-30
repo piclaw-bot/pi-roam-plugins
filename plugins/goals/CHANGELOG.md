@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.9] - 2026-12-30
+
+- Pausing from the pane only pauses an active goal, a checkpoint can no longer resurrect a terminal goal, and resuming a never-started or terminal goal starts its duration clock at resume time.
+
 ## [0.2.8] - 2026-12-26
 
 - Add an agent guide for `rcarmo.goals:agent-guide` in Pi Roam’s built-in Docs.

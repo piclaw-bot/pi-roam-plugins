@@ -712,6 +712,9 @@ export function preparePlanArguments(args: unknown): Record<string, unknown> {
 
 /** Builds the continuation prompt sent when a participant clicks Submit to model in the Plan pane. */
 export function buildPlanSubmissionPrompt(markdown: string): string {
+	// A checklist containing a code fence must not break out of the prompt's fence.
+	const longestRun = Math.max(0, ...[...markdown.matchAll(/`+/g)].map((m) => m[0].length));
+	const fence = "`".repeat(Math.max(3, longestRun + 1));
 	return [
 		"Use this `plan` checklist as the working session plan.",
 		"",
@@ -722,9 +725,9 @@ export function buildPlanSubmissionPrompt(markdown: string): string {
 		"- Keep at most one item in progress (`[-]`).",
 		"- Report periodically on progress and next steps.",
 		"",
-		"```markdown",
+		`${fence}markdown`,
 		markdown,
-		"```",
+		fence,
 	].join("\n");
 }
 

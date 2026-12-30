@@ -395,16 +395,47 @@ export function applyAgentResumeMutation(
 	doc.revision += 1;
 }
 
+/** Pane `pause`: only an active goal pauses; terminal states must not become agent-resumable. */
+export function applyPanePauseMutation(doc: StoredGoalState, nowMs = Date.now()): void {
+	if (doc.status !== "active") return;
+	doc.status = "paused";
+	doc.updatedAtMs = nowMs;
+	doc.revision += 1;
+}
+
+/**
+ * Pane `resume`: the operator may reactivate any goal with an objective.
+ * A goal that never started gets its clock now; reactivating a terminal
+ * goal is a new run, so its clock (and identity) restarts instead of
+ * instantly re-tripping a duration budget measured from the old start.
+ */
+export function applyPaneResumeMutation(
+	doc: StoredGoalState,
+	plan: LinkedPlanProgress | null,
+	nowMs = Date.now(),
+): void {
+	if (!doc.objective.trim() || doc.status === "active") return;
+	const terminal = AGENT_TERMINAL_STATUSES.has(doc.status);
+	doc.status = "active";
+	doc.stopReason = null;
+	doc.consecutiveNoProgress = 0;
+	if (terminal) doc.startedAtMs = Math.max(nowMs, (doc.startedAtMs ?? 0) + 1);
+	else startGoalClock(doc, plan, nowMs);
+	doc.updatedAtMs = nowMs;
+	doc.revision += 1;
+}
+
 export function applyCheckpointMutation(
 	doc: StoredGoalState,
 	input: CheckpointGoalInput,
 	plan: LinkedPlanProgress | null,
 	nowMs = Date.now(),
-	authority: "agent" | "operator" = "agent",
+	_authority: "agent" | "operator" = "agent",
 ): void {
 	const progressMade = input.progressMade === true;
 	// A checkpoint is a note, not proof of progress or authority to clear a stop condition.
-	if (input.status !== undefined && (authority === "operator" || !AGENT_TERMINAL_STATUSES.has(doc.status))) {
+	// A checkpoint never resurrects or re-labels a terminal goal; the pane resume/set paths do that.
+	if (input.status !== undefined && !AGENT_TERMINAL_STATUSES.has(doc.status)) {
 		if (input.status !== "active" || doc.objective.trim()) {
 			doc.status = input.status;
 			doc.stopReason = input.status === "active" ? null : input.note.trim();

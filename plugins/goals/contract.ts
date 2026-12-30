@@ -27,6 +27,8 @@ export {
 	applyAgentResumeMutation,
 	applyAgentSetGoalMutation,
 	applyCheckpointMutation,
+	applyPanePauseMutation,
+	applyPaneResumeMutation,
 	applyPaneSetGoalMutation,
 	budgetLimitReason,
 	buildGoalContinuationPrompt,

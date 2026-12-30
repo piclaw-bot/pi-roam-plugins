@@ -10,6 +10,8 @@ import { changesSubtree } from "../../shared/dom-observer/changes.ts";
 export const MAX_TERMINAL_UPLOAD_FILES = 8;
 export const MAX_TERMINAL_UPLOAD_BYTES = 16 * 1024 * 1024;
 export const MAX_TERMINAL_UPLOAD_BATCH_BYTES = 32 * 1024 * 1024;
+/** Cumulative cap on one session uploads folder, across batches. */
+export const MAX_TERMINAL_UPLOAD_SESSION_BYTES = 256 * 1024 * 1024;
 export const MAX_TERMINAL_UPLOAD_BASE64_LENGTH = Math.ceil(MAX_TERMINAL_UPLOAD_BYTES / 3) * 4;
 
 export interface TerminalUploadPayloadFile {

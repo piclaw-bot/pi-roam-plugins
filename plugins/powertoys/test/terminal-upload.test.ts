@@ -17,15 +17,23 @@ import {
 const session = "fixture-session";
 const file = { name: "review notes.txt", mime: "text/plain", base64: "bm90ZXM=" };
 
-function machineFixture(platform: "windows" | "posix", uploads: string, sessionAlias?: string, refuseSecond = false) {
+function machineFixture(
+	platform: "windows" | "posix",
+	uploads: string,
+	sessionAlias?: string,
+	refuseSecond = false,
+	options: { failSecondWrite?: boolean; existingBytes?: number } = {},
+) {
 	const path = platform === "windows" ? win32 : posix;
 	const dir = path.join(uploads, session);
 	const calls: string[] = [];
 	const writes: { path: string; text: string }[] = [];
+	const removed: string[] = [];
 	let candidates = 0;
 	return {
 		calls,
 		writes,
+		removed,
 		machine: {
 			platform,
 			uploads,
@@ -46,11 +54,49 @@ function machineFixture(platform: "windows" | "posix", uploads: string, sessionA
 							value: { kind: "directory" as const, name: session, path: dir, size: 0, mtimeMs: 0 },
 						};
 					}
+					if (entry === path.join(dir, "old.bin")) {
+						return {
+							ok: true as const,
+							value: {
+								kind: "file" as const,
+								name: "old.bin",
+								path: entry,
+								size: options.existingBytes ?? 0,
+								mtimeMs: 0,
+							},
+						};
+					}
 					const code = ++candidates === 2 && refuseSecond ? "permission_denied" : "not_found";
 					return { ok: false as const, error: new FileError(code, "fixture status") };
 				},
+				listDir: async (folder: string) => {
+					calls.push(`list ${folder}`);
+					return {
+						ok: true as const,
+						value:
+							options.existingBytes === undefined
+								? []
+								: [
+										{
+											kind: "file" as const,
+											name: "old.bin",
+											path: path.join(dir, "old.bin"),
+											size: options.existingBytes,
+											mtimeMs: 0,
+										},
+									],
+					};
+				},
+				remove: async (entry: string) => {
+					calls.push(`remove ${entry}`);
+					removed.push(entry);
+					return { ok: true as const, value: undefined };
+				},
 				writeFile: async (entry: string, contents: string | Uint8Array) => {
 					calls.push(`write ${entry}`);
+					if (options.failSecondWrite && writes.length === 1) {
+						return { ok: false as const, error: new FileError("permission_denied", "fixture write refusal") };
+					}
 					writes.push({
 						path: entry,
 						text: typeof contents === "string" ? contents : new TextDecoder().decode(contents),
@@ -148,4 +194,20 @@ it("rejects malformed, oversized and over-count batches without touching the fil
 	await assert.rejects(saveTerminalUploads(f.machine, session, Array(9).fill(file), context), /between 1 and 8/);
 	await assert.rejects(saveTerminalUploads(f.machine, "review notes", [file], context), /Invalid session/);
 	assert.deepEqual(f.calls, []);
+});
+
+it("removes earlier files when a later batch write fails, and enforces the cumulative session quota", async () => {
+	const failing = machineFixture("posix", "/tmp/fixture-uploads", undefined, false, { failSecondWrite: true });
+	await assert.rejects(
+		saveTerminalUploads(failing.machine, session, [file, file], context),
+		/Failed saving terminal upload/,
+	);
+	assert.equal(failing.writes.length, 1);
+	assert.deepEqual(failing.removed, [failing.writes[0]!.path]);
+
+	const full = machineFixture("posix", "/tmp/fixture-uploads", undefined, false, {
+		existingBytes: 256 * 1024 * 1024,
+	});
+	await assert.rejects(saveTerminalUploads(full.machine, session, [file], context), /256 MiB in total/);
+	assert.deepEqual(full.writes, []);
 });

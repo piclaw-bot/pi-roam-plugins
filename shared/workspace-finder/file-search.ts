@@ -40,6 +40,10 @@ interface PooledSearch {
 	createdAtMs: number;
 	lastUsedAtMs: number;
 	refreshing: boolean;
+	/** In-flight searches holding this entry; its handle closes only once they finish. */
+	users: number;
+	/** Handles replaced or evicted while in use, closed when the last user releases. */
+	retired: Promise<FileSearchHandle | null>[];
 }
 
 export class WorkspaceSearchPool {
@@ -54,7 +58,7 @@ export class WorkspaceSearchPool {
 			for (const [key, entry] of this.#pool) {
 				if (now - entry.lastUsedAtMs >= IDLE_EVICT_MS) {
 					this.#pool.delete(key);
-					void entry.handlePromise.then((h) => h?.close(BACKGROUND_CONTEXT)).catch(() => {});
+					this.#retire(entry, entry.handlePromise);
 				}
 			}
 			if (this.#pool.size > 0) this.#scheduleSweep();
@@ -62,14 +66,29 @@ export class WorkspaceSearchPool {
 		this.#sweepTimer.unref?.();
 	}
 
+	#closeHandle(handlePromise: Promise<FileSearchHandle | null>): void {
+		void handlePromise.then((h) => h?.close(BACKGROUND_CONTEXT)).catch(() => {});
+	}
+
+	/** Retire an entry's handle without closing it under an in-flight search. */
+	#retire(entry: PooledSearch, handlePromise: Promise<FileSearchHandle | null>): void {
+		if (entry.users > 0) entry.retired.push(handlePromise);
+		else this.#closeHandle(handlePromise);
+	}
+
+	#release(entry: PooledSearch): void {
+		entry.users -= 1;
+		if (entry.users <= 0) {
+			for (const handlePromise of entry.retired.splice(0)) this.#closeHandle(handlePromise);
+		}
+	}
+
 	closeAll(): void {
 		if (this.#sweepTimer !== null) {
 			clearTimeout(this.#sweepTimer);
 			this.#sweepTimer = null;
 		}
-		for (const entry of this.#pool.values()) {
-			void entry.handlePromise.then((h) => h?.close(BACKGROUND_CONTEXT)).catch(() => {});
-		}
+		for (const entry of this.#pool.values()) this.#retire(entry, entry.handlePromise);
 		this.#pool.clear();
 	}
 
@@ -123,7 +142,7 @@ export class WorkspaceSearchPool {
 					entry!.handlePromise = Promise.resolve(nextHandle);
 					entry!.createdAtMs = Date.now();
 					entry!.refreshing = false;
-					void prevPromise.then((old) => old?.close(BACKGROUND_CONTEXT)).catch(() => {});
+					this.#retire(entry!, prevPromise);
 				});
 			}
 			return entry;
@@ -131,7 +150,7 @@ export class WorkspaceSearchPool {
 
 		if (entry) {
 			this.#pool.delete(key);
-			void entry.handlePromise.then((h) => h?.close(BACKGROUND_CONTEXT)).catch(() => {});
+			this.#retire(entry, entry.handlePromise);
 		}
 
 		entry = {
@@ -140,6 +159,8 @@ export class WorkspaceSearchPool {
 			createdAtMs: now,
 			lastUsedAtMs: now,
 			refreshing: false,
+			users: 0,
+			retired: [],
 		};
 		this.#pool.set(key, entry);
 
@@ -148,7 +169,7 @@ export class WorkspaceSearchPool {
 			if (!oldestKey) break;
 			const evicted = this.#pool.get(oldestKey);
 			this.#pool.delete(oldestKey);
-			void evicted?.handlePromise.then((h) => h?.close(BACKGROUND_CONTEXT)).catch(() => {});
+			if (evicted) this.#retire(evicted, evicted.handlePromise);
 		}
 
 		this.#scheduleSweep();
@@ -196,8 +217,10 @@ export class WorkspaceSearchPool {
 		// Mode B: Daemon-accelerated fuzzy workspace search (`openFileSearch`)
 		if (host.env.openFileSearch) {
 			const indexed = withAbortSignal(AbortSignal.timeout(INDEX_DEADLINE_MS), context);
+			const pooled = this.#acquire(host.env, placedRoot);
+			pooled.users += 1;
 			try {
-				const handle = await awaitWithContext(this.#acquire(host.env, placedRoot).handlePromise, indexed);
+				const handle = await awaitWithContext(pooled.handlePromise, indexed);
 				if (handle) {
 					const waitUntil = Date.now() + WALK_WAIT_BUDGET_MS;
 					const queryIndex = () => awaitWithContext(handle.query(trimmed, { limit: limit * 2 }, indexed), indexed);
@@ -233,6 +256,8 @@ export class WorkspaceSearchPool {
 				}
 			} catch {
 				context.abortSignal?.throwIfAborted();
+			} finally {
+				this.#release(pooled);
 			}
 		}
 

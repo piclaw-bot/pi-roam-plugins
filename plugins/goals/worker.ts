@@ -49,6 +49,8 @@ import {
 	applyAgentResumeMutation,
 	applyAgentSetGoalMutation,
 	applyCheckpointMutation,
+	applyPanePauseMutation,
+	applyPaneResumeMutation,
 	applyPaneSetGoalMutation,
 	budgetLimitReason,
 	buildGoalContinuationPrompt,
@@ -914,17 +916,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 				},
 				pause: async (_args, ctx) => {
 					const open = await requireOpen(ctx);
-					return mutateAndNotify(
-						open,
-						runtime.value.host,
-						session,
-						(doc) => {
-							doc.status = "paused";
-							doc.updatedAtMs = Date.now();
-							doc.revision += 1;
-						},
-						ctx,
-					);
+					return mutateAndNotify(open, runtime.value.host, session, (doc) => applyPanePauseMutation(doc), ctx);
 				},
 				resume: async (_args, ctx) => {
 					const open = await requireOpen(ctx);
@@ -932,15 +924,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 						open,
 						runtime.value.host,
 						session,
-						(doc) => {
-							if (doc.objective.trim()) {
-								doc.status = "active";
-								doc.stopReason = null;
-								doc.consecutiveNoProgress = 0;
-								doc.updatedAtMs = Date.now();
-								doc.revision += 1;
-							}
-						},
+						(doc, plan) => applyPaneResumeMutation(doc, plan),
 						ctx,
 					);
 				},

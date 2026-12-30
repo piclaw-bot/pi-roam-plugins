@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { posix, win32 } from "node:path";
-import { type Context, invalid } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, type Context, invalid } from "@earendil-works/pi-roam/v1";
 import type { MachineHost, MachinePlatform } from "@earendil-works/pi-roam/v1/server/environments";
 import {
 	MAX_TERMINAL_UPLOAD_BASE64_LENGTH,
 	MAX_TERMINAL_UPLOAD_BATCH_BYTES,
 	MAX_TERMINAL_UPLOAD_BYTES,
 	MAX_TERMINAL_UPLOAD_FILES,
+	MAX_TERMINAL_UPLOAD_SESSION_BYTES,
 	sanitizeUploadFilename,
 	type TerminalUploadPayloadFile,
 	uploadExtensionForMime,
@@ -19,7 +20,7 @@ export function checkUploadSession(session: string): void {
 	}
 }
 
-function checkUploadBatch(files: readonly TerminalUploadPayloadFile[]): void {
+function checkUploadBatch(files: readonly TerminalUploadPayloadFile[]): number {
 	if (files.length === 0 || files.length > MAX_TERMINAL_UPLOAD_FILES) {
 		throw invalid("args", `Upload between 1 and ${MAX_TERMINAL_UPLOAD_FILES} files at once.`);
 	}
@@ -41,6 +42,7 @@ function checkUploadBatch(files: readonly TerminalUploadPayloadFile[]): void {
 			throw invalid("args", "Terminal uploads are limited to 32 MiB per batch.");
 		}
 	}
+	return total;
 }
 
 function checkUploadRoot(path: string, platform: MachinePlatform): void {
@@ -60,7 +62,10 @@ function checkUploadRoot(path: string, platform: MachinePlatform): void {
 }
 
 type UploadMachine = Pick<MachineHost, "platform" | "uploads"> & {
-	readonly env: Pick<MachineHost["env"], "createDir" | "canonicalPath" | "fileInfo" | "writeFile">;
+	readonly env: Pick<
+		MachineHost["env"],
+		"createDir" | "canonicalPath" | "fileInfo" | "listDir" | "remove" | "writeFile"
+	>;
 };
 
 // Called only after checking machine access. Validate the entire batch before touching the filesystem.
@@ -71,7 +76,7 @@ export async function saveTerminalUploads(
 	ctx: Context,
 ): Promise<string[]> {
 	checkUploadSession(session);
-	checkUploadBatch(files);
+	const batchBytes = checkUploadBatch(files);
 	const { env, platform, uploads } = machine;
 	const path = platform === "windows" ? win32 : posix;
 	if (platform === "windows" && /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(session)) {
@@ -94,6 +99,32 @@ export async function saveTerminalUploads(
 	checkUploadRoot(resolved.value, platform);
 	if (path.relative(sessionDir, resolved.value) !== "") {
 		throw invalid("args", "Session uploads directory is outside its expected location.");
+	}
+
+	// Cumulative quota: repeated batches must not grow the session folder without bound.
+	const existing = await env.listDir(sessionDir, ctx);
+	if (!existing.ok) throw invalid("args", `Could not check uploads folder: ${existing.error.message}`);
+	let usedBytes = 0;
+	for (const entry of existing.value) {
+		if (entry.kind !== "file") continue;
+		const entryInfo = await env.fileInfo(path.join(sessionDir, entry.name), ctx);
+		if (!entryInfo.ok) {
+			if (entryInfo.error.code === "not_found") continue;
+			throw invalid("args", `Could not check uploads folder: ${entryInfo.error.message}`);
+		}
+		usedBytes += entryInfo.value.size;
+		if (usedBytes + batchBytes > MAX_TERMINAL_UPLOAD_SESSION_BYTES) {
+			throw invalid(
+				"args",
+				"Terminal uploads for this session are limited to 256 MiB in total. Remove old uploads first.",
+			);
+		}
+	}
+	if (usedBytes + batchBytes > MAX_TERMINAL_UPLOAD_SESSION_BYTES) {
+		throw invalid(
+			"args",
+			"Terminal uploads for this session are limited to 256 MiB in total. Remove old uploads first.",
+		);
 	}
 
 	// Check every destination before the first write. The machine API does not reserve names.
@@ -122,11 +153,21 @@ export async function saveTerminalUploads(
 	}
 
 	const destinations = [...paths];
-	for (const [i, file] of files.entries()) {
-		ctx.abortSignal?.throwIfAborted();
-		const target = destinations[i]!;
-		const saved = await env.writeFile(target, Buffer.from(file.base64, "base64"), ctx);
-		if (!saved.ok) throw invalid("args", `Failed saving terminal upload: ${saved.error.message}`);
+	const written: string[] = [];
+	try {
+		for (const [i, file] of files.entries()) {
+			ctx.abortSignal?.throwIfAborted();
+			const target = destinations[i]!;
+			const saved = await env.writeFile(target, Buffer.from(file.base64, "base64"), ctx);
+			if (!saved.ok) throw invalid("args", `Failed saving terminal upload: ${saved.error.message}`);
+			written.push(target);
+		}
+	} catch (error) {
+		// A failed batch leaves no orphans behind; the caller was never given these paths.
+		for (const target of written) {
+			await env.remove(target, { recursive: false, force: true }, BACKGROUND_CONTEXT).catch(() => undefined);
+		}
+		throw error;
 	}
 	return destinations;
 }

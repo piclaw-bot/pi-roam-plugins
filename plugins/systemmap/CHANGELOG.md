@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.11] - 2026-12-30
+
+- Stage previews now have their own rate budget (10 per second per caller) instead of bypassing the motion budget; clearing a preview or cursor still always goes through. Rendered SVG strips XML-forbidden control characters.
+
 ## [0.1.10] - 2026-12-29
 
 - Find cards, fit the selected path, and use an overview to pan. Agent guide jumps offer a way back. Following someone else’s view stays local.

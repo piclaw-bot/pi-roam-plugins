@@ -33,18 +33,25 @@ const TTL = 30_000;
 const GUIDE_TTL = 300_000;
 /** How many cursor motion events one caller may emit per second on one map (matching Canvas). */
 export const MOTION_PER_SECOND = 60;
+/** Stage previews carry a whole snapshot, so they get a smaller budget than cursor motion. */
+export const STAGE_PER_SECOND = 10;
 
 function motionBudget(): (value: Motion) => boolean {
-	const spent = new Map<string, { second: number; sent: number }>();
+	const spent = new Map<string, { second: number; sent: number; staged: number }>();
 	return (value) => {
-		// Clearing the cursor or updating an edit-checked stage preview always goes through.
-		if (value.stage !== undefined || value.at === null || value.at === undefined) return true;
+		// Clearing the cursor or the stage preview always goes through, so nothing sticks.
+		if (value.stage === null || value.at === null) return true;
 		const now = Math.floor(Date.now() / 1000);
 		for (const [key, one] of spent) if (one.second !== now) spent.delete(key);
 		const key = callerKeyOf(value.who);
-		const one = spent.get(key) ?? { second: now, sent: 0 };
-		one.sent++;
+		const one = spent.get(key) ?? { second: now, sent: 0, staged: 0 };
 		spent.set(key, one);
+		if (value.stage !== undefined) {
+			one.staged++;
+			return one.staged <= STAGE_PER_SECOND;
+		}
+		if (value.at === undefined) return true;
+		one.sent++;
 		return one.sent <= MOTION_PER_SECOND;
 	};
 }

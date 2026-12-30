@@ -92,6 +92,7 @@ import {
 const MAX_RECORDED_MODELS = 240;
 const MAX_RECORDED_TOOLS = 400;
 const MAX_RECORDED_PARENTS = 180;
+const MAX_RECORDED_NESTED_PER_PARENT = 400;
 const MAX_RECORDED_COMPACTIONS = 60;
 const MAX_RECORDED_WAITS = 100;
 const MAX_CACHED_STEP_ENTRIES = 2_000;
@@ -370,6 +371,7 @@ class TimingCollector {
 			const idx = list.findIndex((item) => item.callId === params.callId);
 			if (idx >= 0) list[idx] = obs;
 			else list.push(obs);
+			if (list.length > MAX_RECORDED_NESTED_PER_PARENT) list.splice(0, list.length - MAX_RECORDED_NESTED_PER_PARENT);
 			state.nestedByParent[params.parentCallId] = list;
 			trimObjectKeys(state.nestedByParent, MAX_RECORDED_PARENTS);
 		} else {
@@ -419,6 +421,7 @@ class TimingCollector {
 			};
 			if (idx >= 0) list[idx] = updated;
 			else list.push(updated);
+			if (list.length > MAX_RECORDED_NESTED_PER_PARENT) list.splice(0, list.length - MAX_RECORDED_NESTED_PER_PARENT);
 			state.nestedByParent[params.parentCallId] = list;
 			trimObjectKeys(state.nestedByParent, MAX_RECORDED_PARENTS);
 		} else {

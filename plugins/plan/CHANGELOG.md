@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.1] - 2026-12-30
+
+- Submitting a checklist that contains its own code fence no longer breaks out of the prompt fence, and a same-revision plan snapshot with different content is published instead of leaving the pane stale.
+
 ## [1.0.0] - 2026-12-29
 
 - Mark the shared session checklist and conversation preview as the 1.0 release.

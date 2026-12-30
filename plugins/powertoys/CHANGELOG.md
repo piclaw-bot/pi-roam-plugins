@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.1] - 2026-12-30
+
+- Terminal uploads now roll back a failed batch instead of leaving orphaned files, and one session's uploads folder is capped at 256 MiB in total. Timing records cap nested tool observations per parent. The session presence chip no longer treats a still-loading session as solo, and default-on preferences stay off until their saved value has loaded instead of flashing on.
+
 ## [1.1.0] - 2026-12-29
 
 - Add an optional **Remind me of questions waiting in this chat** setting in **Your preferences → PowerToys**. It is off by default. When on, one page-wide read of your Pi Inbox follows its revision and shows a note under the message box when an agent in that exact chat has a Question waiting for you. The note links to the existing form when Pi has a committed transcript entry. The reminder does not copy the draft or submit an answer. A page that hits the read cap says “at least” instead of giving a count. It shows nothing when the Inbox, the connection or your access to the conversation is lost.

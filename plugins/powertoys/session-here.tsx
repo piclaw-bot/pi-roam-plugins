@@ -104,7 +104,9 @@ export function PowertoysSessionHere({ session }: { readonly session: SessionId 
 
 	const others = count - 1;
 	const granted = access?.count ?? 0;
-	const alone = others <= 0 && granted === 0;
+	// Loading is not solo: only call the session alone once presence and access are known.
+	const known = presence.kind === "ready" && access !== undefined && prefHold.kind === "ready";
+	const alone = known && others <= 0 && granted === 0;
 	const standIn = alone && presence.kind === "ready" && access?.shares === true && !hideInvite;
 
 	const named = (first ?? [])
@@ -123,7 +125,7 @@ export function PowertoysSessionHere({ session }: { readonly session: SessionId 
 
 	return (
 		<>
-			{!alone || standIn ? (
+			{known && (!alone || standIn) ? (
 				<Tooltip.Root>
 					<Tooltip.Trigger
 						render={

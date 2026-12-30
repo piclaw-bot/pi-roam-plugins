@@ -580,8 +580,18 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 			);
 
 			// A delayed snapshot read must not undo an update already published by a commit.
+			// A same-revision snapshot with different content (a recreated document) still wins.
 			const publishPlan = (next: StructuredSessionPlan) => {
-				if (next.revision > planCell.value.revision) planCell.set(next);
+				const current = planCell.value;
+				if (
+					next.revision > current.revision ||
+					(next.revision === current.revision &&
+						(next.markdown !== current.markdown ||
+							next.adopted !== current.adopted ||
+							next.updatedAt !== current.updatedAt))
+				) {
+					planCell.set(next);
+				}
 			};
 			self.onLive(async (ctx) => {
 				const unsub = coordinator.subscribe(publishPlan);
