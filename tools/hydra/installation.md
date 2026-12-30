@@ -52,6 +52,20 @@ After an interruption, repeat the same `rebind` command. It either restores the 
 
 Keep the record out of terminal input logs, command arguments, chat and agent tools. An agent can help prepare and check the archive but the owner supplies the record directly. Remove the extracted temporary directory when finished and check **Link status** back in Pi.
 
+## Universal bundle (x64, arm64, riscv64)
+
+`pi-roam-hydra-linux-universal.tar.gz` is one download for all three Linux
+architectures. Verify it against `SHA256SUMS` as in manual installation,
+extract, and run `./pi-roam-hydra --version`: the dispatch script runs the
+APE trampoline on x64/arm64 and the checksum-verified native binary on
+riscv64. `pi-roam-hydra.ape` alone covers x64/arm64; without binfmt_misc
+registered, run it as `sh ./pi-roam-hydra.ape`. The bundle's
+`sbom.spdx.json` (SPDX 2.3) lists every payload checksum and dependency.
+Note the managed systemd installation above still uses the per-arch native
+archive; the universal bundle is the portable client/parent binary, and
+pi-env has no riscv64 build yet, so riscv64 hosts cannot run the managed
+agent service until upstream ships one.
+
 ## Retry enrolment
 
 If the installer says pairing was not confirmed, inspect `journalctl -u pi-hydra.service` and check the route. An activated service stays installed and retries. Use a fresh pairing invitation from Pi Roam for the same parent and slot if the invitation has expired or been replaced, or after the owner revokes the pairing. A new invitation restarts the link and requires a new acknowledgement. Rerunning an acknowledged command does not test the current link. The installer refuses a different parent or slot and will not replace a retained key it finds missing or inconsistent after enrolment.

@@ -120,9 +120,9 @@ From the repository root with Node, Bun and stable Rust installed:
 
 ```sh
 bun install --ignore-scripts --frozen-lockfile
-cargo test --locked --manifest-path tools/hydra/Cargo.toml
-cargo build --locked --manifest-path tools/hydra/Cargo.toml --example fixture-relay
-cargo build --locked --manifest-path tools/hydra/Cargo.toml
+tools/hydra/build-rust.sh test --locked --manifest-path tools/hydra/Cargo.toml
+tools/hydra/build-rust.sh build --locked --manifest-path tools/hydra/Cargo.toml --example fixture-relay
+tools/hydra/build-rust.sh build --locked --manifest-path tools/hydra/Cargo.toml
 arch=$(node -p process.arch)
 tools/hydra/pack.sh /tmp/packages "$arch" tools/hydra/target/debug/pi-roam-hydra
 node tools/hydra/smoke.mjs "/tmp/packages/pi-roam-hydra-linux-$arch.tar.gz"
@@ -130,3 +130,31 @@ node tools/hydra/smoke.mjs "/tmp/packages/pi-roam-hydra-linux-$arch.tar.gz" tool
 ```
 
 The fixture uses loopback, disposable keys and a Unix socket in place of systemd. It tests expiry, wrong tickets, replay and restart, then runs Pi Roam’s connector contract against the packaged daemon and reattaches a kept terminal on a fresh connection. The second run removes both IP transports and uses a loopback Iroh relay. The Rust suite checks signed parent publication, DNS discovery by ID when HTTP lookup fails, and a relay bootstrap followed by a direct path that survives relay shutdown. These tests use neither the production Pi nor public relays.
+
+## APE trampoline and universal tarball
+
+Releases also ship `pi-roam-hydra.ape` and
+`pi-roam-hydra-linux-universal.tar.gz`: one artefact for linux-x64,
+linux-arm64 and linux-riscv64. The `.ape` is a Cosmopolitan fat stub
+(x86_64+aarch64; APE has no RISC-V slice) embedding both native binaries;
+it extracts the matching payload to a private content-addressed cache,
+verifies its pinned SHA-256, and execs it with argv, environment and stdin
+unchanged. The universal tarball adds the riscv64 native binary and a
+dispatch script (`pi-roam-hydra`) that routes by `uname -m`, verifying the
+riscv64 checksum before exec. On Linux without binfmt_misc registered,
+invoke the APE through its shell prologue: `sh ./pi-roam-hydra.ape`.
+`--ape-info` identifies the trampoline; `--version` is the payload's.
+
+Every artefact carries an SPDX 2.3 SBOM (`sbom.spdx.json` embedded in the
+APE and tarball, `pi-roam-hydra-universal.spdx.json` as a release asset)
+covering each payload checksum, the Cargo dependency graph, the
+Cosmopolitan stub toolchain, the cargo-oil build tool and pi-env. CI fails
+if the SBOM is missing or its checksums/versions do not match the artefact
+(`tools/hydra/ape/build-ape.py check-sbom`).
+
+Rust builds go through `tools/hydra/build-rust.sh`, which uses Oak Oil
+(`cargo-oil`, pinned in `tools/hydra/tool-pins.env`) when present so
+dependency artifacts are shared from its content-addressed store across
+worktrees, and falls back to stock Cargo otherwise (`HYDRA_CARGO_OIL=0`
+forces stock). Oak Oil output is byte-identical to stock Cargo; the riscv64
+cross-build stays on stock Cargo until upstream cross plans are proven.

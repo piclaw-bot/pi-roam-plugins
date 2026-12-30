@@ -98,6 +98,8 @@ jobs:
           persist-credentials: false
       - name: Exercise upgrades, rollback and identity recovery without root
         run: python3 tools/hydra/test-install.py
+      - name: Exercise the APE trampoline packaging and SBOM checks
+        run: python3 tools/hydra/ape/test-ape.py
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: NODE_VERSION
@@ -139,15 +141,41 @@ jobs:
             --property="User=$user" --property="Group=$gid" --property='WorkingDirectory=~' \
             /bin/sh -eu -c 'test "$HOME" = "$1" && test "$PWD" = "$1" && test "$SHELL" = "$2"' \
             hydra-login-test "$home" "$shell"
+      - name: Install pinned cargo-oil (Oak Oil) for dependency reuse
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          set -a; . tools/hydra/tool-pins.env; set +a
+          case "$ARCH" in
+            x64) target=x86_64-unknown-linux-gnu; want=$CARGO_OIL_SHA256_X64 ;;
+            arm64) target=aarch64-unknown-linux-gnu; want=$CARGO_OIL_SHA256_ARM64 ;;
+          esac
+          asset="cargo-oil-v$CARGO_OIL_VERSION-$target.tar.gz"
+          curl -fsSL -o "$asset" \
+            "https://github.com/oakoliver/oak-oil/releases/download/v$CARGO_OIL_VERSION/$asset"
+          echo "$want  $asset" | sha256sum --strict -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$asset" -C "$HOME/.local/bin" cargo-oil
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "CARGO_OIL_VERSION=$CARGO_OIL_VERSION" >> "$GITHUB_ENV"
+          echo "OAKOIL_HOME=$RUNNER_TEMP/oakoil" >> "$GITHUB_ENV"
+      - name: Cache the Oak Oil content-addressed store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/oakoil
+          key: oakoil-${{ matrix.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('tools/hydra/Cargo.lock') }}
+          restore-keys: |
+            oakoil-${{ matrix.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Build and verify the native archive
         env:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-          cargo test --locked --release --manifest-path tools/hydra/Cargo.toml
-          cargo build --locked --release --manifest-path tools/hydra/Cargo.toml --example fixture-relay
-          cargo build --locked --release --manifest-path tools/hydra/Cargo.toml
+          tools/hydra/build-rust.sh test --locked --release --manifest-path tools/hydra/Cargo.toml
+          tools/hydra/build-rust.sh build --locked --release --manifest-path tools/hydra/Cargo.toml --example fixture-relay
+          tools/hydra/build-rust.sh build --locked --release --manifest-path tools/hydra/Cargo.toml
           archive="pi-roam-hydra-linux-$ARCH.tar.gz"
           tools/hydra/pack.sh packages "$ARCH" tools/hydra/target/release/pi-roam-hydra
           tar -xOzf "packages/$archive" SKILL.md | cmp - plugins/hydra/skills/hydra-provision/SKILL.md
@@ -155,6 +183,16 @@ jobs:
           node tools/hydra/smoke.mjs "packages/$archive"
           node tools/hydra/smoke.mjs "packages/$archive" tools/hydra/target/release/examples/fixture-relay
           (cd packages && sha256sum --strict -c smoke.sha256)
+      - name: Verify Oak Oil output is byte-identical to stock Cargo (x64)
+        if: matrix.arch == 'x64'
+        run: |
+          set -euo pipefail
+          cp tools/hydra/target/release/pi-roam-hydra "$RUNNER_TEMP/pi-roam-hydra.oil"
+          cargo clean --manifest-path tools/hydra/Cargo.toml --release
+          HYDRA_CARGO_OIL=0 CARGO_INCREMENTAL=0 tools/hydra/build-rust.sh build \
+            --locked --release --manifest-path tools/hydra/Cargo.toml
+          cmp "$RUNNER_TEMP/pi-roam-hydra.oil" tools/hydra/target/release/pi-roam-hydra
+          echo 'Oak Oil and stock Cargo binaries are byte-identical'
       - name: Stage binaries and dependency metadata for the SBOM
         env:
           ARCH: ${{ matrix.arch }}
@@ -185,8 +223,121 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  riscv64:
+    needs: routes
+    if: needs.routes.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_GNU_LINKER: riscv64-linux-gnu-gcc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Cross-build the riscv64 payload
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-riscv64-linux-gnu libc6-dev-riscv64-cross
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustup target add --toolchain "$RUSTUP_TOOLCHAIN" riscv64gc-unknown-linux-gnu
+          # No cargo-oil here: cross plans are untested upstream, stock Cargo
+          # is authoritative for this payload (see build-rust.sh).
+          HYDRA_CARGO_OIL=0 tools/hydra/build-rust.sh build --locked --release \
+            --manifest-path tools/hydra/Cargo.toml \
+            --target riscv64gc-unknown-linux-gnu
+          mkdir -p packages
+          cp tools/hydra/target/riscv64gc-unknown-linux-gnu/release/pi-roam-hydra \
+            packages/pi-roam-hydra-linux-riscv64
+          file packages/pi-roam-hydra-linux-riscv64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: hydra-linux-riscv64-attempt-${{ github.run_attempt }}
+          path: packages/pi-roam-hydra-linux-riscv64
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  ape:
+    needs: [routes, build, riscv64]
+    if: needs.routes.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pinned-bun
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: hydra-linux-x64-attempt-${{ github.run_attempt }}
+          path: incoming/x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: hydra-linux-arm64-attempt-${{ github.run_attempt }}
+          path: incoming/arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: hydra-linux-riscv64-attempt-${{ github.run_attempt }}
+          path: incoming/riscv64
+      - name: Build the APE trampoline and universal tarball
+        run: |
+          set -euo pipefail
+          set -a; . tools/hydra/tool-pins.env; set +a
+          mkdir -p payload packages
+          for arch in x64 arm64; do
+            tar -xzf "incoming/$arch/pi-roam-hydra-linux-$arch.tar.gz" \
+              -C payload pi-roam-hydra pi-env
+            mv payload/pi-roam-hydra "payload/pi-roam-hydra-$arch"
+            mv payload/pi-env "payload/pi-env-$arch"
+          done
+          curl -fsSL -o cosmocc.zip \
+            "https://cosmo.zip/pub/cosmocc/cosmocc-$COSMOPOLITAN_VERSION.zip"
+          echo "$COSMOCC_SHA256  cosmocc.zip" | sha256sum --strict -c -
+          mkdir cosmocc && unzip -q cosmocc.zip -d cosmocc
+          version=$(bun tools/hydra/release.mjs version)
+          python3 tools/hydra/ape/build-ape.py \
+            --out-dir packages --version "$version" \
+            --x64 payload/pi-roam-hydra-x64 \
+            --arm64 payload/pi-roam-hydra-arm64 \
+            --riscv64 incoming/riscv64/pi-roam-hydra-linux-riscv64 \
+            --cosmocc cosmocc/bin/cosmocc \
+            --cosmopolitan-version "$COSMOPOLITAN_VERSION" \
+            --cargo-oil-version "$CARGO_OIL_VERSION" \
+            --pi-env-x64 payload/pi-env-x64 \
+            --pi-env-arm64 payload/pi-env-arm64
+          python3 tools/hydra/ape/build-ape.py check-sbom \
+            packages/pi-roam-hydra-universal.spdx.json packages/manifest.json
+      - name: Smoke-test the APE trampoline and universal dispatch
+        run: |
+          set -euo pipefail
+          sh packages/pi-roam-hydra.ape --ape-info
+          XDG_CACHE_HOME="$RUNNER_TEMP/ape-cache" \
+            sh packages/pi-roam-hydra.ape --version
+          mkdir universal && tar -xzf packages/pi-roam-hydra-linux-universal.tar.gz -C universal
+          (cd universal && sha256sum --strict -c SHA256SUMS)
+          XDG_CACHE_HOME="$RUNNER_TEMP/ape-cache2" ./universal/pi-roam-hydra --version
+          python3 -c "import json,zipfile; z=zipfile.ZipFile('packages/pi-roam-hydra.ape'); assert 'sbom.spdx.json' in z.namelist(); json.loads(z.read('sbom.spdx.json')); json.loads(z.read('manifest.json'))"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: hydra-universal-attempt-${{ github.run_attempt }}
+          path: |
+            packages/pi-roam-hydra.ape
+            packages/pi-roam-hydra-linux-universal.tar.gz
+            packages/pi-roam-hydra-universal.spdx.json
+            packages/manifest.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   release:
-    needs: [gate, build, installer]
+    needs: [gate, build, installer, ape]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
@@ -203,6 +354,10 @@ jobs:
         with:
           name: hydra-linux-arm64-attempt-${{ github.run_attempt }}
           path: incoming/arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: hydra-universal-attempt-${{ github.run_attempt }}
+          path: incoming/universal
       - name: Check and collect the tested packages
         run: |
           set -euo pipefail
@@ -214,7 +369,12 @@ jobs:
             test -s "incoming/$arch/$sbom"
             cp -- "incoming/$arch/$archive" "incoming/$arch/$sbom" dist/
           done
-          (cd dist && sha256sum pi-roam-hydra-linux-{x64,arm64}.{tar.gz,spdx.json} > SHA256SUMS)
+          cp -- incoming/universal/pi-roam-hydra.ape \
+            incoming/universal/pi-roam-hydra-linux-universal.tar.gz \
+            incoming/universal/pi-roam-hydra-universal.spdx.json dist/
+          (cd dist && sha256sum pi-roam-hydra-linux-{x64,arm64}.{tar.gz,spdx.json} \
+            pi-roam-hydra.ape pi-roam-hydra-linux-universal.tar.gz \
+            pi-roam-hydra-universal.spdx.json > SHA256SUMS)
       - name: Publish the verified assets
         working-directory: dist
         env:
@@ -232,4 +392,6 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$RELEASE_TAG" --generate-notes --latest=false \
-            pi-roam-hydra-linux-{x64,arm64}.{tar.gz,spdx.json} SHA256SUMS
+            pi-roam-hydra-linux-{x64,arm64}.{tar.gz,spdx.json} \
+            pi-roam-hydra.ape pi-roam-hydra-linux-universal.tar.gz \
+            pi-roam-hydra-universal.spdx.json SHA256SUMS
