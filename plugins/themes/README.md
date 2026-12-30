@@ -12,9 +12,11 @@ Open **Your preferences → Themes** or run **Open theme gallery…** from `Cmd+
 
 ## Folder themes
 
-A theme Thing applies to its folder and the folders below it. **Move** the Thing to assign it to another folder. Moving a folder carries its themes with it. **Disable here** skips that theme in the subtree. The nearest available active theme wins. If there is none, Pi uses your personal palette.
+Open a theme and choose **Use in this folder**. Each folder selects one theme at a time. Switching requires **Edit theme** on both the new theme and the current one. You do not need to turn off the previous theme first. **Save** changes colours, not the selection.
 
-Moving two active themes into the same folder can leave both marked active. Pi uses the lowest Thing ID to break a tie. Saving either theme does not change the selection.
+The nearest available selection applies to the folder and its descendants. **Disable here** skips that theme in a subtree. If no ancestor theme applies, Pi uses your personal palette.
+
+Moving a theme does not replace the destination folder’s choice. Select it there to use it. The original folder ignores the theme while it is away. Moving it back restores that choice unless someone selected another theme in the meantime. Moving a whole folder keeps its choice.
 
 The gallery marks themes from above as **Inherited**. The editor confirms the home folder before enabling **Save** or activation. Editing or activating one changes it in its original folder. Choose **Duplicate** in the editor to make an inactive copy in the current folder.
 
@@ -22,7 +24,7 @@ To make one, open the gallery in the folder and choose **Duplicate as theme Thin
 
 Precedence is folder theme, then your personal palette/tint, then Default. If you would rather always see your own palette, turn on **Always use my palette** in **Your preferences → Themes** (off by default). A theme’s striped-tables setting can follow your preference, or force stripes on or off in its folder; glow is a theme property too.
 
-Everyone present in the folder sees the folder theme — appearance is public there — but only people with the Edit theme tick (Editor in the folder) can change, activate or duplicate it. Agents cannot make, edit or activate themes, and the catalogue tool never exposes colour values. Deleting or archiving the active theme falls back to the ancestor theme or your palette.
+Only people can create, edit or activate themes. The catalogue tool never exposes folder theme colour values. Deleting the selected theme restores the nearest ancestor theme or your palette.
 
 ## Edit a theme
 

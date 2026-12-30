@@ -88,7 +88,8 @@ export type ThemeThingMode = ThemeMode | "auto";
  * Stored theme Thing state, version 1. `base` is the built-in it was duplicated
  * from (`""` = from scratch / imported), kept only for reset and diff: base
  * inheritance is copy-on-duplicate, so a plugin upgrade never mutates a theme.
- * `stripedTables: null` follows the person's own preference.
+ * `stripedTables: null` follows the person's own preference. The server
+ * projects the folder choice into `active` and includes switches in `revision`.
  */
 export type ThemeThingState = {
 	base: string;
@@ -590,9 +591,8 @@ export interface ThemeCandidate {
 
 /**
  * Nearest-ancestor resolution: the active, let-in, not-hidden, not-archived
- * theme at the greatest level wins. Multiple actives at one level (a hidden
- * sibling unhidden, or two active themes moved together) use the stable
- * Thing id. Saving a palette must never change which theme is selected.
+ * theme at the greatest level wins. Use a stable ID for ties while the page
+ * receives updates to separate holds. Saving colours never changes precedence.
  */
 export function resolveFolderTheme(candidates: readonly ThemeCandidate[]): ThemeCandidate | null {
 	const eligible = candidates.filter(
@@ -600,14 +600,6 @@ export function resolveFolderTheme(candidates: readonly ThemeCandidate[]): Theme
 	);
 	if (eligible.length === 0) return null;
 	return [...eligible].sort((a, b) => b.level - a.level || (a.thing < b.thing ? -1 : a.thing > b.thing ? 1 : 0))[0]!;
-}
-
-/** Sibling thing ids (same home folder) that activating `target` must deactivate. */
-export function activationPlan(
-	siblings: readonly { readonly thing: string; readonly state: ThemeThingState | null }[],
-	target: string,
-): string[] {
-	return siblings.filter((s) => s.thing !== target && s.state?.active === true).map((s) => s.thing);
 }
 
 // --- Export / import -----------------------------------------------------------------

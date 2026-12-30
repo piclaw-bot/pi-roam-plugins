@@ -87,8 +87,8 @@ it(
 );
 
 it(
-	"opens an inactive copy from the gallery and keeps a focused draft through live appearance changes",
-	{ skip: BROWSER_SKIP, timeout: 90000 },
+	"keeps a focused draft through live scheme changes and switches saved folder themes in one click",
+	{ skip: BROWSER_SKIP, timeout: 120000 },
 	async () => {
 		const opened = await openPage(
 			{
@@ -154,6 +154,31 @@ it(
 				),
 				"Save is reachable",
 			);
+			await browser.size(DESKTOP);
+			const github = await browser.evaluate<string>("location.pathname");
+			const toggle = "[data-theme-activate]";
+			const canvas = `document.documentElement.style.getPropertyValue("--semantic-color-background-canvas")`;
+			await browser.click("[data-theme-save]");
+			await browser.wait('document.body.textContent.includes("Saved.")');
+			await browser.click(toggle);
+			await browser.wait(`${canvas} === '#ffffff'`);
+			await browser.colorScheme("dark");
+			await browser.wait(`${canvas} === '#0d1117'`);
+			await opened.open("/?modal=pi.chrome.me/themes");
+			await browser.click('[data-theme-duplicate="dracula"]');
+			await browser.wait(
+				`document.querySelector('[data-theme-active]')?.dataset.themeActive === 'false' && ${canvas} === '#0d1117'`,
+			);
+			await browser.click(toggle);
+			await browser.wait(`${canvas} === '#282a36'`);
+			await opened.open(github);
+			await browser.wait(
+				`document.querySelector('[data-theme-active]')?.dataset.themeActive === 'false' && ${canvas} === '#282a36'`,
+			);
+			await browser.click(toggle);
+			await browser.wait(`${canvas} === '#0d1117'`);
+			await browser.click(toggle);
+			await browser.wait("!document.documentElement.dataset.piTheme");
 			assert.deepEqual(browser.errors, []);
 			assert.deepEqual(opened.server.errors, []);
 		} finally {

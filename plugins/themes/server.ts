@@ -1,20 +1,23 @@
-// Server facet for `rcarmo.themes`: registers personal appearance preferences,
-// the zero-FOUC head script, and the editable theme Thing kind. Theme state is
-// stored whole in one thing value (version 1, explicit-reconstruction
-// migration, fail closed on newer data); activation exclusivity per home
-// folder is enforced here, revision-fenced.
-
+// Palettes are versioned Thing values. The one selection for a folder is a
+// separate server-only choice, never two successive writes to siblings.
 import {
-	type Context,
+	bool,
 	type Ctx,
+	callerKeyOf,
 	defineFacet,
+	int,
 	invalid,
+	map,
+	method,
+	obj,
+	PersonId,
 	type PiRoamPrincipal,
+	type Reference,
+	ThingId,
 	ThingPlace,
-	ThingsList,
-	type Watchable,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { PageHeadScripts, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { Gives, PageHeadScripts, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import {
 	IgnoreFolderThemesPreference,
@@ -28,7 +31,6 @@ import { THEME_HEAD_SCRIPT } from "./head-script.ts";
 import { messages } from "./messages.ts";
 import { themesPlugin } from "./plugin.ts";
 import {
-	activationPlan,
 	defaultThemeState,
 	migrateThemeState,
 	type ThemeThingState,
@@ -43,29 +45,43 @@ const ThemeValue = themesPlugin.thingValue(ThemeKind, "state", {
 	migrate: migrateThemeState,
 });
 
-const refused = (key: "refusedChanged" | "refusedInvalid", detail: string) =>
+const refused = (key: "refusedChanged" | "refusedInvalid" | "refusedAccess", detail: string) =>
 	invalid("args", `rcarmo.themes: ${detail}`, { message: messages.message(key) });
 
-async function valueOnce<T>(member: Watchable<T>, ctx: Context): Promise<T> {
-	const watched = await member.watch(ctx);
-	try {
-		return watched.value;
-	} finally {
-		await watched.stop();
-	}
-}
+// Keep the v1 revision fence across both saves and switches. The per-Thing
+// counters record changes, not selections. Only byHome determines active.
+const Choices = obj({ byHome: map(ThingId), changes: map(int({ min: 0 })) });
+const Selections = themesPlugin.document("selections", {
+	schema: Choices,
+	version: 1,
+	persist: true,
+	checkpointWhen: (_state, _ops, info) => info.deltasSinceBase >= 32,
+	initial: () => ({ byHome: {}, changes: {} }),
+});
+const Store = themesPlugin.local("selection-store", {
+	version: 1,
+	params: {},
+	members: {
+		choices: Choices,
+		select: method(
+			obj({ home: WorkspaceId, thing: ThingId, active: bool(), by: PersonId, expectedRevision: int({ min: 0 }) }),
+		),
+		forget: method(obj({ thing: ThingId })),
+		drop: method(obj({ home: WorkspaceId })),
+	},
+});
 
-// Activation is serialised per home folder in this server process: two people
-// activating different siblings at once must end with exactly one active, not
-// both (each deactivating the other before either activates) or neither.
-const activationChains = new Map<string, Promise<unknown>>();
-function serialise<T>(key: string, run: () => Promise<T>): Promise<T> {
-	const previous = activationChains.get(key) ?? Promise.resolve();
-	const next = previous.then(run, run);
-	activationChains.set(key, next);
-	return next.finally(() => {
-		if (activationChains.get(key) === next) activationChains.delete(key);
-	});
+function requireConfigure(grants: Reference<typeof Gives>, thing: ThingId) {
+	const row = grants.answers.value[thing];
+	if (
+		grants.state.value.kind !== "live" ||
+		!row ||
+		row.kind !== ThemeKind.name ||
+		row.version !== ThemeKind.contract.version ||
+		row.depth !== 0 ||
+		!row.ticks.includes("configure")
+	)
+		throw refused("refusedAccess", "theme home or Configure changed");
 }
 
 export default defineFacet((host, self) => {
@@ -77,6 +93,67 @@ export default defineFacet((host, self) => {
 	]);
 	self.contribute(PageHeadScripts, { source: THEME_HEAD_SCRIPT, when: "always" });
 
+	host.serve(Store, (_params, owner) => {
+		const choices = owner.document(Selections);
+		return {
+			choices,
+			select: async ({ home, thing, active, by, expectedRevision }, ctx) => {
+				const grants = await ctx.get(Gives, {
+					workspace: home,
+					callerKey: callerKeyOf({ kind: "person", person: by }),
+				});
+				requireConfigure(grants, thing);
+				const target = await ctx.get(ThemeKind.contract, { workspace: home, thing });
+				const prior = choices.value.byHome[home];
+				if (!active && prior !== thing) throw refused("refusedChanged", "theme is not selected here");
+				// The local handler can resolve a previous Thing's place even when the
+				// person lost access. It cannot replace a live choice without their grant.
+				const previous = prior && prior !== thing ? await ctx.get(ThingPlace, { thing: prior }) : undefined;
+				const replacing = previous?.workspace.value === home;
+				const check = () => {
+					ctx.abortSignal?.throwIfAborted();
+					requireConfigure(grants, thing);
+					// The target could have been saved under another folder's queue
+					// during a move away and back. Check its live revision at commit.
+					if (target.state.value.kind !== "live" || target.theme?.value.revision !== expectedRevision)
+						throw refused("refusedChanged", "theme revision changed");
+					if (
+						previous &&
+						(previous.state.value.kind !== "live" || (previous.workspace.value === home) !== replacing)
+					)
+						throw refused("refusedChanged", "previous selection moved");
+					if (prior && replacing) requireConfigure(grants, prior);
+				};
+				return owner.tx(async (tx) => {
+					const draft = await tx.draft(choices);
+					if (draft.byHome[home] !== prior) throw refused("refusedChanged", "folder selection changed");
+					check();
+					if (active) draft.byHome[home] = thing;
+					else delete draft.byHome[home];
+					draft.changes[thing] = (draft.changes[thing] ?? 0) + 1;
+					if (prior && replacing) draft.changes[prior] = (draft.changes[prior] ?? 0) + 1;
+					// Check again at the commit step, not only before waiting on the document.
+					tx.check(check);
+					return null;
+				}, ctx);
+			},
+			forget: ({ thing }, ctx) =>
+				choices.change((draft) => {
+					for (const home of Object.keys(draft.byHome))
+						if (draft.byHome[home] === thing) delete draft.byHome[home];
+					delete draft.changes[thing];
+					return null;
+				}, ctx),
+			drop: ({ home }, ctx) =>
+				choices.change((draft) => {
+					delete draft.byHome[home];
+					return null;
+				}, ctx),
+		};
+	});
+
+	// Share the revision fence between the palette and selection writers.
+	const pending = new Map<WorkspaceId, Promise<unknown>>();
 	thingServer(host, ThemeKind, {
 		values: [ThemeValue],
 		making: async ({ thing, input }, ctx) => {
@@ -92,98 +169,73 @@ export default defineFacet((host, self) => {
 			}
 			await ThemeValue.start(thing, state, ctx);
 		},
+		deleted: async (thing, ctx) => {
+			await (await ctx.get(Store, {})).forget({ thing }, ctx);
+		},
+		workspaceGone: async (home, ctx) => {
+			await (await ctx.get(Store, {})).drop({ home }, ctx);
+		},
 		implement: ({ thing, self: thingSelf }) => {
 			const value = ThemeValue.at(thingSelf, thing);
-			const current = (): ThemeThingState => value.value.value;
-
-			const commit = async (
-				next: ThemeThingState,
+			const store = thingSelf.get(Store, {});
+			const place = thingSelf.get(ThingPlace, { thing });
+			// Ignore flags from pre-release copies. A folder choice only applies while
+			// the Thing lives there; a move never selects it at the destination.
+			const theme = thingSelf.derive([value.value, store.choices, place.workspace], ([palette, choices, home]) => ({
+				...palette,
+				active: choices.byHome[home] === thing,
+				revision: palette.revision + (choices.changes[thing] ?? 0),
+			}));
+			const write = async (
 				expectedRevision: number,
 				ctx: Ctx<PiRoamPrincipal>,
-			): Promise<ThemeThingState> => {
-				let committed = next;
-				await value.update((stored) => {
-					if (stored.revision !== expectedRevision) {
-						throw refused("refusedChanged", "theme revision changed");
+				operation: ThemeThingState | boolean,
+			) => {
+				if (ctx.principal?.kind !== "person") throw refused("refusedInvalid", "people only");
+				const by = ctx.principal.person;
+				const home = place.workspace.value;
+				if (!home) throw refused("refusedChanged", "no theme home");
+				const run = async () => {
+					ctx.abortSignal?.throwIfAborted();
+					if (
+						place.state.value.kind !== "live" ||
+						place.workspace.value !== home ||
+						theme.value.revision !== expectedRevision
+					)
+						throw refused("refusedChanged", "theme or home changed");
+					if (typeof operation === "boolean") {
+						await store.select({ thing, home, by, expectedRevision, active: operation }, ctx);
+					} else {
+						const grants = await ctx.get(Gives, {
+							workspace: home,
+							callerKey: callerKeyOf({ kind: "person", person: by }),
+						});
+						await value.update((stored) => {
+							requireConfigure(grants, thing);
+							if (stored.revision + (store.choices.value.changes[thing] ?? 0) !== expectedRevision)
+								throw refused("refusedChanged", "theme revision changed");
+							return { ...operation, active: false, revision: stored.revision + 1, updatedAt: Date.now() };
+						}, ctx);
 					}
-					// Whole-state copy: every field of `next` is written, so a field a
-					// later schema version adds is saved, not silently dropped.
-					committed = { ...next, revision: stored.revision + 1, updatedAt: Date.now() };
-					return committed;
-				}, ctx);
-				return committed;
+					return theme.value;
+				};
+				const next = (pending.get(home) ?? Promise.resolve()).then(run, run);
+				pending.set(home, next);
+				try {
+					return await next;
+				} finally {
+					if (pending.get(home) === next) pending.delete(home);
+				}
 			};
-
 			return {
-				theme: () => value.value,
-				summary: () => thingSelf.derive([value.value], ([state]) => ({ mode: state.mode, active: state.active })),
+				theme: () => theme,
+				summary: () => thingSelf.derive([theme], ([state]) => ({ mode: state.mode, active: state.active })),
 				save: async ({ theme, expectedRevision }, ctx) => {
-					if (ctx.principal?.kind !== "person") throw refused("refusedInvalid", "people only");
 					const checked = validateThemeState(theme);
 					if (!checked.ok) throw refused("refusedInvalid", checked.error);
-					// Save never changes activation: that is setActive's exclusivity path.
-					return commit({ ...checked.state, active: current().active }, expectedRevision, ctx);
+					return write(expectedRevision, ctx, checked.state);
 				},
-				setActive: async ({ active, expectedRevision }, ctx) => {
-					if (ctx.principal?.kind !== "person") throw refused("refusedInvalid", "people only");
-					if (!active) {
-						// Deactivation never takes the folder lock: sibling deactivation
-						// during an activation re-enters here and must not deadlock.
-						return commit({ ...current(), active }, expectedRevision, ctx);
-					}
-					const place = await ctx.get(ThingPlace, { thing });
-					const home = await valueOnce(place.workspace, ctx);
-					if (!home) throw refused("refusedInvalid", "theme has no home folder");
-					return serialise(home, async () => {
-						if (current().revision !== expectedRevision) {
-							throw refused("refusedChanged", "theme revision changed");
-						}
-						if (active) {
-							// Deactivate active siblings in the home folder first; if one
-							// cannot be written, nothing changes. Hidden siblings are not
-							// listed to most callers — resolution's deterministic tie-break
-							// keeps exclusivity in effect if one is later unhidden.
-							const listed = await ctx.get(ThingsList, {
-								workspace: home,
-								kind: ThemeKind.name,
-								from: "here",
-							});
-							const rows = (await valueOnce(listed.list, ctx)).rows.filter(
-								(row) => row.from === null && row.thing !== thing && row.letIn && !row.hidden,
-							);
-							// Hold each sibling as the caller and deactivate through its own
-							// setActive (Configure is Editor/people, which the caller has in
-							// this folder). A sibling the caller cannot configure aborts the
-							// activation rather than leaving two actives.
-							const siblings = [];
-							for (const row of rows) {
-								const ref = await ctx.get(ThemeKind.contract, { workspace: home, thing: row.thing });
-								try {
-									const state = ref.theme ? await valueOnce(ref.theme, ctx) : null;
-									siblings.push({ thing: row.thing as string, state, ref });
-								} catch {
-									ref.release();
-									throw refused("refusedInvalid", "a sibling theme cannot be read");
-								}
-							}
-							try {
-								for (const id of activationPlan(siblings, thing)) {
-									const sibling = siblings.find((s) => s.thing === id)!;
-									if (!sibling.ref.setActive || !sibling.state) {
-										throw refused("refusedInvalid", "a sibling theme cannot be deactivated");
-									}
-									await sibling.ref.setActive(
-										{ active: false, expectedRevision: sibling.state.revision },
-										ctx,
-									);
-								}
-							} finally {
-								for (const sibling of siblings) sibling.ref.release();
-							}
-						}
-						return commit({ ...current(), active }, expectedRevision, ctx);
-					});
-				},
+				setActive: ({ active, expectedRevision }, ctx) => write(expectedRevision, ctx, active),
 			};
 		},
 	});

@@ -6,10 +6,21 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, type SessionId, until, Workspace } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as context,
+	defineFacet,
+	invalid,
+	type PiRoamPrincipal,
+	type Self,
+	type SessionId,
+	until,
+	Workspace,
+	withAbortSignal,
+} from "@earendil-works/pi-roam/v1";
+import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { WEB_THEME_PRESETS } from "../catalogue.ts";
-import { ThemeKind } from "../contract.ts";
+import { ThemeKind, ThemeStateSchema } from "../contract.ts";
 import { deriveSemanticVariables, themeContrast } from "../derive.ts";
 import { themesPlugin } from "../plugin.ts";
 import {
@@ -21,7 +32,6 @@ import {
 } from "../remembered.ts";
 import themesServer from "../server.ts";
 import {
-	activationPlan,
 	apcaLc,
 	contrastPairs,
 	deriveVariant,
@@ -177,17 +187,6 @@ it("resolves nearest ancestor over generated trees", () => {
 	assert.equal(resolveFolderTheme([{ ...ancestor, letIn: false }]), null);
 });
 
-it("activation plan deactivates only active siblings", () => {
-	const siblings = [
-		{ thing: "a", state: { ...dracula(), active: true } },
-		{ thing: "b", state: { ...dracula(), active: false } },
-		{ thing: "c", state: { ...dracula(), active: true } },
-		{ thing: "d", state: null },
-	];
-	assert.deepEqual(activationPlan(siblings, "b"), ["a", "c"]);
-	assert.deepEqual(activationPlan(siblings, "a"), ["c"]);
-});
-
 it("contrast anchors: APCA Lc and WCAG pairs, authored vs derived", () => {
 	assert.ok(Math.abs(apcaLc("#000000", "#ffffff") - 106.0) < 0.6);
 	assert.ok(Math.abs(apcaLc("#ffffff", "#000000") + 107.9) < 0.6);
@@ -334,67 +333,165 @@ it("editor person saves and activates; sibling deactivates; revision fence holds
 	});
 });
 
-it("saving a theme moved into an occupied folder does not select it", async () => {
+it("keeps folder choices on move, return and reload; a stale selection never overrides a new one", async () => {
 	const ann = await k.person("Ann");
 	const below = await k.workspace("theme-move" as SessionId);
 	const first = await k.thingIn(k.pi, "First", { base: "nord" });
 	const second = await k.thingIn(below, "Second", { base: "dracula" });
-	for (const [where, thing] of [
-		[k.pi, first],
-		[below, second],
-	] as const) {
-		await k.holding(ann, where, thing, (ref, ctx) => ref.setActive!({ active: true, expectedRevision: 0 }, ctx));
-	}
+	const third = await k.thingIn(below, "Third", { base: "github" });
+	const activate = (thing: typeof first, where: typeof below) =>
+		k.holding(ann, where, thing, (ref, ctx) => ref.setActive!({ active: true, expectedRevision: 0 }, ctx));
+	const active = (thing: typeof first, where: typeof below) =>
+		k.holding(ann, where, thing, async (ref, ctx) => {
+			const state = await until(ref.theme!, () => true, ctx);
+			assert.equal((await until(ref.summary!, () => true, ctx)).active, state.active);
+			return state.active;
+		});
+	await activate(first, k.pi);
+	await activate(second, below);
+	await k.reload();
+	assert.ok(await active(second, below));
 	await k.things.move({ from: below, workspace: k.pi, thing: second }, context);
-	const selection = async () =>
-		resolveFolderTheme(
-			await Promise.all(
-				[first, second].map(async (thing) => ({
-					thing,
-					name: thing,
-					level: 0,
-					hidden: false,
-					letIn: true,
-					state: await k.holding(ann, k.pi, thing, (ref, ctx) => until(ref.theme!, () => true, ctx)),
-				})),
-			),
-		);
-	const before = await selection();
-	assert.ok(before);
-	const other = before.thing === first ? second : first;
-	await k.holding(ann, k.pi, other, (ref, ctx) => ref.save!({ theme: dracula(), expectedRevision: 1 }, ctx));
-	assert.equal((await selection())?.thing, before.thing);
+	assert.equal(await active(second, k.pi), false);
+	assert.ok(await active(first, k.pi));
+	const result = await k.holding(ann, k.pi, second, (ref, ctx) =>
+		ref.save!({ theme: { ...dracula(), active: true }, expectedRevision: 1 }, ctx),
+	);
+	assert.equal(result.active, false);
+	assert.ok(await active(first, k.pi));
+	await k.things.move({ from: k.pi, workspace: below, thing: second }, context);
+	assert.ok(await active(second, below), "unchanged folder choice applies again");
+	await k.things.move({ from: below, workspace: k.pi, thing: second }, context);
+	await activate(third, below);
+	await k.things.move({ from: k.pi, workspace: below, thing: second }, context);
+	assert.equal(await active(second, below), false);
+	assert.ok(await active(third, below));
+	await k.things.remove({ workspace: below, thing: third }, context);
+	await k.holding(ann, below, second, (ref, ctx) => ref.setActive!({ active: true, expectedRevision: 2 }, ctx));
+	assert.ok(await active(second, below));
 });
 
-it("concurrent activations end with exactly one active sibling", async () => {
+it("cannot replace an inaccessible selection or clear another theme through an inactive one", async () => {
 	const ann = await k.person("Ann");
 	const bob = await k.person("Bob");
-	const first = await k.thingIn(k.pi, "First", { base: "dracula" });
-	const second = await k.thingIn(k.pi, "Second", { base: "nord" });
-	await Promise.all([
-		k.holding(ann, k.pi, first, async (ref, ctx) => {
-			await ref.setActive!({ active: true, expectedRevision: 0 }, ctx).catch(() => undefined);
-		}),
-		k.holding(bob, k.pi, second, async (ref, ctx) => {
-			await ref.setActive!({ active: true, expectedRevision: 0 }, ctx).catch(() => undefined);
-		}),
-	]);
-	const states: boolean[] = [];
-	for (const thing of [first, second]) {
-		await k.holding(ann, k.pi, thing, async (ref, ctx) => {
-			await until(ref.theme!, () => true, within("state", ctx));
-			states.push(
-				await new Promise<boolean>((resolve) => {
-					void ref.theme!.watch(ctx).then(async (watched) => {
-						resolve(watched.value.active);
-						await watched.stop();
-					});
-				}),
-			);
-		});
-	}
-	assert.equal(states.filter(Boolean).length, 1, `exactly one active, got ${states}`);
+	const first = await k.thingIn(k.pi, "First");
+	const second = await k.thingIn(k.pi, "Second");
+	const selected = await k.holding(ann, k.pi, first, (ref, ctx) =>
+		ref.setActive!({ active: true, expectedRevision: 0 }, ctx),
+	);
+	await k.role(k.pi, first, { kind: "person", person: bob.person }, "none");
+	await k.holding(bob, k.pi, second, async (ref, ctx) => {
+		assert.ok(ref.setActive);
+		await assert.rejects(ref.setActive({ active: true, expectedRevision: 0 }, ctx));
+		await assert.rejects(ref.setActive({ active: false, expectedRevision: 0 }, ctx));
+	});
+	await k.holding(ann, k.pi, first, async (ref, ctx) =>
+		assert.deepEqual(await until(ref.theme!, () => true, ctx), selected),
+	);
 });
+
+it("serialises concurrent activations; neither overwrites a simultaneous save", async () => {
+	const ann = await k.person("Ann");
+	const bob = await k.person("Bob");
+	const first = await k.thingIn(k.pi, "First");
+	const second = await k.thingIn(k.pi, "Second");
+	const third = await k.thingIn(k.pi, "Third");
+	const activate = (thing: typeof first, who = ann) =>
+		k.holding(who, k.pi, thing, (ref, ctx) => ref.setActive!({ active: true, expectedRevision: 0 }, ctx));
+	const state = (thing: typeof first) => k.holding(ann, k.pi, thing, (ref, ctx) => until(ref.theme!, () => true, ctx));
+	await Promise.all([activate(first), activate(second, bob)]);
+	const before = await Promise.all([state(first), state(second)]);
+	assert.equal(before.filter((s) => s.active).length, 1);
+	const results = await Promise.allSettled([
+		activate(third),
+		k.holding(bob, k.pi, third, (ref, ctx) => ref.save!({ theme: dracula(), expectedRevision: 0 }, ctx)),
+	]);
+	assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+	const target = await state(third);
+	assert.equal(target.revision, 1);
+	assert.equal(target.active, results[0]!.status === "fulfilled");
+	if (!target.active) {
+		assert.equal(target.base, "dracula");
+		assert.deepEqual(await Promise.all([state(first), state(second)]), before);
+	}
+	assert.equal((await Promise.all([state(first), state(second), state(third)])).filter((s) => s.active).length, 1);
+});
+
+// Pause after the store has resolved the previous choice and live grants,
+// before its transaction runs. A late refusal runs after the draft is staged.
+async function holdSelection(refuseCommit: boolean) {
+	const started = Promise.withResolvers<void>();
+	const go = Promise.withResolvers<void>();
+	const delayed = defineFacet((host, self) => {
+		const serve = new Proxy(host.serve, {
+			apply(target, _receiver, args) {
+				if (args[0].name === themesPlugin.id("selection-store")) {
+					const factory = args[1];
+					args[1] = (params: unknown, owner: Self<PiRoamPrincipal>) => {
+						const tx: typeof owner.tx = async (run, ctx) => {
+							started.resolve();
+							await go.promise;
+							return owner.tx(async (transaction) => {
+								const result = await run(transaction);
+								if (refuseCommit)
+									transaction.check(() => {
+										throw invalid("args", "refuse staged choice");
+									});
+								return result;
+							}, ctx);
+						};
+						return Reflect.apply(factory, undefined, [params, { document: owner.document.bind(owner), tx }]);
+					};
+				}
+				return Reflect.apply(target, host, args);
+			},
+		});
+		themesServer.setup({ ...host, serve }, self);
+	});
+	await k.world.reload(themesPlugin.name, context, delayed);
+	return { started: started.promise, release: go.resolve };
+}
+
+for (const race of ["cancel", "move", "move and save", "deny prior", "deny target", "refuse commit"] as const)
+	it(`keeps the previous selection when a pending switch fails: ${race}`, async () => {
+		const ann = await k.person("Ann");
+		const child = await k.workspace("queued" as SessionId);
+		const first = await k.thingIn(child, "First", { base: "dracula" });
+		const second = await k.thingIn(child, "Second", { base: "github" });
+		const activate = (thing: typeof first, signal: AbortSignal) =>
+			k.holding(ann, child, thing, (ref, ctx) =>
+				ref.setActive!({ active: true, expectedRevision: 0 }, withAbortSignal(signal, ctx)),
+			);
+		const ctrl = new AbortController();
+		const previous = await activate(first, ctrl.signal);
+		const gate = await holdSelection(race === "refuse commit");
+		const failed = assert.rejects(activate(second, ctrl.signal));
+		try {
+			await gate.started;
+			if (race === "cancel") ctrl.abort();
+			else if (race === "move") await k.things.move({ thing: second, from: child, workspace: k.pi }, context);
+			else if (race === "move and save") {
+				await k.things.move({ thing: second, from: child, workspace: k.pi }, context);
+				await k.holding(ann, k.pi, second, (ref, ctx) => ref.save!({ theme: dracula(), expectedRevision: 0 }, ctx));
+				await k.things.move({ thing: second, from: k.pi, workspace: child }, context);
+			} else if (race !== "refuse commit")
+				await k.role(
+					child,
+					race === "deny prior" ? first : second,
+					{ kind: "person", person: ann.person },
+					"viewer",
+				);
+		} finally {
+			gate.release();
+		}
+		await failed;
+		await k.holding(ann, child, first, async (ref, ctx) =>
+			assert.deepEqual(await until(ref.theme!, () => true, ctx), previous),
+		);
+		await k.holding(ann, race === "move" ? k.pi : child, second, async (ref, ctx) =>
+			assert.equal((await until(ref.theme!, () => true, ctx)).active, false),
+		);
+	});
 
 it("viewer reads appearance but cannot configure; agent gets summary only", async () => {
 	const ann = await k.person("Ann");
@@ -448,6 +545,36 @@ it("agent cannot make a theme Thing; editor person can", async () => {
 	await assert.rejects(makeAs(vic, k.pi));
 	const made = await makeAs(ann, k.pi);
 	assert.ok(made.thing);
+});
+
+it("keeps pre-release v1 palettes but does not infer a folder selection from a legacy flag", async () => {
+	const legacy = { ...dracula(), active: true, glow: true, revision: 7 };
+	const old = defineFacet((host) => {
+		const values = themesPlugin.thingValue(ThemeKind, "state", {
+			version: 1,
+			schema: ThemeStateSchema,
+			empty: dracula(),
+		});
+		thingServer(host, ThemeKind, {
+			values: [values],
+			making: async ({ thing }, ctx) => {
+				await values.start(thing, legacy, ctx);
+			},
+			implement: () => {
+				throw new Error("creation fixture only");
+			},
+		});
+	});
+	await k.close();
+	k = await kindServer({ name: themesPlugin.name, root: ROOT, server: old }, ThemeKind, context);
+	const ann = await k.person("Ann");
+	const thing = await k.thingIn(k.pi, "Pre-release");
+	await k.world.reload(themesPlugin.name, context, themesServer);
+	await k.holding(ann, k.pi, thing, async (ref, ctx) => {
+		assert.deepEqual(await until(ref.theme!, () => true, ctx), { ...legacy, active: false });
+		const result = await ref.setActive!({ active: true, expectedRevision: 7 }, ctx);
+		assert.deepEqual(result, { ...legacy, revision: 8 });
+	});
 });
 
 it("old v1 store reopens: state survives a server reload whole", async () => {

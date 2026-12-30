@@ -136,8 +136,8 @@ export const ThemeEditorView = themesPlugin.view("editor");
  * people-only at Viewer — appearance is public to everyone present in the
  * folder, so the theme applies to them — while the catalogue tick (Viewer,
  * agents included) gives only the summary. Configure is people-only at
- * Editor and carries save/activate. Assignment is location: move the Thing
- * (host Move) to reassign it; Disable here opts a subtree out.
+ * Editor and carries save/activate. The folder owns its selection, so a
+ * moved Thing cannot replace the destination choice. Disable here opts a subtree out.
  */
 export const ThemeKind = themesPlugin.thing("theme", {
 	version: 1,
@@ -146,7 +146,7 @@ export const ThemeKind = themesPlugin.thing("theme", {
 	methods: {
 		/** Replaces the whole theme state (revision-fenced); activation is not changed by save. */
 		save: method(obj({ theme: ThemeStateSchema, expectedRevision: int({ min: 0 }) }), ThemeStateSchema),
-		/** Activates/deactivates in its home folder; activating deactivates active siblings there. */
+		/** Selects this theme or clears its selection in its home folder. */
 		setActive: method(obj({ active: bool(), expectedRevision: int({ min: 0 }) }), ThemeStateSchema),
 	},
 	ticks: {

@@ -48,8 +48,7 @@ export const messages = themesPlugin.messages({
 		ignoreFolderLabel: "Always use my palette",
 		ignoreFolderDescription: "Ignore folder themes and always use the palette chosen here.",
 		folderThemesHeading: "Folder themes here",
-		folderThemesLead:
-			"A theme Thing applies to its folder and below. Move it to reassign it; the nearest active theme wins.",
+		folderThemesLead: "Each folder can select one theme. Moving a theme does not select it in its new folder.",
 		folderThemesEmpty: "No theme Things apply here yet. Duplicate a palette below to make one in this folder.",
 		duplicateAsTheme: "Duplicate as theme Thing",
 		duplicateLabel: (label: string) => `Duplicate as theme Thing: ${label}`,
@@ -59,6 +58,8 @@ export const messages = themesPlugin.messages({
 		openTheme: "Open",
 		refusedChanged: "This theme changed since you opened it. Reload before saving.",
 		refusedInvalid: "That theme is not valid.",
+		refusedAccess:
+			"Check the home folder and your Edit theme permission. Switching needs permission for both themes.",
 		editorLead: "Edit this folder theme. It applies to its folder and below while active.",
 		editorReadOnly: "You can read this theme but not edit it. Editing needs the Edit theme tick.",
 		editorActive: "Active in its folder",

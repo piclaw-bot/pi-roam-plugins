@@ -102,6 +102,13 @@ it("follows a moved theme from above, respects Disable here and falls back when 
 	await page.things.move({ thing, from: page.team, workspace: page.pi });
 	await page.things.setSwitch({ workspace: page.team, item: { kind: "thing", thing }, shown: true });
 	await page.loaded();
+	assert.notEqual(canvas(), "#282a36", "a move does not select the theme in the parent");
+	const parent = withTicks(
+		await page.host.get(ThemeKind.contract, { workspace: page.pi, thing }, context),
+		"configure",
+	)!;
+	await parent.setActive({ active: true, expectedRevision: 1 }, context);
+	await page.loaded();
 	assert.equal(canvas(), "#282a36", "inherits from the parent");
 	// Host navigation normally loads Locate before the view. Mount the actual editor
 	// with its own hold to exercise a delayed placement independently of that gate.

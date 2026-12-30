@@ -2,7 +2,7 @@
 
 ## [0.2.0] - 2026-12-30
 
-- Add editable theme Things (`rcarmo.themes.theme`): duplicate any built-in palette into a folder, edit its tokens (surfaces, text, accent, status, code, syntax, terminal) in a pane with colour pickers, light/dark/auto variants, live and in-folder preview, WCAG/APCA contrast readouts, reset/diff against the base, and plain-JSON export/import. The nearest active theme applies to its folder and below. Move the Thing to reassign it or choose **Disable here** to skip it in a subtree. If moving themes creates a tie, saving colours does not change which theme applies.
+- Add editable theme Things (`rcarmo.themes.theme`): duplicate any built-in palette into a folder, edit its tokens (surfaces, text, accent, status, code, syntax, terminal) in a pane with colour pickers, light/dark/auto variants, live and in-folder preview, WCAG/APCA contrast readouts, reset/diff against the base, and plain-JSON export/import. The nearest active theme applies to its folder and below. Switch themes in one step with **Use in this folder**. The choice stays with the folder when a theme moves. Choose **Disable here** to skip an inherited theme in a subtree.
 - Add the **Always use my palette** preference (off by default) to ignore folder themes personally, an **Open folder theme…** command, and folder themes in the gallery.
 - Extend `rcarmo__themes__catalog__list` with folder themes visible from the session (name, mode and active only). Agents still cannot make, edit or activate themes.
 - Remembered colours gain a versioned per-folder cache; existing personal palettes are unchanged until a folder theme is placed.
