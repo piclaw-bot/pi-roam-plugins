@@ -17,23 +17,15 @@ import {
 const session = "fixture-session";
 const file = { name: "review notes.txt", mime: "text/plain", base64: "bm90ZXM=" };
 
-function machineFixture(
-	platform: "windows" | "posix",
-	uploads: string,
-	sessionAlias?: string,
-	refuseSecond = false,
-	failSecondWrite = false,
-) {
+function machineFixture(platform: "windows" | "posix", uploads: string, sessionAlias?: string, refuseSecond = false) {
 	const path = platform === "windows" ? win32 : posix;
 	const dir = path.join(uploads, session);
 	const calls: string[] = [];
 	const writes: { path: string; text: string }[] = [];
-	const removed: string[] = [];
 	let candidates = 0;
 	return {
 		calls,
 		writes,
-		removed,
 		machine: {
 			platform,
 			uploads,
@@ -57,16 +49,8 @@ function machineFixture(
 					const code = ++candidates === 2 && refuseSecond ? "permission_denied" : "not_found";
 					return { ok: false as const, error: new FileError(code, "fixture status") };
 				},
-				remove: async (entry: string) => {
-					calls.push(`remove ${entry}`);
-					removed.push(entry);
-					return { ok: true as const, value: undefined };
-				},
 				writeFile: async (entry: string, contents: string | Uint8Array) => {
 					calls.push(`write ${entry}`);
-					if (failSecondWrite && writes.length === 1) {
-						return { ok: false as const, error: new FileError("permission_denied", "fixture write refusal") };
-					}
 					writes.push({
 						path: entry,
 						text: typeof contents === "string" ? contents : new TextDecoder().decode(contents),
@@ -117,7 +101,6 @@ it("saves Windows and POSIX batches as direct children and returns the actual wr
 			[file, { ...file, name: " ", mime: "image/svg+xml", base64: "" }],
 			context,
 		);
-		assert.deepEqual(f.removed, []);
 		assert.deepEqual(
 			paths,
 			f.writes.map((w) => w.path),
@@ -167,12 +150,23 @@ it("rejects malformed, oversized and over-count batches without touching the fil
 	assert.deepEqual(f.calls, []);
 });
 
-it("removes only the confirmed writes when a later batch write fails", async () => {
-	const failing = machineFixture("posix", "/tmp/fixture-uploads", undefined, false, true);
+it("does not remove an earlier path that another process replaced before a later write failed", async () => {
+	const { machine, writes } = machineFixture("posix", "/tmp/fixture-uploads");
+	const env = {
+		...machine.env,
+		writeFile: async (path: string, contents: string | Uint8Array) => {
+			if (!writes.length) return machine.env.writeFile(path, contents);
+			writes[0]!.text = "replacement";
+			return { ok: false as const, error: new FileError("permission_denied", "fixture write refusal") };
+		},
+		remove: async (path: string) => {
+			if (writes[0]?.path === path) writes.shift();
+			return { ok: true as const, value: undefined };
+		},
+	};
 	await assert.rejects(
-		saveTerminalUploads(failing.machine, session, [file, file], context),
-		/Failed saving terminal upload/,
+		saveTerminalUploads({ ...machine, env }, session, [file, file], context),
+		/fixture write refusal/,
 	);
-	assert.equal(failing.writes.length, 1);
-	assert.deepEqual(failing.removed, [failing.writes[0]!.path]);
+	assert.equal(writes[0]?.text, "replacement");
 });

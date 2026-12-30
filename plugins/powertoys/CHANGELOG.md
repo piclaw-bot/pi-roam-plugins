@@ -2,7 +2,7 @@
 
 ## [1.1.1] - 2026-12-30
 
-- If a terminal upload fails, remove the files already saved by that batch. Keep the latest 400 nested tool observations per parent. Wait for saved preferences before enabling controls, and show the solo invite only when presence and access are known.
+- Keep the latest 400 nested tool observations per parent. Wait for saved preferences before enabling controls, and show the solo invite only when presence and access are known.
 
 ## [1.1.0] - 2026-12-29
 

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { posix, win32 } from "node:path";
-import { BACKGROUND_CONTEXT, type Context, invalid } from "@earendil-works/pi-roam/v1";
+import { type Context, invalid } from "@earendil-works/pi-roam/v1";
 import type { MachineHost, MachinePlatform } from "@earendil-works/pi-roam/v1/server/environments";
 import {
 	MAX_TERMINAL_UPLOAD_BASE64_LENGTH,
@@ -60,7 +60,7 @@ function checkUploadRoot(path: string, platform: MachinePlatform): void {
 }
 
 type UploadMachine = Pick<MachineHost, "platform" | "uploads"> & {
-	readonly env: Pick<MachineHost["env"], "createDir" | "canonicalPath" | "fileInfo" | "remove" | "writeFile">;
+	readonly env: Pick<MachineHost["env"], "createDir" | "canonicalPath" | "fileInfo" | "writeFile">;
 };
 
 // Called only after checking machine access. Validate the entire batch before touching the filesystem.
@@ -122,22 +122,11 @@ export async function saveTerminalUploads(
 	}
 
 	const destinations = [...paths];
-	const written: string[] = [];
-	try {
-		for (const [i, file] of files.entries()) {
-			ctx.abortSignal?.throwIfAborted();
-			const target = destinations[i]!;
-			const saved = await env.writeFile(target, Buffer.from(file.base64, "base64"), ctx);
-			if (!saved.ok) throw invalid("args", `Failed saving terminal upload: ${saved.error.message}`);
-			written.push(target);
-		}
+	for (const [i, file] of files.entries()) {
 		ctx.abortSignal?.throwIfAborted();
-	} catch (error) {
-		// Best effort: clean up only confirmed writes, even when the caller cancelled.
-		for (const target of written) {
-			await env.remove(target, { recursive: false, force: true }, BACKGROUND_CONTEXT).catch(() => undefined);
-		}
-		throw error;
+		const target = destinations[i]!;
+		const saved = await env.writeFile(target, Buffer.from(file.base64, "base64"), ctx);
+		if (!saved.ok) throw invalid("args", `Failed saving terminal upload: ${saved.error.message}`);
 	}
 	return destinations;
 }
