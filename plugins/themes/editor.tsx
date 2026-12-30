@@ -420,7 +420,13 @@ export function ThemeEditor({ held, workspace, thing }: ThingViewProps<typeof Th
 				>
 					{saved.active ? t("deactivate") : t("activate")}
 				</Button>
-				<Button density="compact" disabled={readOnly || action.pending} hierarchy="secondary" onClick={duplicate} type="button">
+				<Button
+					density="compact"
+					disabled={readOnly || action.pending}
+					hierarchy="secondary"
+					onClick={duplicate}
+					type="button"
+				>
 					{t("duplicate")}
 				</Button>
 				{draft.base !== "" && !readOnly ? (

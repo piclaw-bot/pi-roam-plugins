@@ -9,7 +9,7 @@ import themesWeb from "../web.tsx";
 async function openEditor() {
 	const page = await componentPage({
 		as: "editor",
-		builtIns: ["things", "chrome", "commands", "preferences", "mentions"],
+		builtIns: ["things", "chrome", "commands", "preferences"],
 		facets: [{ name: "rcarmo.themes", facet: themesWeb }],
 	});
 	const theme = await page.make(ThemeKind, { name: "Dracula theme", input: { base: "dracula" } });
