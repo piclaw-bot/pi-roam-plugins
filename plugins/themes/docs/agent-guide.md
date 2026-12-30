@@ -14,6 +14,6 @@ Direct the person to **Your preferences → Themes** or **Open theme gallery…*
 
 ## Folder themes are people-only
 
-A theme Thing themes its folder and below for everyone there; the nearest active theme wins over personal palettes unless the person turns on **Always use my palette**. You cannot make, edit, activate, move or import a theme, and there is no tool for it: direct the person to **Duplicate as theme Thing** in the gallery (in the target folder), the theme Thing’s editor pane, or **Open folder theme…** in the command palette. Moving the Thing reassigns it; Disable here opts a subtree out.
+A theme Thing themes its folder and below for everyone there; the nearest active theme wins over personal palettes unless the person turns on **Always use my palette**. You cannot make, edit, activate, move or import a theme, and there is no tool for it: direct the person to **Duplicate as theme Thing** in the gallery (in the target folder), the theme Thing’s editor pane, or **Open folder theme…** in the command palette. Moving the Thing reassigns it. **Disable here** skips that theme in the subtree. For a local change to an inherited theme, ask the person to duplicate it first. Editing the original affects the parent folder too.
 
 The catalogue is read-only. You cannot inspect the person’s current personal selection or change it through this plugin.

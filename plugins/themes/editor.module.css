@@ -8,6 +8,12 @@
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-ui-primary);
 	max-inline-size: 72rem;
+	min-inline-size: 0;
+	min-block-size: 0;
+	inline-size: 100%;
+	box-sizing: border-box;
+	overflow: auto;
+	overflow-wrap: anywhere;
 }
 
 .lead {
@@ -105,17 +111,15 @@
 }
 
 .groupSummary:focus-visible,
-.colourInput:focus-visible,
-.hexInput:focus-visible,
-.textarea:focus-visible {
+.colourInput:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
 	outline-offset: 1px;
 }
 
 .tokenGrid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-	gap: var(--semantic-dimension-space-gap-x-small);
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-medium);
 	padding-block-start: var(--semantic-dimension-space-padding-small);
 }
 
@@ -139,9 +143,7 @@
 .tokenLabel {
 	flex: 1 1 auto;
 	min-inline-size: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
 	font: var(--semantic-typography-ui-secondary);
 }
 
@@ -152,20 +154,10 @@
 	vertical-align: super;
 }
 
-.hexInput {
-	inline-size: 5.5rem;
-	padding: var(--semantic-dimension-space-control-padding-block-small)
-		var(--semantic-dimension-space-control-padding-inline-medium);
-	border: 1px solid var(--semantic-color-border-primary);
-	border-radius: var(--semantic-dimension-radius-small);
-	background: var(--semantic-color-background-surface);
-	color: var(--semantic-color-text-primary);
+.tokenRow .hexInput {
+	inline-size: 7rem;
 	font: var(--semantic-typography-code-secondary);
 	flex: none;
-}
-
-.hexInput[aria-invalid="true"] {
-	border-color: var(--semantic-color-border-negative);
 }
 
 .contrast,
@@ -177,14 +169,22 @@
 
 .contrastTable {
 	border-collapse: collapse;
+	inline-size: 100%;
 	font: var(--semantic-typography-ui-secondary);
 }
 
 .contrastTable th,
 .contrastTable td {
 	text-align: start;
-	padding: 0.3rem 0.6rem 0.3rem 0;
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-small)
+		var(--semantic-dimension-space-padding-small) 0;
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.contrastTable :is(td, th):not(:first-child) {
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+	text-align: end;
 }
 
 .contrastTable tr[data-contrast-warn="true"] td {
@@ -199,13 +199,8 @@
 	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
-.textarea {
-	inline-size: 100%;
-	box-sizing: border-box;
-	padding: var(--semantic-dimension-space-padding-small);
-	border: 1px solid var(--semantic-color-border-primary);
-	border-radius: var(--semantic-dimension-radius-small);
-	background: var(--semantic-color-background-surface);
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-code-secondary);
+/* These are colour samples, not text or controls. Keep the chosen colours visible. */
+.previewTerminal,
+.swatch {
+	forced-color-adjust: none;
 }

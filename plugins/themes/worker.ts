@@ -58,7 +58,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 				const listed = await context.get(ThingsList, {
 					workspace: session,
 					kind: ThemeKind.name,
-					from: "here",
+					from: "", // Both local and inherited themes, as in the gallery.
 				});
 				const rows = (await valueOnce(listed.list, context)).rows.filter((row) => row.letIn && !row.hidden);
 				const entries = [];

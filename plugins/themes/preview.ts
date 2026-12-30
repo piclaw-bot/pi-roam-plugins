@@ -4,16 +4,17 @@
 
 import type { ThemeThingState } from "./theme-state.ts";
 
-let preview: ThemeThingState | null = null;
+type Preview = { readonly owner: string; readonly workspace: string; readonly state: ThemeThingState };
+let preview: Preview | null = null;
 const listeners = new Set<() => void>();
 
-export function setPreviewTheme(state: ThemeThingState | null): void {
+export function setPreviewTheme(state: Preview | null): void {
 	if (preview === state) return;
 	preview = state;
 	for (const listener of listeners) listener();
 }
 
-export function previewTheme(): ThemeThingState | null {
+export function previewTheme(): Preview | null {
 	return preview;
 }
 

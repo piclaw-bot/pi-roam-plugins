@@ -13,28 +13,23 @@
 }
 
 /* Editable theme Things with glow on: neon from the theme's own derived tokens. */
-:root[data-rcarmo-theme-glow] span[style*="--semantic-color-text-code-keyword"] {
-	text-shadow:
-		0 0 2px var(--semantic-color-text-code-keyword),
-		0 0 8px var(--semantic-color-text-code-keyword);
-}
+@media (forced-colors: none) {
+	:root[data-rcarmo-theme-glow] span[style*="--semantic-color-text-code-keyword"] {
+		text-shadow:
+			0 0 2px var(--semantic-color-text-code-keyword),
+			0 0 8px var(--semantic-color-text-code-keyword);
+	}
 
-:root[data-rcarmo-theme-glow] span[style*="--semantic-color-text-code-string"] {
-	text-shadow:
-		0 0 2px var(--semantic-color-text-code-string),
-		0 0 8px var(--semantic-color-text-code-string);
-}
+	:root[data-rcarmo-theme-glow] span[style*="--semantic-color-text-code-string"] {
+		text-shadow:
+			0 0 2px var(--semantic-color-text-code-string),
+			0 0 8px var(--semantic-color-text-code-string);
+	}
 
-:root[data-rcarmo-theme-glow] [data-hierarchy="primary"] {
-	box-shadow:
-		0 0 6px var(--semantic-color-background-fill-primary),
-		0 0 14px var(--semantic-color-background-fill-primary);
-}
-
-@media (forced-colors: active) {
-	:root[data-rcarmo-theme-glow] * {
-		text-shadow: none;
-		box-shadow: none;
+	:root[data-rcarmo-theme-glow] [data-hierarchy="primary"] {
+		box-shadow:
+			0 0 6px var(--semantic-color-background-fill-primary),
+			0 0 14px var(--semantic-color-background-fill-primary);
 	}
 }
 

@@ -62,11 +62,10 @@ const activationChains = new Map<string, Promise<unknown>>();
 function serialise<T>(key: string, run: () => Promise<T>): Promise<T> {
 	const previous = activationChains.get(key) ?? Promise.resolve();
 	const next = previous.then(run, run);
-	activationChains.set(
-		key,
-		next.catch(() => undefined),
-	);
-	return next;
+	activationChains.set(key, next);
+	return next.finally(() => {
+		if (activationChains.get(key) === next) activationChains.delete(key);
+	});
 }
 
 export default defineFacet((host, self) => {

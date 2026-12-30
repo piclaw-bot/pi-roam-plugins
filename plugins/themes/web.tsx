@@ -2,20 +2,6 @@
 // or the person's chosen palette and Default accent tint, across UI, Shiki code
 // tokens, and Ghostty terminals; exposes the Themes preference section, the
 // theme editor view, and ⌘K commands.
-//
-// Phase 0 spike findings (code-verified against SDK 1.12, live-unverified —
-// no live instance was available): `useRoute()` is a `useSyncExternalStore`
-// over the page address, so the global page hold can read it like any other
-// component (Subscriptions' page hold subtree does). Route shapes: `home`
-// (Pi itself; modal routes are excluded from the page route, so opening the
-// gallery modal keeps the underlying folder), `target`/`at` (target.workspace
-// is the folder being viewed, Settings face included), `unknown` (personal
-// palette only). `useThings(workspace, { kind, from: "here" })` rows carry
-// `level` (home depth), `hidden` (Disable here; only a Hide holder sees such
-// rows) and `letIn` (false only in the management listing — the normal list
-// carries only things the caller is let in on, which is why Read is granted
-// at Viewer to people: everyone present in the folder is let in for
-// appearance, Configure stays Editor/people-only).
 
 import "./effects.css";
 import { Button, SegmentedControl } from "@earendil-works/elanor-react";
@@ -164,9 +150,12 @@ function setBrowserThemeColor(hex: string | null): void {
 }
 
 /** The folder being viewed, from the page route. Home is Pi; unknown has none. */
-function routeWorkspace(route: ReturnType<typeof useRoute>): WorkspaceId | null {
+function useRouteWorkspace(): WorkspaceId | null {
+	const route = useRoute();
+	// PI_WORKSPACE is an empty hold alias, not a valid link or storage key.
+	const root = useWorkspace(route.kind === "home" ? PI_WORKSPACE : undefined, ["info"]);
 	if (route.kind === "target" || route.kind === "at") return route.target.workspace;
-	if (route.kind === "home") return PI_WORKSPACE;
+	if (route.kind === "home" && root.kind === "ready") return root.held.data.info.workspace;
 	return null;
 }
 
@@ -185,17 +174,20 @@ interface FolderAppearance {
 export function ThemeAppearanceHold() {
 	const me = useMe();
 	const links = useLinks();
-	const route = useRoute();
-	const workspace = routeWorkspace(route);
+	const workspace = useRouteWorkspace();
 	const paletteHold = useHeld(MyPreferences, { key: PalettePreference.name }, CURRENT);
 	const tintHold = useHeld(MyPreferences, { key: TintPreference.name }, CURRENT);
 	const stripesHold = useHeld(MyPreferences, { key: StripedTablesPreference.name }, CURRENT);
 	const ignoreHold = useHeld(MyPreferences, { key: IgnoreFolderThemesPreference.name }, CURRENT);
 	const chromeHold = useHeld(MyPreferences, { key: ChromeTheme.name }, CURRENT);
-	const preview = useSyncExternalStore(subscribePreview, previewTheme);
+	const requested = useSyncExternalStore(subscribePreview, previewTheme);
+	const preview = requested?.workspace === workspace ? requested.state : null;
 
-	const list = useThings(workspace ?? PI_WORKSPACE, { kind: ThemeKind, from: "here" });
-	const rows = useMemo(() => (list.kind === "ready" && workspace !== null ? list.rows : []), [list, workspace]);
+	const list = useThings(workspace ?? PI_WORKSPACE, { kind: ThemeKind });
+	const rows = useMemo(
+		() => (list.kind === "ready" && workspace !== null ? list.rows.filter((row) => row.letIn && !row.hidden) : []),
+		[list, workspace],
+	);
 	const holdParams = useMemo(
 		() => rows.map((row) => ({ workspace: workspace ?? PI_WORKSPACE, thing: row.thing })),
 		[rows, workspace],
@@ -251,7 +243,7 @@ export function ThemeAppearanceHold() {
 			state: hold?.kind === "ready" ? hold.held.data.theme : null,
 		};
 	});
-	const settled = list.kind === "ready" && holds.every((hold) => hold.kind !== "loading");
+	const settled = list.kind !== "loading" && holds.every((hold) => hold.kind !== "loading");
 	const resolved = workspace !== null && !ignoreFolder ? resolveFolderTheme(candidates) : null;
 	const cached = useMemo(() => (workspace !== null ? readRememberedFolderTheme(workspace) : null), [workspace]);
 	const folder: FolderAppearance | null = preview
@@ -378,6 +370,8 @@ export function ThemeAppearanceHold() {
 		};
 
 		if (folder !== null) {
+			// Read native canvas and text tokens before applying a folder override.
+			const personal = preview === null && folder.state ? personalVars() : null;
 			const state = folder.state;
 			const mode = state
 				? effectiveMode(state, baseMode)
@@ -407,8 +401,7 @@ export function ThemeAppearanceHold() {
 				root.style.setProperty(key, val);
 				appliedInlineKeys.current.add(key);
 			}
-			if (preview === null && workspace !== null && state !== null) {
-				const personal = personalVars();
+			if (personal && workspace !== null && state !== null) {
 				writeRememberedTheme(personalEntry(personal.vars, personal.scheme, personal.color), {
 					workspace,
 					entry: {
@@ -521,7 +514,11 @@ export function ThemeAppearanceHold() {
 	useCommand(
 		OpenFolderThemeCommand,
 		signedIn && resolved !== null && workspace !== null
-			? () => links.open({ kind: "thing", workspace, thing: resolved.thing as never })
+			? () =>
+					links.open(
+						{ kind: "thing", workspace, thing: resolved.thing as never },
+						{ kind: "view", view: ThemeEditorView },
+					)
 			: undefined,
 	);
 
@@ -567,14 +564,20 @@ function swatchColors(preset: ThemePreset): readonly string[] {
 
 function ThemeGallerySection() {
 	const { t } = useMessages(messages);
-	const route = useRoute();
-	const workspace = routeWorkspace(route) ?? PI_WORKSPACE;
+	const workspace = useRouteWorkspace() ?? PI_WORKSPACE;
 	const links = useLinks();
 	const makeIn = useMakeIn();
 	const workspaceHold = useWorkspace(workspace, MAKES);
-	const canMake = workspaceHold.kind === "ready" && mayMake(workspaceHold.held.data.makes, ThemeKind);
-	const folderList = useThings(workspace, { kind: ThemeKind, from: "here" });
-	const folderRows = useMemo(() => (folderList.kind === "ready" ? folderList.rows : []), [folderList]);
+	const canMake =
+		workspace !== PI_WORKSPACE && workspaceHold.kind === "ready" && mayMake(workspaceHold.held.data.makes, ThemeKind);
+	const folderList = useThings(workspace, { kind: ThemeKind });
+	const folderRows = useMemo(
+		() =>
+			folderList.kind === "ready" && workspace !== PI_WORKSPACE
+				? folderList.rows.filter((row) => row.letIn && !row.hidden)
+				: [],
+		[folderList, workspace],
+	);
 	const summaryParams = useMemo(
 		() => folderRows.map((row) => ({ workspace, thing: row.thing })),
 		[folderRows, workspace],
@@ -610,7 +613,7 @@ function ThemeGallerySection() {
 				{ name: t("duplicateThemeName", preset.label), input: { base: preset.id } },
 				ctx,
 			);
-			links.open({ kind: "thing", workspace, thing: made.thing });
+			links.open({ kind: "thing", workspace, thing: made.thing }, { kind: "view", view: ThemeEditorView });
 		});
 	};
 
@@ -649,12 +652,19 @@ function ThemeGallerySection() {
 							return (
 								<li className={styles.folderRow} key={row.thing}>
 									<span className={styles.cardTitle}>{row.name}</span>
+									{row.from !== null ? <span className={styles.badge}>{t("inheritedBadge")}</span> : null}
 									{summary?.active ? <span className={styles.badge}>{t("activeBadge")}</span> : null}
 									{summary ? <span className={styles.badge}>{summary.mode}</span> : null}
 									<Button
 										density="compact"
 										hierarchy="tertiary"
-										onClick={() => links.open({ kind: "thing", workspace, thing: row.thing })}
+										aria-label={t("openThemeLabel", row.name)}
+										onClick={() =>
+											links.open(
+												{ kind: "thing", workspace, thing: row.thing },
+												{ kind: "view", view: ThemeEditorView },
+											)
+										}
 										type="button"
 									>
 										{t("openTheme")}
@@ -797,6 +807,7 @@ function ThemeGallerySection() {
 								</span>
 							</button>
 							<Button
+								aria-label={t("duplicateLabel", preset.label)}
 								data-theme-duplicate={preset.id}
 								density="compact"
 								disabled={!canMake || action.pending}

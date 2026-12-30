@@ -23,7 +23,7 @@ import {
 import { deriveSemanticVariables, deriveTintVariables, themeContrast } from "../derive.ts";
 
 import { THEME_HEAD_SCRIPT } from "../head-script.ts";
-import { MAX_REMEMBERED_TOTAL_CHARS, REMEMBERED_KEYS, REMEMBERED_VALUE } from "../remembered.ts";
+import { MAX_REMEMBERED_CHARS, MAX_REMEMBERED_TOTAL_CHARS, REMEMBERED_KEYS, REMEMBERED_VALUE } from "../remembered.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -77,6 +77,36 @@ it("includes all 56 presets with contrast-safe UI foregrounds and authored synta
 	assert.deepEqual(deriveTintVariables("", "dark"), {});
 });
 
+it("restores the saved first-paint tokens for all 56 palettes, including both auto variants", () => {
+	for (const preset of WEB_THEME_PRESETS) {
+		for (const mode of ["light", "dark"] as const) {
+			if (preset.mode !== "auto" && preset.mode !== mode) continue;
+			const vars = preset.id === "default" ? {} : deriveSemanticVariables(preset[mode]!, mode);
+			const explicitScheme = preset.mode === "auto" ? null : mode;
+			const raw = JSON.stringify({ version: 2, personal: { palette: preset.id, explicitScheme, vars } });
+			const restored: Record<string, string> = {};
+			const dataset: Record<string, string> = {};
+			runInNewContext(THEME_HEAD_SCRIPT, {
+				localStorage: { getItem: () => raw },
+				document: {
+					documentElement: {
+						dataset,
+						toggleAttribute() {},
+						style: {
+							setProperty(key: string, value: string) {
+								restored[key] = value;
+							},
+						},
+					},
+				},
+			});
+			assert.equal(dataset.piTheme, preset.id === "default" ? undefined : preset.id);
+			assert.equal(dataset.colorScheme, explicitScheme ?? undefined);
+			assert.deepEqual(restored, vars, `${preset.id} ${mode}`);
+		}
+	}
+});
+
 it("restores only recognised tokens with bounded colour or shadow values before first paint", () => {
 	const restored: Record<string, string> = {};
 	const run = (raw: string) =>
@@ -100,7 +130,8 @@ it("restores only recognised tokens with bounded colour or shadow values before 
 			"--semantic-color-text-secondary": "not a colour",
 		},
 	});
-	run(raw.padEnd(MAX_REMEMBERED_TOTAL_CHARS + 1));
+	run(raw.padEnd(MAX_REMEMBERED_CHARS + 1));
+	run(JSON.stringify({ version: 2, personal: JSON.parse(raw) }).padEnd(MAX_REMEMBERED_TOTAL_CHARS + 1));
 	assert.deepEqual(restored, {});
 	run(raw);
 	assert.deepEqual(restored, { "--semantic-color-text-primary": "#123456" });

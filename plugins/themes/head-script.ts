@@ -6,6 +6,7 @@
 
 import { THEME_IDS } from "./catalogue.ts";
 import {
+	MAX_REMEMBERED_CHARS,
 	MAX_REMEMBERED_TOTAL_CHARS,
 	REMEMBERED_KEY,
 	REMEMBERED_KEYS,
@@ -30,6 +31,7 @@ export const THEME_HEAD_SCRIPT = `(() => {
 	}
 	if (!parsed || typeof parsed !== "object") return;
 	if (typeof parsed.version === "number" && parsed.version > ${REMEMBERED_VERSION}) return;
+	if (parsed.version !== ${REMEMBERED_VERSION} && raw.length > ${MAX_REMEMBERED_CHARS}) return;
 	const state = parsed.version === ${REMEMBERED_VERSION} ? parsed.personal : parsed;
 	if (!state || typeof state !== "object") return;
 	const root = document.documentElement;

@@ -51,7 +51,14 @@ it(
 				}
 			}
 
+			// Centre the toolbar after resizing: at phone widths it starts under the modal footer.
+			await browser.evaluate(
+				`document.querySelector(${JSON.stringify(darkSelector)}).scrollIntoView({block:'center', behavior:'instant'})`,
+			);
 			await browser.click(darkSelector);
+			await browser.wait(
+				`document.querySelector(${JSON.stringify(darkSelector)}).getAttribute('aria-pressed') === 'true'`,
+			);
 			await browser.type(searchSelector, "a".repeat(210));
 			await browser.wait(`${search}.value.length === 200`);
 			await browser.wait(
@@ -71,6 +78,82 @@ it(
 			assert.ok(await browser.evaluate("document.querySelector('[data-theme-card=\"dracula\"]') !== null"));
 			assert.ok(await browser.evaluate("document.querySelector('[data-theme-card=\"solarized-light\"]') === null"));
 			await browser.leave();
+			assert.deepEqual(browser.errors, []);
+			assert.deepEqual(opened.server.errors, []);
+		} finally {
+			await opened.close(context);
+		}
+	},
+);
+
+it(
+	"opens an inactive copy from the gallery and keeps a focused draft through live appearance changes",
+	{ skip: BROWSER_SKIP, timeout: 90000 },
+	async () => {
+		const opened = await openPage(
+			{
+				plugins: [fileURLToPath(new URL("../", import.meta.url)), TEST_MODEL_PROVIDER, TEST_PLACES],
+				as: owner,
+				viewport: DESKTOP,
+			},
+			context,
+		);
+		try {
+			const { browser } = opened;
+			await opened.open("/?modal=pi.chrome.me/themes");
+			const duplicate = '[data-theme-duplicate="github"]';
+			await browser.wait(`document.querySelector('${duplicate}')?.disabled === false`);
+			await browser.click(duplicate);
+			await browser.wait(`document.querySelector('[data-theme-editor]')`);
+			const field = `document.querySelector('[data-theme-token="accent"] input[aria-label$="hex"]')`;
+			const editor = `document.querySelector('[data-theme-editor]')`;
+			const preview = `[data-theme-preview-folder] [role="checkbox"], [data-theme-preview-folder][role="checkbox"]`;
+			assert.equal(
+				await browser.evaluate(`document.querySelector('[data-theme-active]').dataset.themeActive`),
+				"false",
+			);
+			assert.equal(
+				await browser.evaluate(`document.querySelector('[data-themes-gallery]') === null`),
+				true,
+				"opens outside preferences",
+			);
+			await browser.click('[data-theme-glow] [role="checkbox"], [data-theme-glow][role="checkbox"]');
+			await browser.click(preview);
+			await browser.wait('document.documentElement.dataset.piTheme === "custom"');
+			await browser.evaluate(`(() => {const input=${field};input.focus();input.select()})()`);
+			await browser.call("Input.insertText", { text: "#3050c0" });
+			await browser.evaluate(
+				`(() => {const input=${field};input.scrollIntoView({block:"center"});input.setSelectionRange(2,5);})()`,
+			);
+			for (const viewport of [DESKTOP, PHONE, { ...PHONE, width: 320 }]) {
+				await browser.size(viewport);
+				for (const scheme of ["dark", "light"] as const) {
+					await browser.colorScheme(scheme);
+					await browser.wait(`document.documentElement.dataset.colorScheme === '${scheme}'`);
+					assert.deepEqual(
+						await browser.evaluate(
+							`(() => {const e=${editor},input=${field};return [e.scrollWidth<=e.clientWidth,e.getBoundingClientRect().right<=innerWidth,document.activeElement===input,input.selectionStart,input.selectionEnd,input.value];})()`,
+						),
+						[true, true, true, 2, 5, "#3050c0"],
+						`${scheme}, ${viewport.width}px`,
+					);
+				}
+			}
+			await browser.call("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+			assert.ok(
+				await browser.evaluate(
+					`matchMedia('(forced-colors: active)').matches && document.activeElement===${field} && getComputedStyle(document.querySelector('[data-theme-save]')).boxShadow==='none'`,
+				),
+			);
+			await browser.colorScheme("light");
+			await browser.click(preview);
+			await browser.wait("!document.documentElement.dataset.piTheme");
+			assert.ok(
+				await browser.evaluate(
+					`(() => { const save=document.querySelector('[data-theme-save]');save.scrollIntoView({block:'center'});const r=save.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight; })()`,
+				),
+				"Save is reachable",
+			);
 			assert.deepEqual(browser.errors, []);
 			assert.deepEqual(opened.server.errors, []);
 		} finally {

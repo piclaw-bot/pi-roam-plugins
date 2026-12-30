@@ -14,6 +14,8 @@ Open **Your preferences → Themes** or run **Open theme gallery…** from `Cmd+
 
 A theme Thing (`rcarmo.themes.theme`) lives in a folder and applies to that folder and below. Assignment is location: **move the Thing to another folder to reassign it**, and moving a folder carries its theme with it. The nearest active theme wins; a folder can hold a library of inactive themes, with exactly one active at a time (activating one deactivates its siblings in that folder). **Disable here** on a theme Thing opts that subtree out, falling through to the next ancestor theme and then your personal palette.
 
+The gallery marks themes from above as **Inherited**. Editing or activating one changes it in its original folder. Choose **Duplicate** in the editor to make an inactive copy in the current folder.
+
 To make one, open the gallery in the folder and choose **Duplicate as theme Thing** on any palette, or make a Theme from the folder’s New sheet (it starts as Default, auto). Duplicates are copies: editing a built-in in a later plugin version never changes your theme, and the editor shows how your copy differs from its base.
 
 Precedence is folder theme, then your personal palette/tint, then Default. If you would rather always see your own palette, turn on **Always use my palette** in **Your preferences → Themes** (off by default). A theme’s striped-tables setting can follow your preference, or force stripes on or off in its folder; glow is a theme property too.
@@ -36,7 +38,7 @@ Under **Default accent tint**, choose a preset or enter a colour such as `#1D9BF
 
 When a palette or folder theme applies, the plugin updates open Ghostty terminals and Pi Roam’s `--semantic-color-*` properties. It adjusts interface text to target a contrast ratio of at least 4.5:1 against its background. Shiki keeps the palette’s original syntax colours. Terminal (ANSI) tokens are stored, edited, previewed and exported with the theme; the host has no custom-ANSI surface yet, so terminals repaint from the semantic colours and light/dark scheme.
 
-The browser saves your personal colours so it can apply them before the next page paints, plus a per-folder cache so returning to a folder paints its theme as soon as the page loads. To restore Pi Roam’s original colours, choose **Default**, clear any tint, and deactivate or move away any folder theme.
+The browser restores your personal colours before the next page paints. Once the page identifies the folder, it can show that folder’s cached colours while it checks for updates. To restore Pi Roam’s original colours, choose **Default**, clear any tint, and deactivate or move away any folder theme.
 
 ```mermaid
 ---
