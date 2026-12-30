@@ -1152,8 +1152,8 @@
       "pluginName": "rcarmo.telemetry",
       "packageName": "@rcarmo/pi-roam-plugin-telemetry",
       "title": "Telemetry",
-      "version": "0.3.7",
-      "description": "Remote Carbon TCP and VictoriaMetrics/Graphite exporter and multi-instance query backend for rcarmo.usage.",
+      "version": "0.4.0",
+      "description": "Demand-driven hardware meters, OpenTelemetry export, and remote Carbon/VictoriaMetrics usage exporter for rcarmo.usage.",
       "icon": "steps",
       "iconSvg": "plugins/telemetry/icon.svg",
       "default": "off",
@@ -1165,9 +1165,12 @@
       ],
       "requires": [
         "pi.chrome",
+        "pi.coding",
         "pi.commands",
         "pi.harness",
         "pi.preferences",
+        "pi.secrets",
+        "pi.sessions",
         "pi.transcript",
         "rcarmo.usage"
       ],
@@ -1175,7 +1178,10 @@
         "carbon",
         "finops",
         "graphite",
+        "hardware",
         "metrics",
+        "opentelemetry",
+        "otlp",
         "telemetry",
         "victoriametrics"
       ],
@@ -1185,7 +1191,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.telemetry"
       },
-      "updatedAt": "2026-12-26",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"

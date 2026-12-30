@@ -112,3 +112,74 @@
 	color: var(--semantic-color-text-on-secondary-fill-information);
 	font: var(--semantic-typography-ui-secondary);
 }
+
+/* Hardware meters pane */
+.pane {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	padding: var(--semantic-dimension-space-padding-medium);
+	overflow-y: auto;
+}
+
+.meterGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.meter {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+}
+
+.meterHead {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.meterValue {
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.sparkline {
+	inline-size: 100%;
+	block-size: 1.5rem;
+	color: var(--semantic-color-text-secondary);
+}
+
+.bar {
+	appearance: none;
+	inline-size: 100%;
+	block-size: 0.5rem;
+	border: none;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	overflow: hidden;
+}
+
+.bar::-webkit-meter-bar {
+	border: none;
+	border-radius: inherit;
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.bar::-webkit-meter-optimum-value {
+	border-radius: inherit;
+	background: var(--semantic-color-background-fill-primary, var(--semantic-color-text-secondary));
+}
+
+.bar::-moz-meter-bar {
+	border-radius: inherit;
+	background: var(--semantic-color-background-fill-primary, var(--semantic-color-text-secondary));
+}

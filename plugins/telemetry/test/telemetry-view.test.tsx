@@ -25,12 +25,15 @@ import {
 	DEFAULT_METRIC_PREFIX,
 	DEFAULT_QUERY_PORT,
 	emptyWeeklyReport,
+	type HardwareSnapshot,
+	type OtelStatus,
 	TelemetryAdmin,
 	type TelemetryConfig,
+	TelemetryHardware,
 	type TelemetryStatus,
 	telemetryMetricPrefix,
 } from "../contract.ts";
-import telemetryWeb from "../web.tsx";
+import telemetryWeb, { HardwarePane } from "../web.tsx";
 
 const pi = ids.workspace("pi");
 const INITIAL_STATUS: TelemetryStatus = {
@@ -50,6 +53,14 @@ const INITIAL_STATUS: TelemetryStatus = {
 	lastSuccess: null,
 	lastError: "Fixture delivery was refused.",
 	droppedBatches: 0,
+};
+
+const INITIAL_OTEL: OtelStatus = {
+	config: { enabled: false, endpoint: "", headerName: "", intervalSeconds: 60 },
+	hasHeaderValue: false,
+	lastSuccess: null,
+	lastError: null,
+	exportedBatches: 0,
 };
 
 const SETTINGS_SHELL: StandIn = {
@@ -116,11 +127,14 @@ function telemetryFixture({
 	beforeDiscard?: (attempt: number) => Promise<void>;
 } = {}) {
 	const status = standInValue(INITIAL_STATUS);
+	const otel = standInValue(INITIAL_OTEL);
 	const calls = {
 		configure: [] as TelemetryConfig[],
 		test: [] as TelemetryConfig[],
 		flush: 0,
 		discard: [] as boolean[],
+		configureOtel: [] as { config: OtelStatus["config"]; headerValue?: string; clearHeaderValue?: boolean }[],
+		testOtel: 0,
 	};
 	const service: StandIn = {
 		serve: (host) => {
@@ -128,6 +142,7 @@ function telemetryFixture({
 				TelemetryAdmin,
 				(_params, _principal, _admitted, self) => {
 					const watchedStatus = status.watch(self);
+					const watchedOtel = otel.watch(self);
 					const readGate =
 						beforeRead === undefined
 							? undefined
@@ -137,6 +152,7 @@ function telemetryFixture({
 								});
 					return {
 						status: readGate ? self.derive([readGate, watchedStatus], ([, current]) => current) : watchedStatus,
+						otel: watchedOtel,
 						configure: async (next) => {
 							calls.configure.push(next);
 							await beforeSave?.(calls.configure.length);
@@ -157,6 +173,22 @@ function telemetryFixture({
 							status.set({ ...status.value, pendingSeries: 0, queuedBatches: 0, queuedBytes: 0 });
 							return status.value;
 						},
+						configureOtel: async (input) => {
+							calls.configureOtel.push(input);
+							otel.set({
+								...otel.value,
+								config: input.config,
+								hasHeaderValue: input.clearHeaderValue
+									? false
+									: Boolean(input.headerValue) || otel.value.hasHeaderValue,
+							});
+							return otel.value;
+						},
+						testOtel: async () => {
+							calls.testOtel += 1;
+							otel.set({ ...otel.value, exportedBatches: otel.value.exportedBatches + 1 });
+							return { ok: true, status: otel.value };
+						},
 						queryWeekly: async ({ scope, windowDays }) =>
 							emptyWeeklyReport({ scope, windowDays: windowDays ?? 7 }),
 					};
@@ -165,7 +197,7 @@ function telemetryFixture({
 			);
 		},
 	};
-	return { status, service, calls };
+	return { status, otel, service, calls };
 }
 
 function settings(state: "loading" | "ready" | "failed" | "readonly") {
@@ -513,4 +545,142 @@ it("previews an unsaved draft, keeps it through a refused batch save, and writes
 	assert.equal(preview(), "lab.pi.piroam.usage.<provider>.<model>");
 	assert.deepEqual(calls.configure, [expected, expected]);
 	assert.deepEqual(activePage.errors, []);
+});
+
+it("saves OpenTelemetry settings with a write-only header value", async (t) => {
+	const { service, calls } = telemetryFixture();
+	const activePage = await openSettings(t, service);
+	const section = await waitFor(() => settings("ready"));
+	const ui = within(section);
+	await waitFor(() => assert.match(section.textContent ?? "", /OpenTelemetry export/));
+
+	await activePage.user.type(ui.getByRole("textbox", { name: "OTLP endpoint" }), "https://collector.example:4318");
+	await activePage.user.type(ui.getByRole("textbox", { name: "Collector header name" }), "Authorization");
+	const headerValue = section.querySelector<HTMLInputElement>("input[name='otelHeaderValue']");
+	assert.ok(headerValue);
+	assert.equal(headerValue.type, "password");
+	await activePage.user.type(headerValue, "Bearer fixture-secret");
+	await activePage.user.click(ui.getByRole("checkbox", { name: /Export hardware metrics/ }));
+	await activePage.user.click(ui.getByRole("button", { name: "Save OpenTelemetry settings" }));
+
+	await waitFor(() => assert.equal(calls.configureOtel.length, 1));
+	assert.deepEqual(calls.configureOtel[0], {
+		config: {
+			enabled: true,
+			endpoint: "https://collector.example:4318",
+			headerName: "Authorization",
+			intervalSeconds: 60,
+		},
+		headerValue: "Bearer fixture-secret",
+	});
+	await waitFor(() =>
+		assert.equal(section.querySelector("[data-telemetry-otel-notice]")?.textContent, "OpenTelemetry settings saved."),
+	);
+	assert.equal(headerValue.value, "", "header value is cleared from the page after saving");
+	assert.doesNotMatch(section.textContent ?? "", /fixture-secret/);
+	await waitFor(() => assert.match(section.textContent ?? "", /A header value is saved \(sealed\)/));
+
+	await activePage.user.click(ui.getByRole("button", { name: "Send test export" }));
+	await waitFor(() => assert.equal(calls.testOtel, 1));
+	await waitFor(() =>
+		assert.equal(
+			section.querySelector("[data-telemetry-otel-notice]")?.textContent,
+			"Test export delivered to the OTLP collector.",
+		),
+	);
+	assert.deepEqual(activePage.errors, []);
+});
+
+const HARDWARE_SNAPSHOT: HardwareSnapshot = {
+	sampledAt: "2026-12-30T07:00:00.000Z",
+	platform: "linux",
+	machineLabel: "This device",
+	cpuPercent: 25,
+	cpuCores: 8,
+	load1: 1.5,
+	memory: { totalBytes: 16 * 1024 ** 3, usedBytes: 8 * 1024 ** 3, percent: 50 },
+	disks: [{ mount: "/", totalBytes: 100 * 1024 ** 3, freeBytes: 40 * 1024 ** 3, percent: 60 }],
+	pressure: {
+		cpu: { someAvg10: 2, fullAvg10: 0 },
+		memory: { someAvg10: 0.5, fullAvg10: 0.1 },
+		io: { someAvg10: 3, fullAvg10: 1 },
+	},
+	network: [{ name: "eth0", rxBytesPerSec: 2048, txBytesPerSec: 1024 }],
+	temperatures: [],
+	accelerators: [],
+	unavailable: ["temperature", "accelerator"],
+	history: [
+		{ at: "2026-12-30T06:59:58.000Z", cpuPercent: 20, memoryPercent: 49 },
+		{ at: "2026-12-30T07:00:00.000Z", cpuPercent: 25, memoryPercent: 50 },
+	],
+};
+
+async function openHardwarePane(t: TestContext, { owner = true }: { owner?: boolean } = {}) {
+	const snapshot = standInValue<HardwareSnapshot | null>(HARDWARE_SNAPSHOT);
+	let admissions = 0;
+	const service: StandIn = {
+		serve: (host) => {
+			host.serve(TelemetryHardware, (_params, _principal, _admitted, self) => ({ snapshot: snapshot.watch(self) }), {
+				admit: () => {
+					admissions += 1;
+					return constant(allow({}));
+				},
+			});
+		},
+	};
+	const page = await fixturePage(
+		{
+			as: { person: ids.person(owner ? "owner" : "viewer"), name: owner ? "Owner" : "Viewer", owner },
+			tree: { workspace: pi, kind: ids.kind("pi.things.pi"), name: "Root" },
+			serve: [SETTINGS_SHELL, service],
+			builtIns: [
+				"things",
+				"chrome",
+				"commands",
+				"preferences",
+				"sessions",
+				"transcript",
+				"mentions",
+				"layout",
+				"coding",
+			],
+			facets: [{ name: "rcarmo.telemetry", facet: telemetryWeb }],
+			address: "/",
+		},
+		context,
+	);
+	t.after(() => page.close(context));
+	page.render(<HardwarePane />);
+	return { page, admissions: () => admissions };
+}
+
+it("renders hardware meters with sparklines, capacity bars, and unavailable sensors", async (t) => {
+	const { page } = await openHardwarePane(t);
+	const pane = await waitFor(() => {
+		const element = document.querySelector<HTMLElement>("[data-telemetry-hardware='ready']");
+		assert.ok(element, "hardware pane ready");
+		return element;
+	});
+	assert.match(pane.textContent ?? "", /This device/);
+	assert.match(pane.textContent ?? "", /CPU\s*25%/);
+	assert.match(pane.textContent ?? "", /Memory\s*50%/);
+	assert.match(pane.textContent ?? "", /Disk \/\s*60%/);
+	assert.match(pane.textContent ?? "", /Pressure \(avg10\)/);
+	assert.match(pane.textContent ?? "", /eth0/);
+	assert.match(pane.textContent ?? "", /Unavailable on this device: temperature, accelerator/);
+	assert.ok(pane.querySelectorAll("svg").length >= 2, "CPU and memory sparklines render");
+	assert.ok(pane.querySelectorAll("meter").length >= 3, "capacity bars render as meters");
+	assert.deepEqual(page.errors, []);
+});
+
+it("refuses hardware meters to a non-owner without holding the remote", async (t) => {
+	const { page, admissions } = await openHardwarePane(t, { owner: false });
+	const pane = await waitFor(() => {
+		const element = document.querySelector<HTMLElement>("[data-telemetry-hardware='readonly']");
+		assert.ok(element, "hardware pane refusal");
+		return element;
+	});
+	assert.match(pane.textContent ?? "", /Only the Pi owner can view hardware meters/);
+	assert.equal(admissions(), 0, "non-owner never subscribes, so no sampling is demanded");
+	assert.deepEqual(page.errors, []);
 });
