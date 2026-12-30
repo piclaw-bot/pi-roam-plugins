@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0] - 2026-12-30
+
+- Add **Include Pi files** to **Scan setup → Advanced scan options** (and `includePiFiles` to the agent scan tool), off by default. When on, Pi Roam's managed folders are scanned and shown like any other folder — including as the scan root — instead of being skipped and refused. Live updates for these folders, their parents, subfolders and aliases use polling only.
+- Add **Respect .gitignore files** to **Scan setup → Advanced scan options** (and `gitignore` to the agent scan tool). It skips what `.gitignore` files in the scanned folder ignore, with git's pattern rules, and always uses the walk so ignored entries are excluded from the total; sizes are apparent and it cannot combine with **Stay on one filesystem**. Daisy skips whole rule files that exceed the scan limits and warns you.
+- Report capacity and free space on Windows drive-letter folders via PowerShell `Get-PSDrive`, with a plain warning when it cannot answer or the folder is on a network (UNC) path. A failed or timed-out PowerShell probe keeps the scan result. A POSIX walk now asks `df` for capacity too.
+- Correct command timeouts for `du`, `df` and PowerShell.
+- Explain how Daisy counts space: walk results warn that apparent sizes count every hard link and the full length of sparse files, with clones, reflinks and snapshots not distinguished, so the total can exceed allocated space. The README documents how `du` counts the same cases.
+
 ## [1.0.0] - 2026-12-29
 
 - Use one **Folder to scan** field for suggestions and direct paths. It replaces the Home, Root and Browse folders buttons. Selecting a match changes the draft without scanning.

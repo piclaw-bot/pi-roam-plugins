@@ -33,6 +33,8 @@ export type TargetInput = {
 	readonly ignoreDefaults: boolean;
 	readonly extraIgnores: string;
 	readonly oneFileSystem: boolean;
+	readonly gitignore: boolean;
+	readonly includePiFiles: boolean;
 };
 
 export function DaisyScanSetup({
@@ -145,6 +147,20 @@ export function DaisyScanSetup({
 													description={t("ignoreDefaultsDescription")}
 													label={t("ignoreDefaultsLabel")}
 													onChange={(ignoreDefaults) => onEdit({ ignoreDefaults })}
+												/>
+												<CheckRow
+													checked={fields.gitignore}
+													disabled={applying}
+													description={t("gitignoreDescription")}
+													label={t("gitignoreLabel")}
+													onChange={(gitignore) => onEdit({ gitignore })}
+												/>
+												<CheckRow
+													checked={fields.includePiFiles}
+													disabled={applying}
+													description={t("includePiFilesDescription")}
+													label={t("includePiFilesLabel")}
+													onChange={(includePiFiles) => onEdit({ includePiFiles })}
 												/>
 												<CheckRow
 													checked={fields.oneFileSystem}

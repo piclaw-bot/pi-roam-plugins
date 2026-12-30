@@ -13,7 +13,14 @@ import { DaisyAdmin, DaisyFolderFinder, DaisySession } from "../contract.ts";
 import { daisyPlugin } from "../plugin.ts";
 import { watchKey } from "../updates.ts";
 
-const options = { depth: 2, ignoreDefaults: false, extraIgnores: [], oneFileSystem: false };
+const options = {
+	depth: 2,
+	ignoreDefaults: false,
+	extraIgnores: [],
+	oneFileSystem: false,
+	gitignore: false,
+	includePiFiles: false,
+};
 const view = { ...options, zoomPath: [], selectedPath: null };
 
 async function fixtures(t: import("node:test").TestContext) {
@@ -190,6 +197,39 @@ test("a native local watcher publishes within its workspace and stops when the l
 		assert.equal(protectedFolder.watching, false);
 		assert.equal(protectedFolder.snapshot, null);
 		await shared.leave({ tab: "managed-parent" }, ctx);
+	}, context);
+});
+
+test("Include Pi files allows scans but only polling inside managed data, even through an alias", async (t) => {
+	const { server, as, here, machine, folder } = await fixtures(t);
+	const child = join(server.dataDir, "daisy-child");
+	const alias = join(folder, "alias");
+	await mkdir(child);
+	await writeFile(join(child, "included.txt"), "managed");
+	await symlink(child, alias, "dir");
+	const client = await server.client(as, context);
+	await client.root(async (ctx) => {
+		const shared = await ctx.get(DaisySession, { session: here });
+		const admin = await ctx.get(DaisyAdmin, {});
+		for (const [revision, root] of [child, alias].entries()) {
+			const tab = `managed-${revision}`;
+			const request = { ...options, machine, root, includePiFiles: true, gitignore: true };
+			const scan = await admin.scan({ ...request, workspace: here, scanId: tab }, ctx);
+			assert.equal(scan.totalBytes, 7);
+			assert.ok((await shared.setView({ ...view, ...request, revision }, ctx)).applied);
+			await shared.look(
+				{ ...view, ...request, tab, hoverPath: null, following: false, visible: true, live: true, pollSeconds: 15 },
+				ctx,
+			);
+			const live = await until(
+				shared.shared,
+				(value) => value.view?.root === root && (value.watching || value.lastError !== null),
+				within(`${tab} live update method`, ctx),
+			);
+			assert.equal(live.watching, false);
+			assert.match(live.lastError ?? "", /Pi-managed data.*polling only/);
+			await shared.leave({ tab }, ctx);
+		}
 	}, context);
 });
 

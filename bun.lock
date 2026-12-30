@@ -44,7 +44,7 @@
     },
     "plugins/daisy": {
       "name": "@rcarmo/pi-roam-plugin-daisy",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -156,7 +156,7 @@
     },
     "plugins/kanban": {
       "name": "@rcarmo/pi-roam-plugin-kanban",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -166,7 +166,7 @@
     },
     "plugins/mindmap": {
       "name": "@rcarmo/pi-roam-plugin-mindmap",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "dependencies": {
         "yaml": "2.9.1",
       },
@@ -189,7 +189,7 @@
     },
     "plugins/office": {
       "name": "@rcarmo/pi-roam-plugin-office",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "dependencies": {
         "@e965/xlsx": "0.20.3",
         "chart.js": "4.6.4",
@@ -313,7 +313,7 @@
     },
     "plugins/syncthing": {
       "name": "@rcarmo/pi-roam-plugin-syncthing",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.12.0",
       },

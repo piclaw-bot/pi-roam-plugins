@@ -14,12 +14,17 @@ import {
 	type FlatNode,
 	flatToTree,
 	formatBytes,
+	gitignoreIgnored,
 	largestEntries,
 	parseDfOutput,
 	parseDuOutput,
+	parseGitignore,
+	parseWindowsCapacity,
 	retainFlatSubtree,
+	SCAN_WARNINGS,
 	shouldIgnore,
 	validateRoot,
+	windowsDriveLetter,
 	withRemainders,
 } from "../model.ts";
 import { admitScanRoot, type ScanEnv, type ScanFileInfo, type ScanHost, scanHost } from "../scan.ts";
@@ -199,6 +204,8 @@ const opts = (root = "/root", signal = new AbortController().signal) => ({
 	ignoreDefaults: true,
 	extraIgnores: [],
 	oneFileSystem: false,
+	gitignore: false,
+	includePiFiles: false,
 	signal,
 });
 const limits = { timeoutMs: 2_000, walkEntries: 100, walkPages: 100, walkNodes: 100 };
@@ -221,20 +228,32 @@ const sample = {
 } satisfies Record<string, ScanFileInfo[]>;
 
 /** Synthetic, paged machine, with each host call observable. */
-function fixture(tree: Record<string, ScanFileInfo[]> = sample) {
+function fixture(tree: Record<string, ScanFileInfo[]> = sample, files: Record<string, string> = {}) {
 	const opened: string[] = [];
 	const closed: string[] = [];
 	const pages: number[] = [];
+	const execArgv: (readonly string[])[] = [];
 	let execs = 0;
 	let readers = 0;
 	let maxReaders = 0;
 	const env: ScanEnv = {
-		exec: async () => {
+		exec: async (argv) => {
 			execs++;
+			execArgv.push(argv);
 			return { ok: false, error: { code: "spawn_error", message: "no exec" } };
 		},
 		canonicalPath: async (path) => ok(path),
 		fileInfo: async (path) => ok(directory(path)),
+		openBinaryReader: async (path) => {
+			const text = files[path];
+			if (text === undefined) return { ok: false, error: { code: "not_found", message: "no such file" } };
+			const bytes = new TextEncoder().encode(text);
+			return ok({
+				info: async () => ok(file(path, bytes.length)),
+				read: async (offset, length) => ok(bytes.slice(offset, offset + length)),
+				close: async () => {},
+			});
+		},
 		openDirReader: async (path) => {
 			opened.push(path);
 			const entries = tree[path];
@@ -256,7 +275,7 @@ function fixture(tree: Record<string, ScanFileInfo[]> = sample) {
 		},
 	};
 	const host: ScanHost = { env, home: "/root", hidden: ["/root/secret"], platform: "posix" };
-	return { host, opened, closed, pages, execs: () => execs, maxReaders: () => maxReaders };
+	return { host, opened, closed, pages, execArgv, execs: () => execs, maxReaders: () => maxReaders };
 }
 
 const gnuDuAvailable = /^du \(GNU coreutils\)/.test(
@@ -303,6 +322,8 @@ it(
 			const host: ScanHost = { env, hidden: [hidden], home: root, platform: "posix" };
 			await assert.rejects(scanHost(host, opts(alias), BACKGROUND_CONTEXT), /Pi-managed folders/);
 			assert.deepEqual(await admitScanRoot(host, root, BACKGROUND_CONTEXT), { root, containsHidden: true });
+			const included = await scanHost(host, { ...opts(alias), includePiFiles: true }, BACKGROUND_CONTEXT);
+			assert.equal(included.nodes[0]?.path, hidden);
 		} finally {
 			await rm(scratch, { recursive: true });
 		}
@@ -311,10 +332,16 @@ it(
 
 describe("walk scanning", () => {
 	it("does not invoke du or open hidden descendants, with visible sizes and links retained", async () => {
-		const { host, opened, execs } = fixture();
+		const { host, opened, execArgv } = fixture();
 		const outcome = await scanHost(host, { ...opts(), depth: 1 }, BACKGROUND_CONTEXT);
 		assert.equal(outcome.method, "walk");
-		assert.equal(execs(), 0);
+		// No du; only the df capacity probe, which this fixture refuses.
+		assert.deepEqual(
+			execArgv.map((argv) => argv[0]),
+			["df"],
+		);
+		assert.equal(outcome.capacity, undefined);
+		assert.ok(outcome.warnings.includes(SCAN_WARNINGS.walkAccounting));
 		assert.deepEqual(opened, ["/root", "/root/a", "/root/a/sub"]);
 		assert.equal(outcome.totalBytes, 1500 + 250 + 500 + 12);
 		assert.equal(outcome.nodes.find((n) => n.name === "a")?.size, 1750);
@@ -323,10 +350,27 @@ describe("walk scanning", () => {
 		assertParentFirst(outcome.nodes);
 	});
 
+	it("includes Pi-managed folders when asked, nested and as the root, without the exclusion warning", async () => {
+		const { host, opened, execArgv } = fixture();
+		const outcome = await scanHost(host, { ...opts(), depth: 1, includePiFiles: true }, BACKGROUND_CONTEXT);
+		assert.ok(opened.includes("/root/secret"));
+		assert.equal(outcome.totalBytes, 1500 + 250 + 500 + 12 + 777);
+		assert.equal(outcome.nodes.find((n) => n.name === "secret")?.size, 777);
+		assert.ok(!outcome.warnings.some((warning) => warning.includes("excluded them")));
+		// du may be probed again once nothing needs excluding (fixture refuses it).
+		assert.equal(execArgv[0]?.[0], "du");
+		const direct = await scanHost(host, { ...opts("/root/secret"), includePiFiles: true }, BACKGROUND_CONTEXT);
+		assert.equal(direct.totalBytes, 777);
+		await assert.rejects(scanHost(host, opts("/root/secret"), BACKGROUND_CONTEXT), /Pi-managed folders/);
+	});
+
 	it("falls back to the walk when POSIX exec fails, with a warning", async () => {
-		const { host, execs } = fixture({ "/root": [file("data", 20)] });
+		const { host, execArgv } = fixture({ "/root": [file("data", 20)] });
 		const outcome = await scanHost({ ...host, hidden: [] }, opts(), BACKGROUND_CONTEXT);
-		assert.equal(execs(), 1);
+		assert.deepEqual(
+			execArgv.map((argv) => argv[0]),
+			["du", "df"],
+		);
 		assert.equal(outcome.method, "walk");
 		assert.match(outcome.warnings[0]!, /du was unavailable/);
 	});
@@ -334,6 +378,56 @@ describe("walk scanning", () => {
 	it("does not publish an empty success if opening the root failed", async () => {
 		const { host } = fixture({});
 		await assert.rejects(scanHost(host, opts(), BACKGROUND_CONTEXT), /denied/);
+	});
+
+	it("passes command timeouts in seconds to both du commands and df", async () => {
+		const { host } = fixture();
+		const calls: [string, number | undefined][] = [];
+		const env: ScanEnv = {
+			...host.env,
+			exec: async (argv, options, ctx) => {
+				const command = argv.slice(0, 2).join(" ");
+				calls.push([command, options.timeout]);
+				const output = command === "du --version" ? "du (GNU coreutils)" : command === "du -0" ? "10\t/root\0" : "";
+				options.onOutput?.(output, ctx, { stream: "stdout" });
+				return ok({ exitCode: 0 });
+			},
+		};
+		const outcome = await scanHost({ ...host, env, hidden: [] }, opts(), BACKGROUND_CONTEXT);
+		assert.equal(outcome.method, "du");
+		assert.deepEqual(calls, [
+			["du --version", 10],
+			["du -0", 600],
+			["df -kP", 15],
+		]);
+	});
+
+	it("keeps completed du and walk totals when df never settles", async () => {
+		const { host } = fixture({ "/root": [file("data", 12)] });
+		const env: ScanEnv = {
+			...host.env,
+			exec: async (argv, options, ctx) => {
+				if (argv[0] === "df") return new Promise<never>(() => {});
+				options.onOutput?.(argv.includes("--version") ? "du (GNU coreutils)" : "10\t/root\0", ctx, {
+					stream: "stdout",
+				});
+				return ok({ exitCode: 0 });
+			},
+		};
+		const keepalive = globalThis.setTimeout(() => {}, 3000);
+		try {
+			for (const gitignore of [false, true]) {
+				const outcome = await scanHost({ ...host, env, hidden: [] }, { ...opts(), gitignore }, BACKGROUND_CONTEXT, {
+					...limits,
+					capacityTimeoutMs: 25,
+				});
+				assert.equal(outcome.method, gitignore ? "walk" : "du");
+				assert.equal(outcome.totalBytes, gitignore ? 12 : 10 * 1024);
+				assert.equal(outcome.capacity, undefined);
+			}
+		} finally {
+			clearTimeout(keepalive);
+		}
 	});
 
 	it("does not retry du with weaker flags when NUL output is unsupported", async () => {
@@ -353,8 +447,9 @@ describe("walk scanning", () => {
 		const outcome = await scanHost({ ...host, env, hidden: [] }, opts(), BACKGROUND_CONTEXT);
 		assert.equal(outcome.method, "walk");
 		assert.equal(outcome.totalBytes, 20);
-		assert.equal(calls.length, 2);
+		assert.equal(calls.length, 3);
 		assert.ok(calls[1]?.includes("-0"));
+		assert.equal(calls[2]?.[0], "df");
 	});
 
 	it("does not publish an empty success if reading the root failed and closes the reader", async () => {
@@ -390,7 +485,9 @@ describe("walk scanning", () => {
 		const { host, opened, execs } = fixture();
 		const windows: ScanHost = { ...host, platform: "windows", hidden: ["C:\\Pi\\Private"] };
 		await assert.rejects(scanHost(windows, opts("c:/pi/private/child"), BACKGROUND_CONTEXT), /Pi-managed folders/);
-		assert.deepEqual(await admitScanRoot(windows, "C:\\Pi\\Private-copy", BACKGROUND_CONTEXT), {
+		const child = "\\\\?\\c:\\PI\\private\\child";
+		assert.equal((await admitScanRoot(windows, child, BACKGROUND_CONTEXT, true)).containsHidden, true);
+		assert.deepEqual(await admitScanRoot(windows, "C:\\Pi\\Private-copy", BACKGROUND_CONTEXT, true), {
 			root: "C:\\Pi\\Private-copy",
 			containsHidden: false,
 		});
@@ -516,4 +613,566 @@ describe("walk scanning", () => {
 			}
 		});
 	}
+});
+
+describe("gitignore matching", () => {
+	const ignored = (text: string, rel: string, isDir = false, base: string[] = []) =>
+		gitignoreIgnored(parseGitignore(text, base), rel.split("/"), isDir);
+
+	it("matches unanchored, anchored and directory-only patterns", () => {
+		assert.ok(ignored("*.log\n", "a/b/c.log"));
+		assert.ok(!ignored("*.log\n", "a/b/c.txt"));
+		assert.ok(ignored("/build\n", "build", true));
+		assert.ok(!ignored("/build\n", "src/build", true));
+		assert.ok(ignored("doc/frotz\n", "doc/frotz", true));
+		assert.ok(!ignored("doc/frotz\n", "a/doc/frotz", true));
+		assert.ok(ignored("build/\n", "src/build", true));
+		assert.ok(!ignored("build/\n", "src/build"));
+		assert.ok(ignored("build/\n", "src/build/output.o"));
+	});
+
+	it("honours negation, comments, escapes and trailing spaces", () => {
+		assert.ok(!ignored("*.log\n!important.log\n", "important.log"));
+		assert.ok(ignored("*.log\n!important.log\n", "other.log"));
+		assert.ok(!ignored("# comment\n\n*.log\n", "notes.txt"));
+		assert.ok(ignored("\\#hash\n", "#hash"));
+		assert.ok(ignored("\\!bang\n", "!bang"));
+		assert.ok(ignored("spaced   \n", "spaced"));
+		assert.ok(ignored("kept\\ \n", "kept "));
+	});
+
+	it("matches **, ? and character classes within segments", () => {
+		assert.ok(ignored("**/temp\n", "a/b/temp", true));
+		assert.ok(ignored("**/temp\n", "temp", true));
+		assert.ok(ignored("a/**/b\n", "a/b"));
+		assert.ok(ignored("a/**/b\n", "a/x/y/b"));
+		assert.ok(!ignored("a/**/b\n", "a/x/y/c"));
+		assert.ok(ignored("abc/**\n", "abc/x/y"));
+		assert.ok(!ignored("abc/**\n", "abc", true));
+		assert.ok(ignored("file?.txt\n", "file1.txt"));
+		assert.ok(!ignored("file?.txt\n", "file12.txt"));
+		assert.ok(ignored("*.[oa]\n", "main.o"));
+		assert.ok(!ignored("*.[oa]\n", "main.c"));
+		assert.ok(ignored("[!a-z].txt\n", "1.txt"));
+		assert.ok(!ignored("[!a-z].txt\n", "a.txt"));
+		assert.ok(ignored("*.log\n", "a/b.log", true));
+	});
+
+	it("treats a double star inside a directory name as an ordinary wildcard", () => {
+		// Git 2.52 fixed a literal-prefix bug (git/git 1940a02dc1). Older
+		// check-ignore can treat a**/b as a followed by a leading **/b.
+		// Pin the documented behaviour independently of the installed Git.
+		for (const prefix of ["", "src/"]) {
+			const pattern = `${prefix}a**/b`;
+			for (const path of ["a/b", "alpha/b", "a/b/c"]) assert.ok(ignored(pattern, prefix + path));
+			for (const path of ["ab", "a/x/b", "a/x/y/b", "alpha/x/b"]) assert.ok(!ignored(pattern, prefix + path));
+			assert.ok(ignored(`${prefix}a/**/b`, `${prefix}a/x/y/b`));
+		}
+	});
+
+	it("uses Git byte widths, POSIX classes and escaped characters without collapsing separators", () => {
+		assert.ok(ignored("[[:digit:]].txt", "7.txt"));
+		assert.ok(!ignored("[[:digit:]].txt", "x.txt"));
+		assert.ok(ignored("[a\\-z].txt", "-.txt"));
+		assert.ok(!ignored("[a\\-z].txt", "m.txt"));
+		assert.ok(ignored("[]]", "]"));
+		assert.ok(!ignored("a//b", "a/b"));
+		assert.ok(ignored("a\\/b", "a/b"));
+		assert.ok(ignored("end\\\\  ", "end\\"));
+		assert.ok(ignored("end\\\\\\  ", "end\\ "));
+		assert.ok(!ignored("?.txt", "é.txt"));
+		assert.ok(ignored("??.txt", "é.txt"));
+	});
+
+	it("handles ambiguous wildcard runs and many recursive components without enumerating splits", () => {
+		const name = "a".repeat(240);
+		assert.ok(!ignored(`${"*a".repeat(100)}*z*`, name));
+		assert.ok(ignored(`${"*a".repeat(100)}*z*`, `${name}z`));
+		const deep = "a/".repeat(30);
+		const pattern = `${"**/".repeat(80)}z/*`;
+		assert.ok(!ignored(pattern, `${deep}file`));
+		assert.ok(ignored(pattern, `${deep}z/file`));
+	});
+
+	it(
+		"agrees with git check-ignore for escaped, bracketed, anchored and recursive patterns",
+		{
+			skip: spawnSync("git", ["--version"]).status !== 0,
+		},
+		async () => {
+			const cwd = await mkdtemp(join(tmpdir(), "daisy-git-patterns-"));
+			try {
+				assert.equal(spawnSync("git", ["init", "-q"], { cwd }).status, 0);
+				const names = [
+					"a/b",
+					"ab",
+					"a/b/c",
+					"a/x/b",
+					"a/x/y/b",
+					"x/a/b",
+					"a/z/b",
+					"a.txt",
+					"m.txt",
+					"z.txt",
+					"-.txt",
+					"7.txt",
+					"é.txt",
+					"A.txt",
+					"1.log",
+					"end\\",
+					"end\\ ",
+					"end ",
+					"end",
+					"build/keep",
+					"build/out",
+					"[abc",
+					"#file",
+					"!file",
+				];
+				const patterns = [
+					"a//b",
+					"a\\/b",
+					"//a",
+					"a//",
+					"a*/b", // Portable equivalent of a**/b; see the literal-prefix regression above.
+					"a/**/b",
+					"**/a/**/b",
+					"*/a/**",
+					"a/*/b",
+					"a/**/",
+					"a/**/b/**/c",
+					"end\\\\  ",
+					"end\\\\\\  ",
+					"end\\ ",
+					"end\\",
+					"\\#file",
+					"\\!file",
+					"?.txt",
+					"??.txt",
+					"[a\\-z].txt",
+					"[!a-z].txt",
+					"[z-a].txt\n*.log",
+					"*.log\0*.txt\n7.txt",
+					"a/\0b\nend \0x",
+					"[abc",
+					"build/\n!build/keep",
+					"build/*\n!build/keep",
+					...[
+						"alnum",
+						"alpha",
+						"blank",
+						"cntrl",
+						"digit",
+						"graph",
+						"lower",
+						"print",
+						"punct",
+						"space",
+						"upper",
+						"xdigit",
+					].map((name) => `[[:${name}:]].txt`),
+				];
+				for (const pattern of patterns) {
+					await writeFile(join(cwd, ".gitignore"), `${pattern}\n`);
+					const git = spawnSync(
+						"git",
+						[
+							"-c",
+							"core.ignoreCase=false",
+							"-c",
+							"core.excludesFile=/dev/null",
+							"check-ignore",
+							"--no-index",
+							"--stdin",
+							"-z",
+						],
+						{
+							cwd,
+							input: `${names.join("\0")}\0`,
+							encoding: "utf8",
+							timeout: 5000,
+						},
+					);
+					assert.ok(git.status === 0 || git.status === 1, git.stderr);
+					const rules = parseGitignore(pattern, []);
+					assert.deepEqual(
+						names.filter((name) => gitignoreIgnored(rules, name.split("/"), false)),
+						git.stdout.split("\0").filter(Boolean),
+						pattern,
+					);
+				}
+			} finally {
+				await rm(cwd, { recursive: true });
+			}
+		},
+	);
+
+	it("cannot re-include below an excluded directory, but can below a glob", () => {
+		assert.ok(ignored("build/\n!build/keep.txt\n", "build/keep.txt"));
+		assert.ok(!ignored("build/*\n!build/keep.txt\n", "build/keep.txt"));
+		assert.ok(ignored("build/*\n!build/keep.txt\n", "build/drop.txt"));
+	});
+
+	it("scopes nested rules to their folder and lets deeper files win", () => {
+		const rules = [...parseGitignore("*.tmp\n", []), ...parseGitignore("!keep.tmp\n", ["src"])];
+		assert.ok(gitignoreIgnored(rules, ["src", "drop.tmp"], false));
+		assert.ok(!gitignoreIgnored(rules, ["src", "keep.tmp"], false));
+		assert.ok(gitignoreIgnored(rules, ["keep.tmp"], false));
+		assert.ok(!ignored("*.tmp\n", "other/keep.tmp", false, ["src"]));
+	});
+
+	it("matches case-insensitively only when asked (Windows)", () => {
+		const rules = parseGitignore("Build/\n", [], { caseInsensitive: true });
+		assert.ok(gitignoreIgnored(rules, ["build"], true));
+		assert.ok(!ignored("Build/\n", "build", true));
+	});
+});
+
+describe("gitignore scanning", () => {
+	const tree = {
+		"/root": [directory("src"), directory("build"), file(".gitignore", 40), file("top.log", 10)],
+		"/root/src": [file("main.ts", 100), file("debug.log", 50), directory("gen")],
+		"/root/src/gen": [file("out.ts", 25)],
+		"/root/build": [file("big.bin", 9999)],
+	};
+
+	it("excludes ignored entries from the total and never descends into them", async () => {
+		const { host, opened, execArgv } = fixture(tree, {
+			"/root/.gitignore": "build/\n*.log\n!top.log\n",
+			"/root/src/.gitignore": "gen/\n",
+		});
+		const outcome = await scanHost({ ...host, hidden: [] }, { ...opts(), gitignore: true }, BACKGROUND_CONTEXT);
+		assert.equal(outcome.method, "walk");
+		// .gitignore itself + top.log (negated back in) + src/main.ts; build,
+		// debug.log and src/gen are excluded from the total entirely.
+		assert.equal(outcome.totalBytes, 40 + 10 + 100);
+		assert.deepEqual(opened, ["/root", "/root/src"]);
+		// du is never probed in gitignore mode; only the df capacity probe runs.
+		assert.deepEqual(
+			execArgv.map((argv) => argv[0]),
+			["df"],
+		);
+		assert.ok(outcome.warnings.includes(SCAN_WARNINGS.gitignoreWalk));
+		assert.ok(outcome.warnings.includes(SCAN_WARNINGS.walkAccounting));
+		assertParentFirst(outcome.nodes);
+	});
+
+	it("without the option, .gitignore files have no effect", async () => {
+		const { host } = fixture(tree, { "/root/.gitignore": "build/\n*.log\n" });
+		const outcome = await scanHost({ ...host, hidden: [] }, opts(), BACKGROUND_CONTEXT);
+		assert.equal(outcome.totalBytes, 40 + 10 + 100 + 50 + 25 + 9999);
+		assert.ok(!outcome.warnings.includes(SCAN_WARNINGS.gitignoreWalk));
+	});
+
+	it("refuses to combine gitignore with one-filesystem", async () => {
+		const { host, opened } = fixture(tree, { "/root/.gitignore": "build/\n" });
+		await assert.rejects(
+			scanHost({ ...host, hidden: [] }, { ...opts(), gitignore: true, oneFileSystem: true }, BACKGROUND_CONTEXT),
+			/cannot stay on one filesystem while respecting \.gitignore/,
+		);
+		assert.deepEqual(opened, []);
+	});
+
+	it("ends a pattern at NUL and still reads subsequent rules", async () => {
+		const { host } = fixture(tree, { "/root/.gitignore": "build/\0src/\n*.log\n" });
+		const result = await scanHost(host, { ...opts(), gitignore: true }, BACKGROUND_CONTEXT);
+		assert.equal(result.totalBytes, 40 + 100 + 25);
+		assert.equal(result.skipped, 3);
+	});
+
+	it("closes a .gitignore reader returned after cancellation without using it", async () => {
+		const { host, opened } = fixture(tree);
+		const controller = new AbortController();
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const cleanupSignals: boolean[] = [];
+		let inspected = false;
+		const env: ScanEnv = {
+			...host.env,
+			openBinaryReader: async () => {
+				started.resolve();
+				await release.promise;
+				return ok({
+					info: async () => {
+						inspected = true;
+						return ok(file(".gitignore", 0));
+					},
+					read: async () => ok(new Uint8Array()),
+					close: async (ctx) => {
+						cleanupSignals.push(ctx.abortSignal?.aborted ?? true);
+					},
+				});
+			},
+		};
+		const result = scanHost(
+			{ ...host, env },
+			{ ...opts("/root", controller.signal), gitignore: true },
+			BACKGROUND_CONTEXT,
+		);
+		await started.promise;
+		controller.abort();
+		await assert.rejects(result, { name: "AbortError" });
+		release.resolve();
+		await setTimeout(0);
+		assert.deepEqual(cleanupSignals, [false]);
+		assert.equal(inspected, false);
+		assert.deepEqual(opened, []);
+	});
+
+	it("keeps valid rules beside a reversed range and an unterminated bracket", async () => {
+		const { host } = fixture(
+			{ "/root": [file("sample.log", 100), file("z.txt", 30), file("a.txt", 2)] },
+			{
+				"/root/.gitignore": "*.log\n[z-a].txt\n[abc\n",
+			},
+		);
+		const result = await scanHost(host, { ...opts(), gitignore: true }, BACKGROUND_CONTEXT);
+		assert.equal(result.totalBytes, 2);
+		assert.equal(result.skipped, 2);
+	});
+
+	it("stops instead of publishing an approximate total when a match exceeds the work limit", async () => {
+		const { host, closed } = fixture(
+			{ "/root": [file("a".repeat(250), 3)] },
+			{
+				"/root/.gitignore": `${"*a".repeat(120)}*z*\n`.repeat(40),
+			},
+		);
+		await assert.rejects(scanHost(host, { ...opts(), gitignore: true }, BACKGROUND_CONTEXT), /matching exceeded/);
+		assert.deepEqual(closed, ["/root"]);
+	});
+
+	it("warns and omits the entire next file when the scan-wide byte limit is full", async () => {
+		const dirs = Array.from({ length: 9 }, (_, i) => directory(String(i)));
+		const folders: Record<string, ScanFileInfo[]> = { "/root": dirs };
+		const files: Record<string, string> = {};
+		for (const dir of dirs) {
+			const path = `/root/${dir.name}`;
+			folders[path] = [file("ignored", 3)];
+			files[`${path}/.gitignore`] = "ignored\n#".padEnd(128 * 1024, "x");
+		}
+		const { host } = fixture(folders, files);
+		const outcome = await scanHost(host, { ...opts(), gitignore: true }, BACKGROUND_CONTEXT);
+		assert.equal(outcome.totalBytes, 3);
+		assert.equal(outcome.skipped, 8);
+		assert.ok(outcome.warnings.includes(SCAN_WARNINGS.gitignoreUnreadable));
+	});
+
+	it("applies exactly 4,096 rules but skips a whole file that exceeds the limit", async () => {
+		const rules = `# comment\n\n${"unused\n".repeat(4095)}*.log\n`;
+		for (const overflow of [false, true]) {
+			const { host } = fixture(tree, { "/root/.gitignore": overflow ? `${rules}!top.log\n` : rules });
+			const outcome = await scanHost(host, { ...opts(), gitignore: true }, BACKGROUND_CONTEXT);
+			assert.equal(outcome.warnings.includes(SCAN_WARNINGS.gitignoreUnreadable), overflow);
+			assert.equal(outcome.totalBytes, 40 + 100 + 25 + 9999 + (overflow ? 10 + 50 : 0));
+		}
+	});
+
+	it("keeps inherited rules and leaves room for a later file when a nested file cannot fit", async () => {
+		const { host } = fixture(tree, {
+			"/root/.gitignore": `${"unused\n".repeat(4094)}*.log\n`,
+			"/root/src/.gitignore": "*.ts\n!main.ts\n",
+			"/root/build/.gitignore": "*.bin\n",
+		});
+		const outcome = await scanHost(host, { ...opts(), gitignore: true }, BACKGROUND_CONTEXT);
+		assert.ok(outcome.warnings.includes(SCAN_WARNINGS.gitignoreUnreadable));
+		assert.equal(outcome.totalBytes, 40 + 100 + 25);
+		assert.equal(outcome.skipped, 3); // Both logs and the sibling's binary.
+	});
+
+	it("reports an unreadable or oversized .gitignore instead of applying partial rules", async () => {
+		const { host } = fixture(tree, { "/root/.gitignore": `#${"x".repeat(200_000)}\nbuild/\n` });
+		const outcome = await scanHost({ ...host, hidden: [] }, { ...opts(), gitignore: true }, BACKGROUND_CONTEXT);
+		assert.ok(outcome.warnings.includes(SCAN_WARNINGS.gitignoreUnreadable));
+		assert.equal(outcome.totalBytes, 40 + 10 + 100 + 50 + 25 + 9999);
+	});
+});
+
+describe("windows capacity", () => {
+	it("parses the probe reply and drive letters defensively", () => {
+		assert.deepEqual(parseWindowsCapacity("400 600"), {
+			totalBytes: 1000,
+			usedBytes: 400,
+			freeBytes: 600,
+		});
+		assert.equal(parseWindowsCapacity(""), undefined);
+		assert.equal(parseWindowsCapacity("0 0"), undefined);
+		assert.equal(parseWindowsCapacity("-1 5"), undefined);
+		assert.equal(parseWindowsCapacity("1.5 5"), undefined);
+		assert.equal(windowsDriveLetter("C:\\Users\\rui"), "C");
+		assert.equal(windowsDriveLetter("d:/data"), "D");
+		assert.equal(windowsDriveLetter("\\\\?\\E:\\data"), "E");
+		assert.equal(windowsDriveLetter("\\\\server\\share\\data"), undefined);
+		assert.equal(windowsDriveLetter("relative"), undefined);
+	});
+
+	const windowsTree = {
+		"C:\\root": [directory("a"), file("b.txt", 500)],
+		"C:\\root\\a": [file("deep.bin", 1500)],
+	};
+
+	it("probes Get-PSDrive for the root's drive and reports capacity", async () => {
+		const { host } = fixture(windowsTree);
+		const calls: (readonly string[])[] = [];
+		const env: ScanEnv = {
+			...host.env,
+			exec: async (argv, options, ctx) => {
+				calls.push(argv);
+				options.onOutput?.("400000 600000", ctx, { stream: "stdout" });
+				return ok({ exitCode: 0 });
+			},
+		};
+		const windows: ScanHost = { ...host, env, platform: "windows", hidden: [], home: "C:\\root" };
+		const outcome = await scanHost(windows, opts("C:\\root"), BACKGROUND_CONTEXT);
+		assert.equal(outcome.method, "walk");
+		assert.equal(outcome.totalBytes, 2000);
+		assert.deepEqual(outcome.capacity, { totalBytes: 1_000_000, usedBytes: 400_000, freeBytes: 600_000 });
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0]?.[0], "powershell.exe");
+		assert.ok(calls[0]?.at(-1)?.includes("Get-PSDrive -Name 'C'"));
+		assert.ok(!outcome.warnings.includes(SCAN_WARNINGS.windowsCapacity));
+		assert.ok(outcome.warnings.includes(SCAN_WARNINGS.walkAccounting));
+	});
+
+	it("falls back to pwsh when powershell.exe cannot start, and warns when neither answers", async () => {
+		const { host } = fixture(windowsTree);
+		const shells: [string, number | undefined][] = [];
+		const env: ScanEnv = {
+			...host.env,
+			exec: async (argv, options, ctx) => {
+				shells.push([argv[0]!, options.timeout]);
+				if (argv[0] === "powershell.exe")
+					return { ok: false, error: { code: "spawn_error", message: "not found" } };
+				options.onOutput?.("10 90", ctx, { stream: "stdout" });
+				return ok({ exitCode: 0 });
+			},
+		};
+		const windows: ScanHost = { ...host, env, platform: "windows", hidden: [], home: "C:\\root" };
+		const outcome = await scanHost(windows, opts("C:\\root"), BACKGROUND_CONTEXT);
+		assert.deepEqual(shells, [
+			["powershell.exe", 15],
+			["pwsh.exe", 15],
+		]);
+		assert.deepEqual(outcome.capacity, { totalBytes: 100, usedBytes: 10, freeBytes: 90 });
+
+		const refused = await scanHost({ ...windows, env: host.env }, opts("C:\\root"), BACKGROUND_CONTEXT);
+		assert.equal(refused.capacity, undefined);
+		assert.ok(refused.warnings.includes(SCAN_WARNINGS.windowsCapacity));
+	});
+
+	for (const failure of ["timeout", "aborted", "throw", "nonzero", "malformed"]) {
+		it(`keeps the walk and warns without retrying on PowerShell failure: ${failure}`, async () => {
+			const { host } = fixture(windowsTree);
+			const shells: string[] = [];
+			const env: ScanEnv = {
+				...host.env,
+				exec: async (argv, options, ctx) => {
+					shells.push(argv[0]!);
+					if (failure === "throw") throw new Error("connection lost");
+					if (failure === "malformed" || failure === "nonzero") {
+						options.onOutput?.(failure === "malformed" ? "invalid" : "10 90", ctx, { stream: "stdout" });
+						return ok({ exitCode: failure === "malformed" ? 0 : 1 });
+					}
+					return { ok: false, error: { code: failure, message: "probe failed" } };
+				},
+			};
+			const outcome = await scanHost({ ...host, env, platform: "windows" }, opts("C:\\root"), BACKGROUND_CONTEXT);
+			assert.deepEqual(shells, ["powershell.exe"]);
+			assert.equal(outcome.totalBytes, 2000);
+			assert.equal(outcome.capacity, undefined);
+			assert.ok(outcome.warnings.includes(SCAN_WARNINGS.windowsCapacity));
+		});
+	}
+
+	for (const deadline of ["probe", "scan"] as const) {
+		it(`keeps the walk if a stalled PowerShell transport ignores the ${deadline} deadline`, async () => {
+			const { host } = fixture(windowsTree);
+			const pending = Promise.withResolvers<void>();
+			const shells: string[] = [];
+			let scanSignal: AbortSignal | undefined;
+			let probeSignal: AbortSignal | undefined;
+			const env: ScanEnv = {
+				...host.env,
+				canonicalPath: async (root, ctx) => {
+					scanSignal = ctx.abortSignal;
+					return ok(root);
+				},
+				exec: async (argv, _options, ctx) => {
+					shells.push(argv[0]!);
+					probeSignal = ctx.abortSignal;
+					await pending.promise;
+					return { ok: false, error: { code: "spawn_error", message: "late refusal" } };
+				},
+			};
+			const keepalive = globalThis.setTimeout(() => pending.resolve(), 3000);
+			try {
+				const outcome = await scanHost(
+					{ ...host, env, platform: "windows" },
+					opts("C:\\root"),
+					BACKGROUND_CONTEXT,
+					{
+						...limits,
+						timeoutMs: deadline === "scan" ? 100 : limits.timeoutMs,
+						capacityTimeoutMs: deadline === "probe" ? 50 : 1000,
+					},
+				);
+				assert.equal(scanSignal?.aborted, deadline === "scan");
+				assert.equal(probeSignal?.aborted, true);
+				assert.equal(outcome.totalBytes, 2000);
+				assert.equal(outcome.capacity, undefined);
+				assert.ok(outcome.warnings.includes(SCAN_WARNINGS.windowsCapacity));
+			} finally {
+				clearTimeout(keepalive);
+				pending.resolve();
+			}
+			await setTimeout(0);
+			assert.deepEqual(shells, ["powershell.exe"]);
+		});
+	}
+
+	it("honours caller cancellation even when the probe never settles", async () => {
+		const { host } = fixture(windowsTree);
+		const caller = new AbortController();
+		const env: ScanEnv = {
+			...host.env,
+			exec: async () => {
+				caller.abort();
+				return new Promise<never>(() => {});
+			},
+		};
+		await assert.rejects(
+			scanHost(
+				{ ...host, env, platform: "windows" },
+				opts("C:\\root"),
+				withAbortSignal(caller.signal, BACKGROUND_CONTEXT),
+			),
+			{ name: "AbortError" },
+		);
+	});
+
+	it("propagates scan cancellation during the optional capacity probe", async () => {
+		const { host } = fixture(windowsTree);
+		const controller = new AbortController();
+		const env: ScanEnv = {
+			...host.env,
+			exec: async () => {
+				controller.abort();
+				throw new Error("probe interrupted");
+			},
+		};
+		await assert.rejects(
+			scanHost({ ...host, env, platform: "windows" }, opts("C:\\root", controller.signal), BACKGROUND_CONTEXT),
+			{ name: "AbortError" },
+		);
+	});
+
+	it("does not probe for UNC roots and says capacity is not reported", async () => {
+		const { host, execs } = fixture({ "\\\\server\\share": [file("b.txt", 5)] });
+		const windows: ScanHost = { ...host, platform: "windows", hidden: [], home: "C:\\root" };
+		const outcome = await scanHost(windows, opts("\\\\server\\share"), BACKGROUND_CONTEXT);
+		assert.equal(outcome.totalBytes, 5);
+		assert.equal(outcome.capacity, undefined);
+		assert.equal(execs(), 0);
+		assert.ok(outcome.warnings.includes(SCAN_WARNINGS.windowsUncCapacity));
+	});
 });

@@ -47,7 +47,7 @@
       "pluginName": "rcarmo.daisy",
       "packageName": "@rcarmo/pi-roam-plugin-daisy",
       "title": "Daisy",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "description": "Storage sunburst for This device and every machine Pi Roam can connect to: scan a folder with du or a bounded walk and see what is using the space.",
       "icon": "folder_open",
       "iconSvg": "plugins/daisy/icon.svg",
@@ -82,7 +82,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.daisy"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"

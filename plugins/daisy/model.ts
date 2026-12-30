@@ -12,6 +12,17 @@ export const SCAN_WARNINGS = {
 	duLimited: "The scan hit its entry limit; some segments were omitted.",
 	walkSkipped: "Some entries were skipped (ignored, hidden or unreadable).",
 	walkLimited: "The walk hit its scan limits; some entries or sizes may be missing.",
+	// The machine env reports no inode, link-count or allocated-block data, so a
+	// walk cannot deduplicate hard links or see sparseness; say so on the result
+	// instead of presenting the apparent total as allocated usage.
+	walkAccounting:
+		"Apparent sizes count every hard link and the full length of sparse files; clones, reflinks and snapshots are not distinguished, so this total can exceed the space actually allocated.",
+	gitignoreWalk:
+		"Respecting .gitignore files uses the walk, so sizes are apparent and ignored entries are excluded from the total.",
+	gitignoreUnreadable:
+		"Daisy skipped whole .gitignore files that it could not read or that exceeded the size or rule limits.",
+	windowsCapacity: "Capacity and free space could not be read on this Windows machine.",
+	windowsUncCapacity: "Capacity and free space are not reported for network (UNC) paths.",
 } as const;
 
 export const DEFAULT_IGNORES: readonly string[] = [
@@ -258,6 +269,34 @@ export function parseDfOutput(text: string): Capacity | undefined {
 	}
 	return undefined;
 }
+
+/**
+ * Parses the Windows capacity probe's `<usedBytes> <freeBytes>` reply
+ * (PowerShell `Get-PSDrive`). Total is used + free; on a quota-limited drive
+ * that is the quota the account sees, not necessarily the volume size.
+ */
+export function parseWindowsCapacity(text: string): Capacity | undefined {
+	const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(text);
+	if (!match) return undefined;
+	const usedBytes = Number(match[1]);
+	const freeBytes = Number(match[2]);
+	if (!Number.isSafeInteger(usedBytes) || !Number.isSafeInteger(freeBytes)) return undefined;
+	const totalBytes = usedBytes + freeBytes;
+	if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0) return undefined;
+	return { totalBytes, usedBytes, freeBytes };
+}
+
+/**
+ * The drive letter of a Windows path (`C:\…`, `C:/…`, `\\?\C:\…`), upper-cased,
+ * or `undefined` for UNC and other paths a drive probe cannot answer for.
+ * Only this single validated letter is ever interpolated into the probe.
+ */
+export function windowsDriveLetter(path: string): string | undefined {
+	const match = /^(?:\\\\\?\\)?([A-Za-z]):[\\/]/.exec(path);
+	return match ? match[1]!.toUpperCase() : undefined;
+}
+
+export { type GitignoreRule, gitignoreIgnored, parseGitignore } from "./gitignore.ts";
 
 /** A tree node rebuilt from flat wire nodes, for the sunburst and lists. */
 export interface TreeNode {
