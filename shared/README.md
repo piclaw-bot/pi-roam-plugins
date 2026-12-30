@@ -42,7 +42,7 @@ Mark the visible content with `data-selectable` and enable both `user-select: te
 - [Canvas gestures](canvas-gestures/README.md): attach wheel and pointer navigation to a stage without owning edits.
 - [Navigation controls](navigation-controls/README.md): fit, step the zoom or recenter from a minimap.
 - [Guided navigation](guided-navigation/README.md): offer a target and let the reader follow, dismiss or return.
-- [Decision form](decision-form/README.md): collect a reviewed reply with controlled, private drafts.
+- [Decision form](decision-form/README.md): collect a reviewed reply with controlled, private drafts. [Plan](../plugins/plan/) uses it to review a local task order.
 - [Personal dashboard layout](resource-dashboard/README.md#save-a-persons-layout): section disclosure and pinned-first cards in Proxmox and Portainer.
 - [Dashboard byte readings](resource-dashboard/README.md#format-byte-readings): choose a unit for each RAM, storage or transfer reading in Proxmox and Portainer.
 - [Compact Markdown](compact-markdown/README.md): render short read-only Markdown in Dream, Notify and Gitea Tracker.

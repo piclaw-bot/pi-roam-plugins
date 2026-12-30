@@ -1,6 +1,8 @@
 // Session Plan checklist side-pane (`~side/rcarmo.plan.pane`) for `rcarmo.plan`.
 // Uses a local Markdown draft and adheres to Elanor's side-pane bar and button hierarchy.
 
+import { isolateHistory } from "@codemirror/commands";
+import type { EditorView } from "@codemirror/view";
 import { Button, Text } from "@earendil-works/elanor-react";
 import { type Context, type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
@@ -15,7 +17,7 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { usePaneCloseProtection } from "../../shared/pane-close/protection.ts";
 import { ChecklistStatusGlyph } from "./checklist-preview.tsx";
@@ -28,7 +30,9 @@ import {
 	summarisePlan,
 } from "./contract.ts";
 import { PlanPane } from "./contract.web.ts";
+import { reviewableOrder } from "./markdown.ts";
 import { messages } from "./messages.ts";
+import { OrderReview } from "./order-review.tsx";
 import styles from "./plan.module.css";
 import { PlanSource } from "./plan-source.tsx";
 
@@ -112,6 +116,10 @@ export function PlanChecklistView({
 
 	const action = useAction(writer);
 	const [draft, setDraft] = useState<Draft | null>(null);
+	const editor = useRef<EditorView | null>(null);
+	const reviewButton = useRef<HTMLButtonElement>(null);
+	const cancelButton = useRef<HTMLButtonElement>(null);
+	const [review, setReview] = useState<Draft | null>(null);
 	const [responsePlan, setResponsePlan] = useState<StructuredSessionPlan | null>(null);
 	const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 	const [confirmPending, setConfirmPending] = useState(false);
@@ -135,6 +143,53 @@ export function PlanChecklistView({
 	const canSendPlan = !busy && !draftConflict && activeMarkdown.trim() !== "";
 	const parsed = useMemo(() => parsePlanMarkdown(activeMarkdown), [activeMarkdown]);
 	const summary = useMemo(() => summarisePlan(parsed.plan), [parsed.plan]);
+
+	// A review is bound to this exact immutable draft (including its original shared revision).
+	// Unlike normal saves, even a new revision with identical Markdown invalidates it.
+	const order = useMemo(() => {
+		if (
+			!canWrite ||
+			busy ||
+			confirmation ||
+			!draft ||
+			draft.base.revision !== currentPlan.revision ||
+			draft.base.markdown !== currentPlan.markdown
+		)
+			return;
+		return reviewableOrder(currentPlan.markdown, draft.markdown);
+	}, [canWrite, busy, confirmation, draft, currentPlan.revision, currentPlan.markdown]);
+	const reviewing = !!order && review === draft;
+	useLayoutEffect(() => {
+		if (review && !reviewing) {
+			setReview(null);
+			if (document.activeElement === document.body && !busy) {
+				if (canWrite) editor.current?.focus();
+				else cancelButton.current?.focus();
+			}
+		}
+	}, [review, reviewing, busy, canWrite]);
+
+	function applyOrder(choice: "draft" | "saved") {
+		const view = editor.current;
+		if (
+			!reviewing ||
+			!review ||
+			!order ||
+			!view ||
+			view.state.readOnly ||
+			view.state.doc.toString() !== review.markdown
+		)
+			return;
+		setReview(null);
+		if (choice === "saved") {
+			const { from, to } = order;
+			view.dispatch({
+				changes: { from, to, insert: review.base.markdown.slice(from, to) },
+				annotations: isolateHistory.of("full"),
+			});
+		}
+		view.focus();
+	}
 
 	function applyMutationOutcome(result: PlanMutationResult, success: string) {
 		const snapshot = result.ok ? result.plan : result.current;
@@ -268,12 +323,25 @@ export function PlanChecklistView({
 										disabled={busy}
 										hierarchy="tertiary"
 										onClick={cancelEditing}
+										ref={cancelButton}
 									>
 										{t("cancelButton")}
 									</Button>
 								</span>
 								{canWrite ? (
 									<>
+										{order ? (
+											<Button
+												aria-expanded={reviewing}
+												density="compact"
+												hierarchy="secondary"
+												onClick={() => setReview(reviewing ? null : draft)}
+												ref={reviewButton}
+												type="button"
+											>
+												{t("reviewOrder")}
+											</Button>
+										) : null}
 										{draftConflict ? (
 											<span data-plan-overwrite="" style={{ display: "contents" }}>
 												<Button
@@ -355,9 +423,21 @@ export function PlanChecklistView({
 				</div>
 			) : null}
 
+			{reviewing && order && review ? (
+				<OrderReview
+					order={order}
+					revision={review.base.revision}
+					onApply={applyOrder}
+					onClose={() => {
+						setReview(null);
+						reviewButton.current?.focus();
+					}}
+				/>
+			) : null}
 			{editing ? (
 				<PlanSource
 					className={styles.source}
+					editor={editor}
 					initialMarkdown={draft.markdown}
 					label={t("markdownLabel")}
 					onChange={(markdown) => setDraft((previous) => previous && { ...previous, markdown })}

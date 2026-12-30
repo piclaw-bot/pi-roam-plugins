@@ -261,6 +261,51 @@ function scanPlan(markdown: string, { trackBlocks = false, trackHeadings = false
 }
 
 const PREVIEW_LIMIT = 6;
+
+export interface OrderChange {
+	readonly from: number;
+	readonly to: number;
+	readonly first: number;
+	readonly current: readonly string[];
+	readonly proposed: readonly string[];
+}
+
+/** One short run of intact task lines. Never infer task ownership from a checkbox-shaped line. */
+export function reviewableOrder(saved: string, draft: string): OrderChange | undefined {
+	if (saved.length !== draft.length || saved === draft || saved.includes("\r")) return;
+	const before = scanPlan(saved).items;
+	const after = scanPlan(draft).items;
+	if (before.length !== after.length) return;
+	const first = before.findIndex((item, index) => item.step !== after[index]!.step);
+	if (first < 0) return;
+	const last = before.findLastIndex((item, index) => item.step !== after[index]!.step);
+	if (last - first + 1 > PREVIEW_LIMIT) return;
+
+	const from = before[first]!.from;
+	const to = before[last]!.lineEnd;
+	if (saved.slice(0, from) !== draft.slice(0, from) || saved.slice(to) !== draft.slice(to)) return;
+
+	function run(source: string, items: ChecklistItemRef[]) {
+		if (items[first]!.from !== from || items[last]!.lineEnd !== to) return;
+		const lines = items.slice(first, last + 1);
+		for (const [index, item] of lines.entries()) {
+			if (
+				item.prefix !== "- " ||
+				item.spacing !== " " ||
+				item.itemEnd !== item.lineEnd ||
+				(index > 0 && item.from !== lines[index - 1]!.lineEnd + 1) ||
+				item.lineEnd - item.textAt > 120 ||
+				items.filter(({ step }) => step === item.step).length !== 1
+			)
+				return;
+		}
+		return lines.map(({ from, lineEnd }) => source.slice(from, lineEnd));
+	}
+	const current = run(saved, before);
+	const proposed = run(draft, after);
+	if (!current || !proposed || !current.every((line) => proposed.includes(line))) return;
+	return { from, to, first: first + 1, current, proposed };
+}
 const PREVIEW_CONTEXT_BEFORE = 2;
 
 type PreviewStep = PlanItem & { readonly from: number };

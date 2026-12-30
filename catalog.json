@@ -645,7 +645,7 @@
       "pluginName": "rcarmo.plan",
       "packageName": "@rcarmo/pi-roam-plugin-plan",
       "title": "Plan",
-      "version": "1.0.2",
+      "version": "1.1.1",
       "description": "Session Plan checklist side-pane, 3-state read/write/edit/patch/update agent tools, and prefix-preserving context snapshots.",
       "icon": "view_agenda",
       "iconSvg": "plugins/plan/icon.svg",

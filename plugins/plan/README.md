@@ -27,6 +27,14 @@ Switching tabs keeps your draft. An agent’s close request skips panes with uns
 
 You can also run **Open plan pane** from `Cmd+K` or `Ctrl+K`. To hide the pane from session menus, turn off **Enable plan pane** in **Your preferences → Plan**.
 
+## Review a change of order
+
+In **Edit**, move two to six consecutive top-level task lines into a different order. **Review order** appears only if you move complete `- [ ]`, `- [-]` or `- [x]` lines with distinct titles of up to 120 characters. Leave all other text, spacing and markers unchanged. Tasks with attached notes or children are not eligible.
+
+Compare **Current** with **Proposed**, select **Draft order** or **Saved order**, then choose **Use in draft**. Restoring the saved order is one undoable edit. Neither choice saves or sends anything. Use **Done** or **Save and send** separately.
+
+The review closes if you edit the draft, the shared revision changes, you lose Send access or a save starts. Closing the review does not discard the draft.
+
 ## How the agent follows the checklist
 
 The pane and Code Mode tools share a session document (`rcarmo.plan.session`). The checklist survives restarts and stays available when Pi Roam compacts a long conversation. The worker keeps the system instructions fixed. It appends the checklist when it differs from the last one the agent can see, even if you have restored an earlier version. If a reset or compaction removes the checklist, the worker adds it once to the new conversation history. This lets providers reuse the unchanged prompt prefix.

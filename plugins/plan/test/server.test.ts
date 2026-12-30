@@ -49,7 +49,38 @@ import {
 	toggleChecklistItemStatus,
 	updatePlanArgsToMarkdown,
 } from "../contract.ts";
+import { reviewableOrder } from "../markdown.ts";
 import { SessionPlanDoc } from "../worker.ts";
+
+it("reviews only a contiguous permutation of unique complete task lines", () => {
+	const a = "- [x] Read";
+	const b = "- [-] Check output";
+	const current = [a, b].join("\n");
+	const proposed = [b, a].join("\n");
+	const prefix = "# Work\n\n- [ ] Prepare\n";
+	const plan = (run: string) => `${prefix + run}\n\nNote\n`;
+	assert.deepEqual(reviewableOrder(plan(current), plan(proposed)), {
+		from: prefix.length,
+		to: prefix.length + current.length,
+		first: 2,
+		current: [a, b],
+		proposed: [b, a],
+	});
+	for (const [saved, draft] of [
+		[current, current],
+		[plan(current), plan(proposed).replace("Note", "Edit")],
+		[current, proposed.replace("Read", "Save")],
+		[current, proposed.replace("[x]", "[ ]")],
+		[current, `${proposed}\n`],
+		[`${a}\n${current}`, `${a}\n${proposed}`],
+		[`${a}\n\n${b}`, `${b}\n\n${a}`],
+		...["\n  attached note", "\n  - [ ] Child", "\ncontinuation"].map((tail) => [current + tail, proposed + tail]),
+		[`\`\`\`\n${current}\n\`\`\``, `\`\`\`\n${proposed}\n\`\`\``],
+		[`- Parent\n  ${current.replace("\n", "\n  ")}`, `- Parent\n  ${proposed.replace("\n", "\n  ")}`],
+	] as const) {
+		assert.equal(reviewableOrder(saved!, draft!), undefined, draft);
+	}
+});
 
 it("normalizes 3-state checklists, enforces at most one in_progress step, and applies edit/patch/update/toggle", () => {
 	const parsedDefault = parsePlanMarkdown(DEFAULT_PLAN);

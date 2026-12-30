@@ -1,8 +1,12 @@
 # Changelog
 
-## [1.0.2] - 2026-12-30
+## [1.1.1] - 2026-12-30
 
 - Keep embedded code fences inside submitted checklists. Refresh the pane when a replacement plan has the same revision but different content.
+
+## [1.1.0] - 2026-12-30
+
+- Compare a short task reorder with the saved plan. Keep the draft order or restore the saved order in one undoable edit. Neither choice saves or sends the plan.
 
 ## [1.0.1] - 2026-12-30
 

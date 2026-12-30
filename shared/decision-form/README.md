@@ -1,6 +1,6 @@
 # Decision form
 
-`DecisionForm` asks a person one to six questions with choices, notes and suggestions, and returns a projected answer only when they press Send. It owns no permissions, storage, network calls or delivery. The caller supplies the draft, the status and what happens on submit, defer or decline.
+`DecisionForm` asks a person one to six questions with choices, notes and suggestions, and returns a projected answer when they submit the form. It owns no permissions, storage, network calls or delivery. The caller supplies the draft, the status and what happens on submit, defer or decline.
 
 Adapted from [pasevin/kurowire v0.16.1](https://github.com/pasevin/kurowire/tree/869974225e197ad592db5c8f6eea120a32da1650) (MIT; notice in [`../kurowire-MIT.txt`](../kurowire-MIT.txt)). See [Source and changes](#source-and-changes).
 
@@ -24,6 +24,7 @@ const [reply, setReply] = useState(EMPTY_REPLY);          // private to this vie
 
 - **Compact and full.** `full` shows the heading, numbers and a "to all of it" field when several questions are open. `compact` shows only the questions.
 - **Rows.** Single or multiple choice as pressed buttons over native controls, optional notes in one's own words, `because` text, and a mark where an option is suggested.
+- **Choices only.** Set `choicesOnly` when every question has predefined choices and no free-text answer is supported. This hides both kinds of text field and excludes their contents from submission. Supply the local action name through `labels.send`.
 - **Suggestions** fill only questions nothing was said to, and only open ones. They never overwrite an answer and never send.
 - **Defer and decline.** Each button appears only if its callback is given. Defer leaves the item open. Decline is an explicit, separate choice. `declineText` says that it is neither a yes nor a no. Neither counts as consent.
 - **Keys.** A number picks, Enter goes on, a letter begins one's own words, Ctrl/⌘+Enter sends and Escape gives the keys back. Keys the form handles don't reach a parent such as a composer.
@@ -67,6 +68,6 @@ The excerpts retain the MIT notice and their original function bodies. The adapt
 
 ## Plan and Goals integration
 
-The catalogue has two synthetic specimens. No plugin uses this form yet. Plan can already publish a person’s reviewed checklist through its existing revision-checked save or native submission. It has no proposal record containing alternative orders. Goals can already record or clear a blocker through its existing checkpoint and goal controls. Its blocked state has no structured choices from the agent. Neither current path delivers a private choice back to a later agent turn.
+[Plan](../../plugins/plan/order-review.tsx) compares the person’s unsaved task order with the shared revision they started editing. **Use in draft** keeps the draft order or restores the saved order locally. Only the existing save and submission actions publish changes. The review closes on a draft or revision change, loss of write access or a pending save.
 
-Before adoption, agree on who creates the proposal, where a private answer goes and how the person reviews the resulting edit. Plan should still require its normal save or submission; Goals should still require its normal resume or checkpoint. Do not add a tool, durable delivery path or permission change without a design decision.
+The two catalogue examples use synthetic data. Goals does not use this form. Its blocker has no structured choices or answer delivery path.

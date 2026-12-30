@@ -29,6 +29,7 @@ it("uses Kurowire’s row keys and focus without sending hidden values or changi
 					Change review
 				</button>
 				<DecisionForm
+					choicesOnly={limited}
 					decision={CHECKLIST}
 					labels={labels}
 					{...(limited ? { left: ["first"] } : {})}
@@ -38,7 +39,17 @@ it("uses Kurowire’s row keys and focus without sending hidden values or changi
 						outgoing.push(reply);
 						setPending(true);
 					}}
-					reply={reply}
+					reply={
+						limited
+							? {
+									...reply,
+									each: {
+										...reply.each,
+										first: { picks: reply.each.first?.picks ?? [], words: "Hidden note" },
+									},
+								}
+							: reply
+					}
 					status={{ kind: pending ? "pending" : "open" }}
 				/>
 			</div>
@@ -74,6 +85,8 @@ it("uses Kurowire’s row keys and focus without sending hidden values or changi
 	assert.equal(form.querySelector("[data-decision-general]") === null, true);
 	const remaining = row("first").querySelector<HTMLInputElement>("input")!;
 	remaining.focus();
+	press(remaining, "A");
+	assert.ok(!form.querySelector("textarea"), "choices-only rows cannot reveal a hidden note");
 	press(remaining, "Enter");
 	assert.equal(document.activeElement === form.querySelector("[data-kurowire-send]"), true);
 	assert.deepEqual(outgoing, [], "a partial multi-question decision still requires explicit Send");
@@ -90,4 +103,41 @@ it("uses Kurowire’s row keys and focus without sending hidden values or changi
 	await page.user.click(change);
 	assert.equal(form.querySelector<HTMLTextAreaElement>("[data-decision-general] textarea")?.value, initial.all);
 	assert.equal(row("name").querySelector("textarea")?.value, initial.each.name?.words);
+});
+
+it("suggests only unpicked choices and retains hidden notes in the private draft", async () => {
+	const page = await componentPage({ builtIns: [] });
+	const initial: Reply = {
+		each: { first: { picks: [], words: "Private note" }, also: { picks: ["Announcement"], words: "Keep me" } },
+		all: "Private general answer",
+	};
+	const updates: Reply[] = [];
+	const outgoing: SubmittedReply[] = [];
+	function Fixture() {
+		const [reply, setReply] = useState(initial);
+		return (
+			<DecisionForm
+				choicesOnly
+				decision={CHECKLIST}
+				labels={labels}
+				left={["first", "also"]}
+				onReply={(value) => {
+					updates.push(value);
+					setReply(value);
+				}}
+				onSubmit={(value) => outgoing.push(value)}
+				reply={reply}
+				status={{ kind: "open" }}
+			/>
+		);
+	}
+	page.render(<Fixture />);
+	await page.user.click(await page.screen.findByRole("button", { name: "Rest as suggested" }));
+	assert.deepEqual(updates, [
+		{ ...initial, each: { ...initial.each, first: { picks: ["Run the tests"], words: "Private note" } } },
+	]);
+	await page.user.click(page.screen.getByRole("button", { name: "Send" }));
+	assert.deepEqual(outgoing, [
+		{ each: { first: { picks: ["Run the tests"], words: "" }, also: { picks: ["Announcement"], words: "" } } },
+	]);
 });

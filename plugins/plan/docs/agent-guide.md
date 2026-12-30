@@ -18,6 +18,10 @@ return tools.rcarmo__plan__patch({
 
 Batch `add`, `update` or `remove` operations by unique text or 1-based index. Keep at most one `in_progress` step; others are `pending` or `completed`. `patch` skips fenced code and quoted examples. It puts a sibling after the anchor’s notes and children, and refuses to remove a task with attached content. Use `rcarmo__plan__edit` to move or remove that content explicitly. Send at most 256 patches or edits per call. On conflict, read again and reconcile before retrying.
 
+## Review order in the pane
+
+Only the person editing a private draft can use **Review order**. The proposal is their own reorder of consecutive task lines. **Use in draft** keeps that order or restores the saved order locally. Tools cannot open the review, supply choices or read the answer. Read the shared plan again after the person saves.
+
 ## Replace or share
 
 Confirm before replacing shared work with `rcarmo__plan__update` (structured steps), `rcarmo__plan__write` (Markdown, up to 64 KiB) or `rcarmo__plan__reset` (five starter items). Pass `expectedRevision` each time. New writes accept up to 512 tasks with 4,000 characters each. Legacy reads retain every status; use the raw Markdown to recover a long label.
