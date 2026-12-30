@@ -11,6 +11,7 @@ import { PageHeadScripts } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { testPlugin } from "@earendil-works/pi-roam/v1/testing";
 import {
+	IgnoreFolderThemesPreference,
 	normaliseHexTint,
 	PalettePreference,
 	resolveThemePreset,
@@ -22,7 +23,7 @@ import {
 import { deriveSemanticVariables, deriveTintVariables, themeContrast } from "../derive.ts";
 
 import { THEME_HEAD_SCRIPT } from "../head-script.ts";
-import { MAX_REMEMBERED_CHARS, REMEMBERED_KEYS, REMEMBERED_VALUE } from "../remembered.ts";
+import { MAX_REMEMBERED_TOTAL_CHARS, REMEMBERED_KEYS, REMEMBERED_VALUE } from "../remembered.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -99,9 +100,19 @@ it("restores only recognised tokens with bounded colour or shadow values before 
 			"--semantic-color-text-secondary": "not a colour",
 		},
 	});
-	run(raw.padEnd(MAX_REMEMBERED_CHARS + 1));
+	run(raw.padEnd(MAX_REMEMBERED_TOTAL_CHARS + 1));
 	assert.deepEqual(restored, {});
 	run(raw);
+	assert.deepEqual(restored, { "--semantic-color-text-primary": "#123456" });
+	// Version 2 envelope: head script paints the personal entry only, never a folder entry.
+	for (const key of Object.keys(restored)) delete (restored as Record<string, string>)[key];
+	run(
+		JSON.stringify({
+			version: 2,
+			personal: JSON.parse(raw),
+			folders: { "ws-1": { vars: { "--semantic-color-text-primary": "#abcdef" } } },
+		}),
+	);
 	assert.deepEqual(restored, { "--semantic-color-text-primary": "#123456" });
 });
 
@@ -121,6 +132,7 @@ it("builds and loads the server facet, registering appearance preferences and th
 		assert.equal(declared.get(PalettePreference.name)?.value.default, "default");
 		assert.equal(declared.get(StripedTablesPreference.name)?.value.default, false);
 		assert.equal(declared.get(TintPreference.name)?.value.default, "");
+		assert.equal(declared.get(IgnoreFolderThemesPreference.name)?.value.default, false);
 
 		assert.equal(readPreferenceValue(PalettePreference, { version: 1, value: "dracula" }), "dracula");
 		assert.equal(readPreferenceValue(PalettePreference, { version: 1, value: "invalid" }), "default");

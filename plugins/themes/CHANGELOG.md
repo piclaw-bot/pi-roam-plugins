@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0] - 2026-12-30
+
+- Add editable theme Things (`rcarmo.themes.theme`): duplicate any built-in palette into a folder, edit its tokens (surfaces, text, accent, status, code, syntax, terminal) in a pane with colour pickers, light/dark/auto variants, live and in-folder preview, WCAG/APCA contrast readouts, reset/diff against the base, and plain-JSON export/import. The nearest active theme themes its folder and below; move the Thing to reassign it, Disable here opts a subtree out, and one active theme per folder is enforced server-side.
+- Add the **Always use my palette** preference (off by default) to ignore folder themes personally, an **Open folder theme…** command, and folder themes in the gallery.
+- Extend `rcarmo__themes__catalog__list` with folder themes visible from the session (name, mode and active only). Agents still cannot make, edit or activate themes.
+- Remembered colours gain a versioned per-folder cache; existing personal palettes are unchanged until a folder theme is placed.
+
 ## [0.1.8] - 2026-12-26
 
 - Add an agent guide for `rcarmo.themes:agent-guide` in Pi Roam’s built-in Docs.

@@ -1,14 +1,30 @@
 # Themes
 
-Choose a colour palette for Pi Roam’s interface, code highlighting and terminals. To change only the accent colour, apply a tint to the default appearance.
+Choose a colour palette for Pi Roam’s interface, code highlighting and terminals. To change only the accent colour, apply a tint to the default appearance. Or make an editable theme Thing in a folder: it themes that folder and everything below it, for everyone there.
 
 [![Themes preferences with the Default palette selected, accent swatches and filters for dark, light and automatic palettes.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/themes-dialog.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/themes-dialog.png)
 
 ## Choose a palette
 
-Open **Your preferences → Themes** or run **Open theme gallery…** from `Cmd+K` or `Ctrl+K`. Search the 56 palettes by name or ID, then select a swatch. If you know the name, run **Choose colour palette…** to switch directly. Agents can list palettes and accent swatches with `rcarmo__themes__catalog__list` in Code Mode.
+Open **Your preferences → Themes** or run **Open theme gallery…** from `Cmd+K` or `Ctrl+K`. Search the 56 palettes by name or ID, then select a swatch. If you know the name, run **Choose colour palette…** to switch directly. Agents can list palettes, accent swatches and visible folder themes (names and mode only) with `rcarmo__themes__catalog__list` in Code Mode.
 
 **Light** and **Dark** filter the gallery to palettes with a fixed appearance. **Auto** lists palettes such as Default, GitHub and Solarized that follow Pi Roam’s appearance setting. If Pi Roam follows the system, those palettes switch when the system changes.
+
+## Folder themes
+
+A theme Thing (`rcarmo.themes.theme`) lives in a folder and applies to that folder and below. Assignment is location: **move the Thing to another folder to reassign it**, and moving a folder carries its theme with it. The nearest active theme wins; a folder can hold a library of inactive themes, with exactly one active at a time (activating one deactivates its siblings in that folder). **Disable here** on a theme Thing opts that subtree out, falling through to the next ancestor theme and then your personal palette.
+
+To make one, open the gallery in the folder and choose **Duplicate as theme Thing** on any palette, or make a Theme from the folder’s New sheet (it starts as Default, auto). Duplicates are copies: editing a built-in in a later plugin version never changes your theme, and the editor shows how your copy differs from its base.
+
+Precedence is folder theme, then your personal palette/tint, then Default. If you would rather always see your own palette, turn on **Always use my palette** in **Your preferences → Themes** (off by default). A theme’s striped-tables setting can follow your preference, or force stripes on or off in its folder; glow is a theme property too.
+
+Everyone present in the folder sees the folder theme — appearance is public there — but only people with the Edit theme tick (Editor in the folder) can change, activate or duplicate it. Agents cannot make, edit or activate themes, and the catalogue tool never exposes colour values. Deleting or archiving the active theme falls back to the ancestor theme or your palette.
+
+## Edit a theme
+
+Open the theme Thing for its editor: token groups (surfaces, text, accent, status, code, syntax, terminal) with a colour picker and hex field per token, light/dark/auto modes with variant tabs, and an explicit **Derive dark from light** (or the reverse) when you want the other variant. The scoped preview and **Preview in this folder** show the draft live; preview never persists and reverts when you turn it off or close the editor. Save is revision-fenced, so a second editor’s save prompts a reload instead of overwriting.
+
+Contrast readouts show WCAG ratios and APCA Lc per pair (targets Lc 75 for body text, 60 for labels, 24 for non-text), authored versus derived where derivation lifts a colour. They warn, never block. Reset a token, a group, or everything back to the base palette; duplicate the theme; or export/import plain JSON. Import is validated and size-capped, unknown fields are dropped with a report, and an imported theme never activates itself. VS Code theme JSON is not accepted yet.
 
 ## Adjust the default colours
 
@@ -18,9 +34,9 @@ Under **Default accent tint**, choose a preset or enter a colour such as `#1D9BF
 
 ## How colours apply
 
-When you select a palette, the plugin updates open Ghostty terminals and Pi Roam’s `--semantic-color-*` properties. It adjusts interface text to target a contrast ratio of at least 4.5:1 against its background. Shiki keeps the palette’s original syntax colours.
+When a palette or folder theme applies, the plugin updates open Ghostty terminals and Pi Roam’s `--semantic-color-*` properties. It adjusts interface text to target a contrast ratio of at least 4.5:1 against its background. Shiki keeps the palette’s original syntax colours. Terminal (ANSI) tokens are stored, edited, previewed and exported with the theme; the host has no custom-ANSI surface yet, so terminals repaint from the semantic colours and light/dark scheme.
 
-The browser saves the active colours so it can apply them before the next page paints. To restore Pi Roam’s original colours, choose **Default** and clear any tint.
+The browser saves your personal colours so it can apply them before the next page paints, plus a per-folder cache so returning to a folder paints its theme as soon as the page loads. To restore Pi Roam’s original colours, choose **Default**, clear any tint, and deactivate or move away any folder theme.
 
 ```mermaid
 ---
@@ -32,11 +48,13 @@ flowchart LR
   subgraph Input["Settings"]
     Prefs["`**Preferences**
 Palette or tint`"]
+    Folder["`**Folder theme Thing**
+Nearest active ancestor`"]
     Scheme["`**Pi Roam appearance**
 Light or dark`"]
   end
   Derive["`**Resolve theme**
-4.5:1 UI text contrast`"]
+Folder, then personal, then Default`"]
   subgraph Targets["Browser"]
     UI["`**Pi Roam UI**
 CSS variables`"]
@@ -45,6 +63,7 @@ Shiki and Ghostty`"]
     Head["`**Next page load**
 Saved theme`"]
   end
+  Folder --> Derive
   Prefs --> Derive
   Scheme --> Derive
   Derive --> UI

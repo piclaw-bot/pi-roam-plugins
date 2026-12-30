@@ -1,0 +1,430 @@
+// Editable theme Things (#436): schema/security corpus, nearest-ancestor
+// resolution over generated trees, activation exclusivity, derive parity,
+// contrast anchors, migration, remembered-cache fallback, and RBAC through a
+// real kind server (agents cannot make/configure/activate).
+
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context, type SessionId, until, Workspace } from "@earendil-works/pi-roam/v1";
+import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { WEB_THEME_PRESETS } from "../catalogue.ts";
+import { ThemeKind } from "../contract.ts";
+import { deriveSemanticVariables, themeContrast } from "../derive.ts";
+import { themesPlugin } from "../plugin.ts";
+import {
+	MAX_REMEMBERED_TOTAL_CHARS,
+	REMEMBERED_KEY,
+	readRememberedFolderTheme,
+	readRememberedTheme,
+	writeRememberedTheme,
+} from "../remembered.ts";
+import themesServer from "../server.ts";
+import {
+	activationPlan,
+	apcaLc,
+	contrastPairs,
+	deriveVariant,
+	diffPaths,
+	exportTheme,
+	importTheme,
+	materialisePalette,
+	migrateThemeState,
+	paletteForMode,
+	resolveFolderTheme,
+	type ThemeCandidate,
+	themeStateFromBase,
+	themeStateFromPreset,
+	validateThemeState,
+} from "../theme-state.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+const dracula = () => themeStateFromBase("dracula");
+
+it("materialises every built-in into a valid editable state with derive parity", () => {
+	for (const preset of WEB_THEME_PRESETS) {
+		const state = themeStateFromPreset(preset);
+		const checked = validateThemeState(state);
+		assert.ok(checked.ok, `${preset.id}: ${checked.ok ? "" : checked.error}`);
+		assert.deepEqual(checked.dropped, []);
+		for (const mode of ["light", "dark"] as const) {
+			const original = mode === "light" ? preset.light : preset.dark;
+			const editable = paletteForMode(state, mode);
+			if (!original) {
+				assert.equal(editable, null, `${preset.id} has no ${mode}`);
+				continue;
+			}
+			assert.ok(editable);
+			// Thing palette derives the same semantic vars as the built-in,
+			// except where materialisation filled a token derivation would have
+			// defaulted identically (bgHover/accentHover/warning/code/syntax).
+			const derivedEditable = deriveSemanticVariables(editable, mode);
+			const derivedOriginal = deriveSemanticVariables(original, mode);
+			// The one catalogue alpha colour (bearded-arc punctuation) is composited
+			// to #rrggbb on duplicate; every other var must match byte-for-byte.
+			for (const [key, value] of Object.entries(derivedOriginal)) {
+				if (/^#[0-9a-f]{8}$/i.test(value)) continue;
+				assert.equal(derivedEditable[key], value, `${preset.id} ${mode} ${key} derive parity`);
+			}
+		}
+	}
+});
+
+it("rejects CSS-injection and malformed payloads, drops unknown fields with a report", () => {
+	const good = dracula();
+	const payloads: [string, unknown][] = [
+		["url()", { ...good, dark: { ...good.dark!, accent: "url(https://evil.example/x)" } }],
+		["expression()", { ...good, dark: { ...good.dark!, accent: "expression(alert(1))" } }],
+		["var()", { ...good, dark: { ...good.dark!, accent: "var(--semantic-color-text-primary)" } }],
+		["gradient", { ...good, dark: { ...good.dark!, bgPrimary: "linear-gradient(red,blue)" } }],
+		["font name", { ...good, dark: { ...good.dark!, textPrimary: "Comic Sans MS" } }],
+		["short hex", { ...good, dark: { ...good.dark!, accent: "#abc" } }],
+		["alpha hex", { ...good, dark: { ...good.dark!, accent: "#aabbccdd" } }],
+		["named colour", { ...good, dark: { ...good.dark!, accent: "rebeccapurple" } }],
+		[
+			"unknown syntax role value",
+			{ ...good, dark: { ...good.dark!, syntax: { ...good.dark!.syntax, keyword: "red" } } },
+		],
+		["missing variant", { ...good, mode: "auto", light: null }],
+		["bad mode", { ...good, mode: "sepia" }],
+		["bad base", { ...good, base: "not-a-palette" }],
+		["negative revision", { ...good, revision: -1 }],
+		["striped not tri-state", { ...good, stripedTables: "yes" }],
+	];
+	for (const [label, payload] of payloads) {
+		const result = validateThemeState(payload);
+		assert.equal(result.ok, false, label);
+		if (!label.includes("revision")) {
+			const imported = importTheme(JSON.stringify({ kind: "rcarmo.themes.theme", version: 1, theme: payload }));
+			assert.equal(imported.ok, false, `import ${label}`);
+		}
+	}
+	// Unknown fields (incl. prototype-pollution keys) are dropped, never assigned.
+	const polluted = JSON.parse(
+		`{"__proto__":{"polluted":true},${JSON.stringify({ ...good, extra: 1, dark: { ...good.dark, bogus: "#123456", syntax: { ...good.dark!.syntax, evil: "#123456" } } }).slice(1)}`,
+	) as Record<string, unknown>;
+	const checked = validateThemeState(polluted);
+	assert.ok(checked.ok);
+	assert.ok(checked.dropped.includes("extra"));
+	assert.ok(checked.dropped.includes("__proto__"));
+	assert.ok(checked.dropped.includes("dark.bogus"));
+	assert.ok(checked.dropped.includes("dark.syntax.evil"));
+	assert.equal(({} as Record<string, unknown>).polluted, undefined);
+	// Oversized import refused before parsing.
+	assert.equal(importTheme(" ".repeat(70 * 1024)).ok, false);
+	assert.equal(importTheme("not json").ok, false);
+	assert.equal(importTheme(JSON.stringify({ kind: "other", version: 1, theme: good })).ok, false);
+});
+
+it("export/import round-trips and never auto-activates", () => {
+	const state = { ...dracula(), active: true, revision: 7, glow: true, stripedTables: true as boolean | null };
+	const text = exportTheme(state, "My Dracula");
+	assert.ok(!text.includes('"active"'));
+	const imported = importTheme(text);
+	assert.ok(imported.ok);
+	assert.equal(imported.name, "My Dracula");
+	assert.equal(imported.state.active, false);
+	assert.equal(imported.state.revision, 0);
+	assert.deepEqual(imported.state.dark, state.dark);
+	assert.equal(imported.state.stripedTables, true);
+});
+
+it("resolves nearest ancestor over generated trees", () => {
+	// Deterministic generator: levels, hidden/not-let-in/archived/inactive mixes.
+	let seed = 436;
+	const rand = () => {
+		seed = (seed * 1103515245 + 12345) % 2147483648;
+		return seed / 2147483648;
+	};
+	for (let trial = 0; trial < 300; trial++) {
+		const candidates: ThemeCandidate[] = [];
+		const count = 1 + Math.floor(rand() * 12);
+		for (let i = 0; i < count; i++) {
+			candidates.push({
+				thing: `thing-${i}`,
+				name: `Theme ${i}`,
+				level: Math.floor(rand() * 5),
+				hidden: rand() < 0.25,
+				letIn: rand() < 0.8,
+				archived: rand() < 0.15,
+				state: { ...dracula(), active: rand() < 0.6, updatedAt: Math.floor(rand() * 1000) },
+			});
+		}
+		const winner = resolveFolderTheme(candidates);
+		const eligible = candidates.filter((c) => c.letIn && !c.hidden && !c.archived && c.state?.active);
+		if (eligible.length === 0) {
+			assert.equal(winner, null, `trial ${trial}`);
+			continue;
+		}
+		assert.ok(winner);
+		assert.equal(winner.level, Math.max(...eligible.map((c) => c.level)), `trial ${trial} nearest`);
+		assert.ok(winner.letIn && !winner.hidden && !winner.archived && winner.state?.active);
+		// Deterministic under permutation.
+		assert.equal(resolveFolderTheme([...candidates].reverse())?.thing, winner.thing);
+	}
+	// Disable here: hidden nearest falls through to the ancestor.
+	const ancestor: ThemeCandidate = {
+		thing: "a",
+		name: "A",
+		level: 1,
+		hidden: false,
+		letIn: true,
+		state: { ...dracula(), active: true },
+	};
+	const hiddenNearest: ThemeCandidate = { ...ancestor, thing: "b", level: 3, hidden: true };
+	assert.equal(resolveFolderTheme([ancestor, hiddenNearest])?.thing, "a");
+	assert.equal(resolveFolderTheme([{ ...ancestor, letIn: false }]), null);
+});
+
+it("activation plan deactivates only active siblings", () => {
+	const siblings = [
+		{ thing: "a", state: { ...dracula(), active: true } },
+		{ thing: "b", state: { ...dracula(), active: false } },
+		{ thing: "c", state: { ...dracula(), active: true } },
+		{ thing: "d", state: null },
+	];
+	assert.deepEqual(activationPlan(siblings, "b"), ["a", "c"]);
+	assert.deepEqual(activationPlan(siblings, "a"), ["c"]);
+});
+
+it("contrast anchors: APCA Lc and WCAG pairs, authored vs derived", () => {
+	assert.ok(Math.abs(apcaLc("#000000", "#ffffff") - 106.0) < 0.6);
+	assert.ok(Math.abs(apcaLc("#ffffff", "#000000") + 107.9) < 0.6);
+	assert.ok(Math.abs(apcaLc("#888888", "#ffffff") - 63.1) < 0.6);
+	assert.equal(apcaLc("#808080", "#808080"), 0);
+	assert.ok(Math.abs(themeContrast("#000000", "#ffffff") - 21) < 0.01);
+	const palette = materialisePalette(
+		{ ...WEB_THEME_PRESETS.find((p) => p.id === "dracula")!.dark!, textPrimary: "#44475a" },
+		"dark",
+	);
+	const pairs = contrastPairs(palette, "dark");
+	const primary = pairs[0]!;
+	assert.equal(primary.foreground, "#44475a");
+	assert.notEqual(primary.derivedForeground, primary.foreground, "derivation lifts authored text");
+	assert.ok(primary.derivedWcag >= 4.5);
+	assert.ok(pairs.every((pair) => [75, 60, 24].includes(pair.targetLc)));
+});
+
+it("derive dark from light inverts lightness and stays valid; diff/reset vs base", () => {
+	const light = themeStateFromBase("github").light!;
+	const derived = deriveVariant(light);
+	const checked = validateThemeState({ ...themeStateFromBase("github"), dark: derived, mode: "auto" });
+	assert.ok(checked.ok);
+	assert.ok(themeContrast(derived.bgPrimary, "#000000") < themeContrast(light.bgPrimary, "#000000"));
+	const edited = { ...dracula(), dark: { ...dracula().dark!, accent: "#123456" } };
+	assert.deepEqual(diffPaths(edited, "dark"), ["accent"]);
+});
+
+it("migration reconstructs v1, drops unknown, fails closed on newer", () => {
+	const state = dracula();
+	const migrated = migrateThemeState({ ...state, futureField: "#fff" }, 1);
+	assert.deepEqual(migrated, state);
+	assert.throws(() => migrateThemeState(state, 2), /Unrecognised theme state version 2/);
+	assert.throws(() => migrateThemeState({ nope: true }, 1), /Unrecognised theme state/);
+});
+
+it("remembered cache: v1 reads, v2 folder entries validate, newer/oversized fall back", () => {
+	const store = new Map<string, string>();
+	(globalThis as Record<string, unknown>).localStorage = {
+		getItem: (key: string) => store.get(key) ?? null,
+		setItem: (key: string, value: string) => store.set(key, value),
+		removeItem: (key: string) => store.delete(key),
+	};
+	try {
+		// v1 personal entry still reads; no folder entry.
+		store.set(REMEMBERED_KEY, JSON.stringify({ palette: "dracula", tint: "", stripedTables: true, vars: {} }));
+		assert.equal(readRememberedTheme().palette, "dracula");
+		assert.equal(readRememberedFolderTheme("ws-1"), null);
+		// Write v2 with a folder entry; other folders do not see it.
+		writeRememberedTheme(
+			{
+				palette: "dracula",
+				tint: "",
+				stripedTables: false,
+				explicitScheme: "dark",
+				themeColor: "#282a36",
+				vars: {},
+			},
+			{
+				workspace: "ws-1",
+				entry: {
+					thing: "thing-1",
+					name: "Folder",
+					mode: "dark",
+					glow: false,
+					stripedTables: true,
+					explicitScheme: "dark",
+					themeColor: "#282a36",
+					vars: { "--semantic-color-background-canvas": "#282a36", "--evil": "url(x)" },
+					updatedAt: 10,
+				},
+			},
+		);
+		const entry = readRememberedFolderTheme("ws-1");
+		assert.equal(entry?.thing, "thing-1");
+		assert.deepEqual(Object.keys(entry!.vars), ["--semantic-color-background-canvas"]);
+		assert.equal(readRememberedFolderTheme("ws-2"), null);
+		// Clearing removes only that folder.
+		writeRememberedTheme(readRememberedTheme(), { workspace: "ws-1", entry: null });
+		assert.equal(readRememberedFolderTheme("ws-1"), null);
+		// Newer version and oversized entries fall back to defaults.
+		store.set(REMEMBERED_KEY, JSON.stringify({ version: 99, personal: { palette: "dracula" }, folders: {} }));
+		assert.equal(readRememberedTheme().palette, "default");
+		store.set(REMEMBERED_KEY, "x".repeat(MAX_REMEMBERED_TOTAL_CHARS + 1));
+		assert.equal(readRememberedTheme().palette, "default");
+		// Malformed folder entries are ignored, personal survives.
+		store.set(
+			REMEMBERED_KEY,
+			JSON.stringify({
+				version: 2,
+				personal: { palette: "nord", tint: "", stripedTables: false, vars: {} },
+				folders: {
+					"ws-1": { thing: "t", mode: "sepia", vars: { "--semantic-color-background-canvas": "#000000" } },
+				},
+			}),
+		);
+		assert.equal(readRememberedTheme().palette, "nord");
+		assert.equal(readRememberedFolderTheme("ws-1"), null);
+	} finally {
+		delete (globalThis as Record<string, unknown>).localStorage;
+	}
+});
+
+// --- Kind server: RBAC + exclusivity -------------------------------------------
+
+let k: KindServer<typeof ThemeKind>;
+beforeEach(async () => {
+	k = await kindServer({ name: themesPlugin.name, root: ROOT, server: themesServer }, ThemeKind, context);
+});
+afterEach(() => k.close());
+
+it("editor person saves and activates; sibling deactivates; revision fence holds", async () => {
+	const ann = await k.person("Ann");
+	const first = await k.thingIn(k.pi, "First", { base: "dracula" });
+	const second = await k.thingIn(k.pi, "Second", { base: "nord" });
+	await k.holding(ann, k.pi, first, async (ref, ctx) => {
+		await until(ref.theme!, (state) => state.base === "dracula", within("dracula state", ctx));
+		const committed = await ref.setActive!({ active: true, expectedRevision: 0 }, ctx);
+		assert.equal(committed.active, true);
+		// Stale revision is refused.
+		await assert.rejects(ref.save!({ theme: committed, expectedRevision: 0 }, ctx));
+	});
+	await k.holding(ann, k.pi, second, async (ref, ctx) => {
+		await ref.setActive!({ active: true, expectedRevision: 0 }, ctx);
+	});
+	await k.holding(ann, k.pi, first, async (ref, ctx) => {
+		await until(ref.theme!, (state) => state.active === false, within("first deactivated", ctx));
+	});
+});
+
+it("concurrent activations end with exactly one active sibling", async () => {
+	const ann = await k.person("Ann");
+	const bob = await k.person("Bob");
+	const first = await k.thingIn(k.pi, "First", { base: "dracula" });
+	const second = await k.thingIn(k.pi, "Second", { base: "nord" });
+	await Promise.all([
+		k.holding(ann, k.pi, first, async (ref, ctx) => {
+			await ref.setActive!({ active: true, expectedRevision: 0 }, ctx).catch(() => undefined);
+		}),
+		k.holding(bob, k.pi, second, async (ref, ctx) => {
+			await ref.setActive!({ active: true, expectedRevision: 0 }, ctx).catch(() => undefined);
+		}),
+	]);
+	const states: boolean[] = [];
+	for (const thing of [first, second]) {
+		await k.holding(ann, k.pi, thing, async (ref, ctx) => {
+			await until(ref.theme!, () => true, within("state", ctx));
+			states.push(
+				await new Promise<boolean>((resolve) => {
+					void ref.theme!.watch(ctx).then(async (watched) => {
+						resolve(watched.value.active);
+						await watched.stop();
+					});
+				}),
+			);
+		});
+	}
+	assert.equal(states.filter(Boolean).length, 1, `exactly one active, got ${states}`);
+});
+
+it("viewer reads appearance but cannot configure; agent gets summary only", async () => {
+	const ann = await k.person("Ann");
+	const vic = await k.person("Vic");
+	const thing = await k.thingIn(k.pi, "Folder theme", { base: "dracula" });
+	await k.role(k.pi, thing, { kind: "person", person: vic.person }, "viewer");
+	await k.holding(vic, k.pi, thing, async (ref, ctx) => {
+		await until(ref.theme!, (state) => state.base === "dracula", within("viewer reads theme", ctx));
+		assert.equal(ref.save, undefined);
+		assert.equal(ref.setActive, undefined);
+	});
+	const session = "theme-agent-session" as SessionId;
+	await k.role(k.pi, thing, { kind: "agent", session }, "editor");
+	const agent = { kind: "worker", session } as const;
+	const granted = await k.granted(agent, k.pi, thing);
+	assert.ok(granted.includes("summary"), `agent summary granted: ${granted}`);
+	assert.ok(!granted.includes("theme"), `agent must not read values: ${granted}`);
+	assert.ok(!granted.includes("save") && !granted.includes("setActive"), `agent no writes: ${granted}`);
+	await k.holding(agent, k.pi, thing, async (ref, ctx) => {
+		await until(ref.summary!, (summary) => summary.mode === "dark", within("agent summary", ctx));
+		assert.equal(ref.theme, undefined);
+		assert.equal(ref.save, undefined);
+		assert.equal(ref.setActive, undefined);
+	});
+	// The editor person who made it can configure.
+	await k.holding(ann, k.pi, thing, async (ref) => {
+		assert.ok(ref.save && ref.setActive);
+	});
+});
+
+it("agent cannot make a theme Thing; editor person can", async () => {
+	const ann = await k.person("Ann");
+	const vic = await k.person("Vic");
+	await k.role(k.pi, k.pi, { kind: "person", person: vic.person }, "viewer");
+	const session = "theme-maker-session" as SessionId;
+	const workspace = await k.workspace(session);
+	const makeAs = (principal: typeof ann | { kind: "worker"; session: SessionId }, where: typeof k.pi) =>
+		k.host.root(
+			async (call) => {
+				const place = await call.get(Workspace, { workspace: where });
+				await until(place.state, () => true, call);
+				if (place.makeThing === undefined) throw new Error("makeThing not offered");
+				return place.makeThing({ kind: ThemeKind.name, name: "Made theme", input: { base: "nord" } }, call);
+			},
+			context,
+			{ principal },
+		);
+	// Agents are Editors in their session workspace, but make is people-only.
+	await assert.rejects(makeAs({ kind: "worker", session }, workspace));
+	// A Viewer person cannot make one either.
+	await assert.rejects(makeAs(vic, k.pi));
+	const made = await makeAs(ann, k.pi);
+	assert.ok(made.thing);
+});
+
+it("old v1 store reopens: state survives a server reload whole", async () => {
+	const ann = await k.person("Ann");
+	const thing = await k.thingIn(k.pi, "Persisted", { base: "solarized" });
+	await k.holding(ann, k.pi, thing, async (ref, ctx) => {
+		await until(ref.theme!, (state) => state.base === "solarized", within("solarized", ctx));
+		const current = await new Promise<ReturnType<typeof themeStateFromBase>>((resolve) => {
+			void ref.theme!.watch(ctx).then(async (watched) => {
+				resolve(watched.value);
+				await watched.stop();
+			});
+		});
+		await ref.save!(
+			{ theme: { ...current, glow: true, stripedTables: false }, expectedRevision: current.revision },
+			ctx,
+		);
+	});
+	await k.reload();
+	await k.holding(ann, k.pi, thing, async (ref, ctx) => {
+		await until(
+			ref.theme!,
+			(state) =>
+				state.base === "solarized" && state.glow === true && state.stripedTables === false && state.revision === 1,
+			within("reopened v1 state", ctx),
+		);
+	});
+});
