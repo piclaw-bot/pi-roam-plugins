@@ -48,13 +48,9 @@ type Confirmation = {
 	readonly plan: StructuredSessionPlan;
 };
 
-// A revision with the same base text or the same intended result needs no overwrite.
+// A replacement can reuse a revision. Only unchanged base text or an already saved draft is safe.
 function hasDraftConflict(draft: Draft, current: StructuredSessionPlan, markdown = draft.markdown): boolean {
-	return (
-		current.revision !== draft.base.revision &&
-		current.markdown !== draft.base.markdown &&
-		current.markdown !== markdown
-	);
+	return current.markdown !== draft.base.markdown && current.markdown !== markdown;
 }
 
 export function PlanSidePane({ session, conversation, route }: SidePartProps<ConversationKey | undefined>) {
@@ -239,7 +235,12 @@ export function PlanChecklistView({
 		const { kind, plan } = confirmation;
 		const { revision } = plan;
 		const conflictMessage = t(kind === "reset" ? "resetConflict" : "overwriteConflict");
-		if (revision !== currentPlan.revision || (kind === "overwrite" && !draft)) throw new Error(conflictMessage);
+		if (
+			revision !== currentPlan.revision ||
+			plan.markdown !== currentPlan.markdown ||
+			(kind === "overwrite" && !draft)
+		)
+			throw new Error(conflictMessage);
 		setConfirmPending(true);
 		try {
 			const result =

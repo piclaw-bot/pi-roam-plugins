@@ -2,7 +2,7 @@
 
 ## [1.1.1] - 2026-12-30
 
-- Keep embedded code fences inside submitted checklists. Refresh the pane when a replacement plan has the same revision but different content.
+- Keep embedded code fences inside submitted checklists. When the pane receives different text at the same revision, show the replacement, protect conflicting drafts and refuse stale overwrite or reset confirmations.
 
 ## [1.1.0] - 2026-12-30
 

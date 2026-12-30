@@ -451,6 +451,45 @@ it("reviews draft order locally and disarms on edits, lost access or a new revis
 	assert.deepEqual([writes, page.errors], [[], []]);
 });
 
+it("protects a reordered draft and open overwrite sheet when the same revision is replaced", async (t) => {
+	const { page, plan, pushPlanUpdate, writes, submittedRequests } = await openWritablePlan(t);
+	const original = plan();
+	const { view, content } = await openPlanSource(page);
+	const draft = original.markdown.replace(
+		"- [x] Audit `contracts`\n- [-] Build worker tools",
+		"- [-] Build worker tools\n- [x] Audit `contracts`",
+	);
+	view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: draft } });
+	await page.user.click(await page.screen.findByRole("button", { name: "Review order" }));
+	await page.screen.findByRole("radio", { name: "Draft order" });
+	const replacement = structuredPlanDetails({ ...original, markdown: "- [x] Replacement" });
+	pushPlanUpdate(replacement);
+	await waitFor(() => assert.ok(!page.screen.queryByRole("button", { name: "Use in draft" })));
+	const done = page.screen.getByRole<HTMLButtonElement>("button", { name: "Done" });
+	const send = page.screen.getByRole<HTMLButtonElement>("button", { name: "Save and send" });
+	assert.ok(done.disabled && send.disabled);
+	done.click();
+	send.click();
+	assert.match(
+		page.screen.getByRole("alert").textContent ?? "",
+		/shared plan changed\. Your local draft is preserved/,
+	);
+	for (const key of ["s", "Enter"]) fireEvent.keyDown(content, { key, ctrlKey: true, composed: true });
+	assert.equal(view.state.doc.toString(), draft);
+	await page.user.click(page.screen.getByRole("button", { name: "Overwrite remote" }));
+	const sheet = within(await page.screen.findByRole("dialog", { name: "Replace the shared plan?" }));
+	await page.user.click(sheet.getByText("Review shared revision 1"));
+	assert.ok(sheet.getByText(replacement.markdown));
+	assert.equal(plan(), replacement);
+	// The conflict clears when the original returns, but the open sheet still shows the replacement.
+	pushPlanUpdate(original);
+	await waitFor(() => assert.equal(done.disabled, false));
+	await page.user.click(sheet.getByRole("button", { name: "Replace plan" }));
+	await waitFor(() => assert.match(sheet.queryByRole("alert")?.textContent ?? "", /review the latest revision/i));
+	assert.equal(view.state.doc.toString(), draft);
+	assert.deepEqual([writes, submittedRequests, page.errors], [[], [], []]);
+});
+
 it("highlights all three checklist markers as editable syntax and updates them on edit and undo", async (t) => {
 	const { page } = await openWritablePlan(t);
 	const { view, shadow, content } = await openPlanSource(page);
@@ -828,6 +867,19 @@ it("returns focus after Back and prevents a second reset while a retry is pendin
 	assert.deepEqual(resetRevisions, [1, 1]);
 	assertProgress(0, 5, 0);
 	assert.deepEqual(page.errors, []);
+});
+
+it("refuses an open reset confirmation when the checklist changes at the same revision", async (t) => {
+	const { page, reset, resetRevisions, plan, pushPlanUpdate } = await openWritablePlan(t, { viewport: PHONE });
+	await page.user.click(reset);
+	const sheet = within(await page.screen.findByRole("dialog", resetDialog));
+	const replacement = structuredPlanDetails({ ...plan(), markdown: "- [x] Replacement" });
+	pushPlanUpdate(replacement);
+	await waitFor(() => assert.equal(document.querySelector("[data-plan-items]")?.textContent, "Replacement"));
+	await page.user.click(sheet.getByRole("button", { name: "Reset plan" }));
+	await waitFor(() => assert.match(sheet.queryByRole("alert")?.textContent ?? "", /review the updated plan/));
+	assert.equal(plan(), replacement);
+	assert.deepEqual([resetRevisions, page.errors], [[], []]);
 });
 
 it("protects newer revisions during reset and requires a fresh confirmation on a phone", async (t) => {

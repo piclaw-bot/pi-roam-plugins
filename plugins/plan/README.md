@@ -21,7 +21,7 @@ Anyone with read access can follow progress. You need **Send** access to edit th
 - Choose **Send** to ask the agent in the pane’s conversation to continue with the next relevant step. In edit mode, **Save and send** publishes your draft and submits the continuation request together. If the agent is busy, the request can steer its current turn at the next step.
 - To restore the five starter items for everyone, choose **Reset** and confirm the change. Resetting the conversation leaves the plan intact.
 
-Drafts stay in your pane until you save or send them. A newer shared edit can block saving or sending; your draft stays open. Use **Cancel** to discard it or **Overwrite remote** to review and replace the specific shared revision. If another edit lands before confirmation, the replacement is refused.
+Drafts stay in your pane until you save or send them. A newer shared edit can block saving or sending; your draft stays open. Use **Cancel** to discard it or **Overwrite remote** to review and replace the shared plan. If the pane receives a different revision or different Markdown while you confirm an overwrite or reset, cancel and review the plan again. The worker checks only the revision. It cannot detect a replacement with the same revision that the pane has not yet received.
 
 Switching tabs keeps your draft. An agent’s close request skips panes with unsaved edits or a draft being saved. Closing the tab yourself discards the draft.
 
@@ -33,7 +33,7 @@ In **Edit**, move two to six consecutive top-level task lines into a different o
 
 Compare **Current** with **Proposed**, select **Draft order** or **Saved order**, then choose **Use in draft**. Restoring the saved order is one undoable edit. Neither choice saves or sends anything. Use **Done** or **Save and send** separately.
 
-The review closes if you edit the draft, the shared revision changes, you lose Send access or a save starts. Closing the review does not discard the draft.
+The review closes if you edit the draft, the shared revision or text changes, you lose Send access or a save starts. Closing the review does not discard the draft.
 
 ## How the agent follows the checklist
 

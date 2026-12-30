@@ -81,6 +81,8 @@ export const messages = planPlugin.messages({
 		statusSubmitted: "Sent to agent",
 		statusConflict: "The plan changed. Review the latest checklist before trying again.",
 		statusDraftConflict: (base: number, current: number) =>
-			`The shared plan changed from revision ${base} to ${current}. Your local draft is preserved.`,
+			base === current
+				? "The shared plan changed. Your local draft is preserved."
+				: `The shared plan changed from revision ${base} to ${current}. Your local draft is preserved.`,
 	},
 });
