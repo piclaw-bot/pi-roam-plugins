@@ -41,13 +41,23 @@ it("edits a token, saves, activates, previews in folder and rejects bad import",
 
 	// Preview in folder applies the draft to the page and reverts on toggle off.
 	const previewRow = document.querySelector("[data-theme-preview-folder]");
-	const preview = previewRow?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+	const preview = previewRow?.querySelector<HTMLElement>('[role="checkbox"], input[type="checkbox"]');
 	assert.ok(preview !== null && preview !== undefined, "preview checkbox renders");
 	await page.user.click(preview);
-	await waitFor(() => assert.equal(preview.checked, true, "preview toggles on"));
+	await waitFor(() =>
+		assert.ok(
+			preview.getAttribute("aria-checked") === "true" || (preview as HTMLInputElement).checked === true,
+			"preview toggles on",
+		),
+	);
 	await waitFor(() => assert.equal(document.documentElement.dataset.piTheme, "custom"));
 	await page.user.click(preview);
-	await waitFor(() => assert.equal(preview.checked, false, "preview toggles off"));
+	await waitFor(() =>
+		assert.ok(
+			preview.getAttribute("aria-checked") === "false" || (preview as HTMLInputElement).checked === false,
+			"preview toggles off",
+		),
+	);
 
 	// Import of a CSS-injection payload is refused and leaves the draft alone.
 	const importBox = document.querySelector<HTMLTextAreaElement>("[data-theme-import]");
