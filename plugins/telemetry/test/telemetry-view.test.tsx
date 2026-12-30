@@ -550,9 +550,14 @@ it("previews an unsaved draft, keeps it through a refused batch save, and writes
 it("saves OpenTelemetry settings with a write-only header value", async (t) => {
 	const { service, calls } = telemetryFixture();
 	const activePage = await openSettings(t, service);
-	const section = await waitFor(() => settings("ready"));
+	await waitFor(() => settings("ready"));
+	const section = await waitFor(() => {
+		const element = document.querySelector<HTMLElement>("[data-telemetry-otel='ready']");
+		assert.ok(element, "OpenTelemetry settings form");
+		return element;
+	});
 	const ui = within(section);
-	await waitFor(() => assert.match(section.textContent ?? "", /OpenTelemetry export/));
+	assert.match(section.textContent ?? "", /OpenTelemetry export/);
 
 	await activePage.user.type(ui.getByRole("textbox", { name: "OTLP endpoint" }), "https://collector.example:4318");
 	await activePage.user.type(ui.getByRole("textbox", { name: "Collector header name" }), "Authorization");
