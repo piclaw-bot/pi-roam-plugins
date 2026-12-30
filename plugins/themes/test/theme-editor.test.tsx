@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
-import { waitFor } from "@testing-library/dom";
+import { fireEvent, waitFor } from "@testing-library/dom";
 import { ThemeEditorView, ThemeKind } from "../contract.ts";
 import themesWeb from "../web.tsx";
 
@@ -26,8 +26,7 @@ it("edits a token, saves, activates, previews in folder and rejects bad import",
 
 	const accentHex = document.querySelector<HTMLInputElement>('[data-theme-token="accent"] input[aria-label$="hex"]');
 	assert.ok(accentHex !== null);
-	await page.user.clear(accentHex);
-	await page.user.type(accentHex, "#123456");
+	fireEvent.change(accentHex, { target: { value: "#123456" } });
 	const save = document.querySelector<HTMLButtonElement>("[data-theme-save]");
 	assert.ok(save !== null && !save.disabled, "save enabled after edit");
 	await page.user.click(save);
@@ -41,7 +40,8 @@ it("edits a token, saves, activates, previews in folder and rejects bad import",
 	);
 
 	// Preview in folder applies the draft to the page and reverts on toggle off.
-	const preview = await page.screen.findByRole("checkbox", { name: "Preview in this folder" });
+	const preview = document.querySelector<HTMLElement>("[data-theme-preview-folder]");
+	assert.ok(preview !== null);
 	await page.user.click(preview);
 	await waitFor(() => assert.equal(document.documentElement.dataset.piTheme, "custom"));
 	await page.user.click(preview);
@@ -49,7 +49,9 @@ it("edits a token, saves, activates, previews in folder and rejects bad import",
 	// Import of a CSS-injection payload is refused and leaves the draft alone.
 	const importBox = document.querySelector<HTMLTextAreaElement>("[data-theme-import]");
 	assert.ok(importBox !== null);
-	await page.user.type(importBox, '{"theme":{"mode":"dark","dark":{"accent":"url(evil)"}}}');
+	fireEvent.change(importBox, {
+		target: { value: '{"theme":{"mode":"dark","dark":{"accent":"url(evil)"}}}' },
+	});
 	await page.user.click(document.querySelector<HTMLButtonElement>("[data-theme-import-apply]")!);
 	await waitFor(() => assert.ok(document.body.textContent?.includes("must be a #rrggbb colour")));
 	assert.deepEqual(page.errors, []);
