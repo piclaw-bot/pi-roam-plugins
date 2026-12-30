@@ -18,7 +18,7 @@ The nearest available selection applies to the folder and its descendants. **Dis
 
 Moving a theme does not replace the destination folder’s choice. Select it there to use it. The original folder ignores the theme while it is away. Moving it back restores that choice unless someone selected another theme in the meantime. Moving a whole folder keeps its choice.
 
-The gallery marks themes from above as **Inherited**. The editor confirms the home folder before enabling **Save** or activation. Editing or activating one changes it in its original folder. Choose **Duplicate** in the editor to make an inactive copy in the current folder.
+The gallery marks themes from above as **Inherited**. The editor confirms the home folder before enabling **Save** or activation. Editing or activating an inherited theme affects its home folder. If the theme moves before a switch, check the new location and try again. Choose **Duplicate** in the editor to make an inactive copy in the current folder.
 
 To make one, open the gallery in the folder and choose **Duplicate as theme Thing** on any palette, or make a Theme from the folder’s New sheet (it starts as Default, auto). Duplicates are copies: editing a built-in in a later plugin version never changes your theme, and the editor shows how your copy differs from its base.
 

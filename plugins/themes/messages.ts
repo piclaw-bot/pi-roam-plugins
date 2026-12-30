@@ -56,6 +56,7 @@ export const messages = themesPlugin.messages({
 		duplicateThemeName: (label: string) => `${label} theme`,
 		copyThemeName: (label: string) => `${label} copy`,
 		openTheme: "Open",
+		refusedHome: "The theme’s home folder changed. Check its location before trying again.",
 		refusedChanged: "This theme changed since you opened it. Reload before saving.",
 		refusedInvalid: "That theme is not valid.",
 		refusedAccess:

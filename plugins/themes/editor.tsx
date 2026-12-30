@@ -139,7 +139,10 @@ export function ThemeEditor({ held, workspace, thing }: ThingViewProps<typeof Th
 	const toggleActive = () => {
 		if (!home || !configure || conflict || action.pending) return;
 		void action.run(async (ctx) => {
-			const committed = await configure.setActive({ active: !saved.active, expectedRevision: saved.revision }, ctx);
+			const committed = await configure.setActive(
+				{ active: !saved.active, expectedRevision: saved.revision, expectedHome: home.workspace },
+				ctx,
+			);
 			setBase(committed);
 			setDraft(
 				dirty

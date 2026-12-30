@@ -45,7 +45,7 @@ const ThemeValue = themesPlugin.thingValue(ThemeKind, "state", {
 	migrate: migrateThemeState,
 });
 
-const refused = (key: "refusedChanged" | "refusedInvalid" | "refusedAccess", detail: string) =>
+const refused = (key: "refusedChanged" | "refusedInvalid" | "refusedAccess" | "refusedHome", detail: string) =>
 	invalid("args", `rcarmo.themes: ${detail}`, { message: messages.message(key) });
 
 // Keep the v1 revision fence across both saves and switches. The per-Thing
@@ -155,6 +155,7 @@ export default defineFacet((host, self) => {
 	// Share the revision fence between the palette and selection writers.
 	const pending = new Map<WorkspaceId, Promise<unknown>>();
 	thingServer(host, ThemeKind, {
+		accepts: { 1: { methods: { setActive: { args: (old) => old } } } },
 		values: [ThemeValue],
 		making: async ({ thing, input }, ctx) => {
 			// Copy-on-duplicate: from a built-in, from a copied theme (forced
@@ -175,7 +176,7 @@ export default defineFacet((host, self) => {
 		workspaceGone: async (home, ctx) => {
 			await (await ctx.get(Store, {})).drop({ home }, ctx);
 		},
-		implement: ({ thing, self: thingSelf }) => {
+		implement: ({ thing, workspace, self: thingSelf }) => {
 			const value = ThemeValue.at(thingSelf, thing);
 			const store = thingSelf.get(Store, {});
 			const place = thingSelf.get(ThingPlace, { thing });
@@ -190,11 +191,13 @@ export default defineFacet((host, self) => {
 				expectedRevision: number,
 				ctx: Ctx<PiRoamPrincipal>,
 				operation: ThemeThingState | boolean,
+				expectedHome?: WorkspaceId,
 			) => {
 				if (ctx.principal?.kind !== "person") throw refused("refusedInvalid", "people only");
 				const by = ctx.principal.person;
 				const home = place.workspace.value;
-				if (!home) throw refused("refusedChanged", "no theme home");
+				if (!home || (expectedHome !== undefined && home !== expectedHome))
+					throw refused("refusedHome", "theme home changed");
 				const run = async () => {
 					ctx.abortSignal?.throwIfAborted();
 					if (
@@ -235,7 +238,8 @@ export default defineFacet((host, self) => {
 					if (!checked.ok) throw refused("refusedInvalid", checked.error);
 					return write(expectedRevision, ctx, checked.state);
 				},
-				setActive: ({ active, expectedRevision }, ctx) => write(expectedRevision, ctx, active),
+				setActive: ({ active, expectedRevision, expectedHome }, ctx) =>
+					write(expectedRevision, ctx, active, expectedHome ?? workspace),
 			};
 		},
 	});

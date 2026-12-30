@@ -16,6 +16,8 @@ A theme Thing stores colour tokens only. Every value is schema-validated as `#rr
 
 Plugin `rcarmo.themes`, kind `theme` (`rcarmo.themes.theme`), the `state` thing value, preference names (`palette`, `tint`, `striped-tables`, `ignore-folder-themes`) and the version-1 theme state shape are keys in stored rows. Renaming any of them orphans existing themes instead of moving them. State is versioned from v1 with explicit-reconstruction migration: unknown fields are dropped, malformed or newer data fails closed, saves copy the whole state and are revision-fenced. Base palettes are copy-on-duplicate, so catalogue changes in a plugin upgrade never mutate stored themes.
 
+The v2 Thing contract changes only `setActive`. The editor sends the displayed home folder as `expectedHome` for both activation and deactivation. The server rejects a mismatch before queuing the switch. Requests without that field, including v1 requests, can only change a theme local to the workspace where the caller holds it. To switch an inherited theme in an older editor, open it in its home folder.
+
 The server stores one selected Thing ID per folder in the private `selections` document. A choice applies only while the Thing lives there. The same transaction records revision increments for both affected themes. The public `active` field comes from the selection, never from saved or imported colours. The server checks live placement and permissions again at the selection commit. Pi stores moves and role changes separately, so these checks cannot lock an overlapping host transaction.
 
 Only people testing unmerged builds of PR #440 need to reselect themes once. Their v1 colour values remain available. Released personal palettes and tints do not need a migration.

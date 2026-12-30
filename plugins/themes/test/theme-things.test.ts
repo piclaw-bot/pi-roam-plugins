@@ -20,7 +20,7 @@ import {
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { WEB_THEME_PRESETS } from "../catalogue.ts";
-import { ThemeKind, ThemeStateSchema } from "../contract.ts";
+import { ThemeKind, ThemeKindV1, ThemeStateSchema } from "../contract.ts";
 import { deriveSemanticVariables, themeContrast } from "../derive.ts";
 import { themesPlugin } from "../plugin.ts";
 import {
@@ -333,6 +333,59 @@ it("editor person saves and activates; sibling deactivates; revision fence holds
 	});
 });
 
+it("rejects the old displayed home after a completed move even at the same revision", async () => {
+	const ann = await k.person("Ann");
+	const child = await k.workspace("intermediate" as SessionId);
+	const leaf = await k.workspace("viewed" as SessionId);
+	await k.things.moveWorkspace({ workspace: leaf, parent: k.pi, to: child }, context);
+	const first = await k.thingIn(child, "Selected");
+	const thing = await k.thingIn(k.pi, "Inherited");
+	const selected = await k.holding(ann, child, first, (ref, ctx) =>
+		ref.setActive!({ active: true, expectedRevision: 0 }, ctx),
+	);
+	await k.things.setSwitch({ workspace: child, item: { kind: "thing", thing }, shown: true }, context);
+	await k.things.setSwitch({ workspace: leaf, item: { kind: "thing", thing }, shown: true }, context);
+	await k.holding(ann, leaf, thing, async (ref, ctx) => {
+		const displayed = await until(ref.theme!, () => true, ctx);
+		const intent = { active: true, expectedRevision: displayed.revision, expectedHome: k.pi };
+		await k.things.move({ from: k.pi, workspace: child, thing }, context);
+		assert.ok(ref.setActive);
+		await assert.rejects(ref.setActive(intent, ctx), /theme home changed/);
+		assert.deepEqual(await until(ref.theme!, () => true, ctx), displayed);
+		await assert.rejects(ref.setActive({ ...intent, expectedHome: leaf }, ctx), /theme home changed/);
+	});
+	await k.holding(ann, child, first, async (ref, ctx) =>
+		assert.deepEqual(await until(ref.theme!, () => true, ctx), selected),
+	);
+});
+
+it("accepts legacy local activation but requires an explicit home for inherited themes", async () => {
+	assert.equal(ThemeKindV1.contract.fingerprint, "5212da8eef8c7321");
+	assert.equal(ThemeKind.contract.version, 2);
+	const ann = await k.person("Ann");
+	const child = await k.workspace("legacy-theme" as SessionId);
+	const thing = await k.thingIn(k.pi, "Shared");
+	await k.things.setSwitch({ workspace: child, item: { kind: "thing", thing }, shown: true }, context);
+	await k.host.root(
+		async (ctx) => {
+			const local = await ctx.get(ThemeKindV1.contract, { workspace: k.pi, thing });
+			const inherited = await ctx.get(ThemeKindV1.contract, { workspace: child, thing });
+			const current = await ctx.get(ThemeKind.contract, { workspace: child, thing });
+			assert.ok(local.setActive && inherited.setActive && current.setActive);
+			const selected = await local.setActive({ active: true, expectedRevision: 0 }, ctx);
+			assert.ok(selected.active);
+			const stop = { active: false, expectedRevision: 1 };
+			await assert.rejects(inherited.setActive(stop, ctx), /theme home changed/);
+			assert.deepEqual(await until(inherited.theme!, () => true, ctx), selected);
+			const cleared = await current.setActive({ ...stop, expectedHome: k.pi }, ctx);
+			assert.equal(cleared.active, false);
+			assert.deepEqual(await until(local.theme!, () => true, ctx), cleared);
+		},
+		context,
+		{ principal: ann },
+	);
+});
+
 it("keeps folder choices on move, return and reload; a stale selection never overrides a new one", async () => {
 	const ann = await k.person("Ann");
 	const below = await k.workspace("theme-move" as SessionId);
@@ -550,12 +603,12 @@ it("agent cannot make a theme Thing; editor person can", async () => {
 it("keeps pre-release v1 palettes but does not infer a folder selection from a legacy flag", async () => {
 	const legacy = { ...dracula(), active: true, glow: true, revision: 7 };
 	const old = defineFacet((host) => {
-		const values = themesPlugin.thingValue(ThemeKind, "state", {
+		const values = themesPlugin.thingValue(ThemeKindV1, "state", {
 			version: 1,
 			schema: ThemeStateSchema,
 			empty: dracula(),
 		});
-		thingServer(host, ThemeKind, {
+		thingServer(host, ThemeKindV1, {
 			values: [values],
 			making: async ({ thing }, ctx) => {
 				await values.start(thing, legacy, ctx);

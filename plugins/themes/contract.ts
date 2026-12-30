@@ -20,6 +20,7 @@ import {
 	str,
 	union,
 	viewer,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import {
 	DEFAULT_TINT_OPTIONS,
@@ -139,7 +140,7 @@ export const ThemeEditorView = themesPlugin.view("editor");
  * Editor and carries save/activate. The folder owns its selection, so a
  * moved Thing cannot replace the destination choice. Disable here opts a subtree out.
  */
-export const ThemeKind = themesPlugin.thing("theme", {
+export const ThemeKindV1 = themesPlugin.thing("theme", {
 	version: 1,
 	make: { atLeast: editor, for: "people" },
 	state: { theme: ThemeStateSchema, summary: ThemeSummarySchema },
@@ -166,6 +167,12 @@ export const ThemeKind = themesPlugin.thing("theme", {
 		theme: opt(ThemeStateSchema),
 	}),
 });
+
+// Even an optional argument changes Chord's fingerprint. Keep the v1 wire
+// declaration above; old requests can only act in the reference's workspace.
+export const ThemeKind = ThemeKindV1.evolve((e) =>
+	e.args("setActive", obj({ active: bool(), expectedRevision: int({ min: 0 }), expectedHome: opt(WorkspaceId) })),
+);
 
 export type ThemeThingId = IdOf<typeof ThemeKind>;
 export const ThemeThingId = str<ThemeThingId>({ min: 1, max: 120 });

@@ -167,6 +167,39 @@ it("follows a moved theme from above, respects Disable here and falls back when 
 	assert.deepEqual(page.errors, []);
 });
 
+it("pins the displayed parent when a theme moves before activation reaches the server", async () => {
+	const page = await componentPage({
+		as: "owner",
+		builtIns: ["things", "chrome", "commands", "preferences"],
+		facets: [{ name: "rcarmo.themes", facet: themesWeb }],
+	});
+	const current = await page.make(ThemeKind, { input: { base: "dracula" } });
+	const thing = await page.make(ThemeKind, { input: { base: "github" } });
+	const local = withTicks(
+		await page.host.get(ThemeKind.contract, { workspace: page.team, thing: current }, context),
+		"configure",
+	)!;
+	await local.setActive({ active: true, expectedRevision: 0 }, context);
+	await page.things.move({ from: page.team, workspace: page.pi, thing });
+	await page.things.setSwitch({ workspace: page.team, item: { kind: "thing", thing }, shown: true });
+	page.show(thing, ThemeEditorView);
+	const activate = await page.screen.findByRole("button", { name: "Use in parent folder" });
+	assert.match(document.body.textContent ?? "", /Inherited from Global/);
+	const pending = page.calls.hold(ThemeKind.contract, "setActive");
+	try {
+		await page.user.click(activate);
+		assert.deepEqual((await pending.made).args, [{ active: true, expectedRevision: 0, expectedHome: page.pi }]);
+		await page.things.move({ from: page.pi, workspace: page.team, thing });
+	} finally {
+		pending.release();
+	}
+	await page.loaded();
+	assert.match(document.body.textContent ?? "", /home folder changed/);
+	assert.equal(local.theme.value.active, true);
+	assert.equal(document.querySelector("[data-theme-active]")?.getAttribute("data-theme-active"), "false");
+	assert.deepEqual(page.errors, []);
+});
+
 it("follows clean updates and never rebases a conflicting draft through activation", async () => {
 	const page = await componentPage({
 		as: "editor",
