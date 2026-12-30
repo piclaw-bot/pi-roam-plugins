@@ -29,10 +29,11 @@ const retention = { keepLast: 1, keepDaily: 0, keepWeekly: 0, keepMonthly: 0 };
 async function stageFoundation(root: string, released?: string) {
 	if (released) return copyRelease(root, released, "0.1.0");
 	const plugin = await stagePlugin(root, "restic");
+	// Stage the current manifests as the earliest release, whatever version they carry.
 	for (const name of ["plugin.json", "package.json"]) {
 		const path = join(plugin, name);
 		const manifest = JSON.parse(await readFile(path, "utf8"));
-		assert.equal(manifest.version, "0.3.0");
+		assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 		await writeFile(path, JSON.stringify({ ...manifest, version: "0.1.0" }));
 	}
 	await writeFile(join(plugin, "server.ts"), 'export { default } from "./test/fixtures/foundation-server.ts";\n');

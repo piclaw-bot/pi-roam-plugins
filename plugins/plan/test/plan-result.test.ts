@@ -71,7 +71,8 @@ it("uses top-level Markdown headings and source identities, ignoring headings wi
 	assert.equal(new Set(offsets).size, 6);
 	assert.equal(preview.sections[2]?.steps[0]?.status, "in_progress");
 	assert.deepEqual(preview.summary, { completed: 1, total: 6, pending: 4, inProgress: 1, percent: 17 });
-	assert.equal(preview.omitted, 0);
+	assert.equal(preview.omittedBefore, 0);
+	assert.equal(preview.omittedAfter, 0);
 	const flat = previewPlanMarkdown("- [ ] One\n- [x] Two");
 	assert.equal(flat.sections.length, 1);
 	assert.equal(flat.sections[0]?.heading, undefined);
@@ -82,7 +83,7 @@ it("uses top-level Markdown headings and source identities, ignoring headings wi
 	assert.deepEqual(previewPlanMarkdown("# No checklist").sections, []);
 });
 
-it("shows a contiguous tail with its headings and counts the whole plan", () => {
+it("keeps headings for the visible steps and counts the whole plan", () => {
 	const preview = previewPlanMarkdown(
 		[
 			"# Starting",
@@ -96,7 +97,8 @@ it("shows a contiguous tail with its headings and counts the whole plan", () => 
 			"- [x] Last completed step",
 		].join("\n"),
 	);
-	assert.equal(preview.omitted, 2);
+	assert.equal(preview.omittedBefore, 2);
+	assert.equal(preview.omittedAfter, 0);
 	assert.equal(preview.summary.total, 8);
 	assert.equal(preview.summary.completed, 2);
 	assert.deepEqual(
@@ -109,22 +111,27 @@ it("shows a contiguous tail with its headings and counts the whole plan", () => 
 	);
 });
 
-it("omits only earlier steps, even when an old current step precedes the tail", () => {
-	const markdown = [
-		"# Work",
-		"- [-] Early current",
-		...Array.from({ length: 7 }, (_, i) => `- [ ] Step ${i + 1}`),
-	].join("\n");
-	const preview = previewPlanMarkdown(markdown);
-	assert.equal(preview.omitted, 2);
-	assert.equal(preview.summary.inProgress, 1);
-	assert.deepEqual(
-		preview.sections.flatMap(({ steps }) => steps.map(({ step }) => step)),
-		["Step 2", "Step 3", "Step 4", "Step 5", "Step 6", "Step 7"],
-	);
-	assert.equal(preview.sections[0]?.heading?.label, "Work");
-	assert.equal(previewPlanMarkdown(Array.from({ length: 6 }, (_, i) => `- [ ] Step ${i + 1}`).join("\n")).omitted, 0);
-	assert.equal(previewPlanMarkdown(Array.from({ length: 7 }, (_, i) => `- [ ] Step ${i + 1}`).join("\n")).omitted, 1);
+it("centres the current step, clamps the window at either end, and shows the tail without a current step", () => {
+	for (const [current, omittedBefore, omittedAfter] of [
+		[1, 0, 4],
+		[5, 2, 2],
+		[10, 4, 0],
+		[undefined, 4, 0],
+	] as const) {
+		const markdown = Array.from({ length: 10 }, (_, i) => `- [${i + 1 === current ? "-" : " "}] Step ${i + 1}`).join(
+			"\n",
+		);
+		const preview = previewPlanMarkdown(markdown);
+		assert.equal(preview.omittedBefore, omittedBefore);
+		assert.equal(preview.omittedAfter, omittedAfter);
+		assert.equal(preview.summary.total, 10);
+		const steps = preview.sections.flatMap((section) => section.steps);
+		assert.deepEqual(
+			steps.map(({ step }) => step),
+			Array.from({ length: 6 }, (_, i) => `Step ${omittedBefore + i + 1}`),
+		);
+		assert.equal(steps.find(({ status }) => status === "in_progress")?.step, current ? `Step ${current}` : undefined);
+	}
 });
 
 it("accepts only positive safe revision-only subjects", () => {

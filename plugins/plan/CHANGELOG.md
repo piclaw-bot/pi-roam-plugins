@@ -1,8 +1,12 @@
 # Changelog
 
+## [1.0.2] - 2026-12-30
+
+- Keep embedded code fences inside submitted checklists. Refresh the pane when a replacement plan has the same revision but different content.
+
 ## [1.0.1] - 2026-12-30
 
-- Submitting a checklist that contains its own code fence no longer breaks out of the prompt fence, and a same-revision plan snapshot with different content is published instead of leaving the pane stale.
+- Keep the in-progress step visible in the six-step chat preview. Counts above and below the list show how many steps are out of view. If no step is in progress, the preview still shows the last six steps.
 
 ## [1.0.0] - 2026-12-29
 

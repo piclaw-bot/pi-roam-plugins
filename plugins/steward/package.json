@@ -22,6 +22,7 @@
 		"contributors": [],
 		"owner": "rcarmo",
 		"tags": [
+			"experimental",
 			"models",
 			"provider",
 			"whitelist",

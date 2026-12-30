@@ -2,6 +2,8 @@
 
 Keep contacts, organisations and job, review or consulting pipelines alongside a searchable archive of original email. Add a **CRM archive** to a restricted Pi Roam workspace to give its people and agents access to that dataset.
 
+**Experimental.** Marked experimental on 2026-12-29. It writes to its own restricted workspace and never to your mailbox. Import a copy of an archive first, and check the Graph sync against a small folder before pointing it at a full mailbox.
+
 ## Set up an archive
 
 Enable `rcarmo.crm` in **Settings → This Pi → Plugins**. A workspace editor can add **CRM archive** using **+ New**. Sharing the workspace can give access to its archive, including message bodies and attachments embedded in MIME. Use a private workspace for a private mailbox.

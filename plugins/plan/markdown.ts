@@ -261,18 +261,23 @@ function scanPlan(markdown: string, { trackBlocks = false, trackHeadings = false
 }
 
 const PREVIEW_LIMIT = 6;
+const PREVIEW_CONTEXT_BEFORE = 2;
 
 type PreviewStep = PlanItem & { readonly from: number };
 type PreviewSection = { readonly heading: PlanHeading | undefined; readonly steps: PreviewStep[] };
 
-/** Show the latest rows in source order, omitting only earlier steps. */
+/** Show a window around the in-progress step, or the tail if none is in progress. */
 export function previewPlanMarkdown(markdownInput: string): {
 	readonly sections: readonly PreviewSection[];
 	readonly summary: PlanProgressSummary;
-	readonly omitted: number;
+	readonly omittedBefore: number;
+	readonly omittedAfter: number;
 } {
 	const { items, headings } = scanPlan(normalizeLineEndings(markdownInput), { trackHeadings: true });
-	const shown = items.slice(-PREVIEW_LIMIT);
+	const current = items.findIndex(({ status }) => status === "in_progress");
+	const lastStart = Math.max(0, items.length - PREVIEW_LIMIT);
+	const start = current < 0 ? lastStart : Math.min(lastStart, Math.max(0, current - PREVIEW_CONTEXT_BEFORE));
+	const shown = items.slice(start, start + PREVIEW_LIMIT);
 
 	const sections: PreviewSection[] = [];
 	let headingIndex = -1;
@@ -286,7 +291,12 @@ export function previewPlanMarkdown(markdownInput: string): {
 		}
 		section.steps.push({ from, step, status });
 	}
-	return { sections, summary: summarisePlan(items), omitted: items.length - shown.length };
+	return {
+		sections,
+		summary: summarisePlan(items),
+		omittedBefore: start,
+		omittedAfter: items.length - start - shown.length,
+	};
 }
 
 export function parsePlanMarkdown(markdownInput: unknown): {

@@ -47,7 +47,8 @@ function StandaloneChecklist() {
 	return (
 		<ChecklistPreview
 			action={<Button onClick={() => setReversed(!reversed)}>Reverse order</Button>}
-			omitted="One earlier item"
+			omittedBefore="One earlier item"
+			omittedAfter="Two later items"
 			progress="No items done"
 			sections={[{ id: "section", heading: "Review", steps: reversed ? steps.toReversed() : steps }]}
 			statusLabels={{ pending: "Waiting", in_progress: "Current", completed: "Done" }}
@@ -66,6 +67,10 @@ it("renders standalone props and preserves item identity when repeated labels mo
 	assert.equal(preview.getByText("One earlier item").textContent, "One earlier item");
 	assert.ok(
 		preview.getByText("One earlier item").compareDocumentPosition(preview.getByRole("heading", { name: "Review" })) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	);
+	assert.ok(
+		preview.getAllByRole("listitem")[1]!.compareDocumentPosition(preview.getByText("Two later items")) &
 			Node.DOCUMENT_POSITION_FOLLOWING,
 	);
 	const current = preview.getAllByRole("listitem")[1];

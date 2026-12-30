@@ -2,6 +2,8 @@
 
 Sign in to an existing Pi Roam account with a passkey or a six-digit authenticator code. Set up your methods in **Your preferences → Turnstile** on the Pi you want to use.
 
+**Experimental.** Marked experimental on 2026-12-29. It guards sign-in to your Pi Roam account. Set up a passkey and keep a second sign-in method until you are confident, or you can lock yourself out.
+
 ![Turnstile sign-in page with the passkey and authenticator-code choices](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/turnstile-sign-in.png)
 
 ## Sign-in address

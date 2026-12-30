@@ -2,6 +2,8 @@
 
 Browse and compare encrypted Restic snapshots, back up configured paths and restore selected files from Pi Roam. Each Restic repository is a Thing connected to a local path or cloud backend on a machine you choose. Run file backups on demand or on a schedule. It does not configure Pi Roam’s built-in Backup service or replace its recovery workflow.
 
+**Experimental.** Marked experimental on 2026-12-29. Backups, pruning and restores touch data you may not have elsewhere. Verify a repository with a test folder, and keep a second copy of anything you cannot lose.
+
 ![The Restic Snapshots view with comparison controls, Browse files buttons and expanded snapshot details.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/restic-snapshots.png)
 
 ## Set up a repository

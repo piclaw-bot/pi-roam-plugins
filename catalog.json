@@ -7,7 +7,7 @@
       "pluginName": "rcarmo.crm",
       "packageName": "@rcarmo/pi-roam-plugin-crm",
       "title": "CRM",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Track contacts, organisations and pipelines with a searchable archive of original email.",
       "icon": "group",
       "iconSvg": "plugins/crm/icon.svg",
@@ -26,6 +26,7 @@
         "contacts",
         "crm",
         "email",
+        "experimental",
         "pipelines"
       ],
       "compatibleVersions": "^1.12.0",
@@ -644,7 +645,7 @@
       "pluginName": "rcarmo.plan",
       "packageName": "@rcarmo/pi-roam-plugin-plan",
       "title": "Plan",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "Session Plan checklist side-pane, 3-state read/write/edit/patch/update agent tools, and prefix-preserving context snapshots.",
       "icon": "view_agenda",
       "iconSvg": "plugins/plan/icon.svg",
@@ -846,7 +847,7 @@
       "pluginName": "rcarmo.restic",
       "packageName": "@rcarmo/pi-roam-plugin-restic",
       "title": "Restic",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "description": "Manual and scheduled file backups to encrypted Restic repositories. Browse and compare snapshots, check integrity, and review pruning or selected-path restores. Credentials stay sealed in pi.secrets.",
       "icon": "archive",
       "iconSvg": "plugins/restic/icon.svg",
@@ -866,6 +867,7 @@
       "tags": [
         "backup",
         "encryption",
+        "experimental",
         "infra",
         "restic",
         "restore",
@@ -993,6 +995,7 @@
         "pi.transcript"
       ],
       "tags": [
+        "experimental",
         "masking",
         "models",
         "provider",
@@ -1238,7 +1241,7 @@
       "pluginName": "rcarmo.turnstile",
       "packageName": "@rcarmo/pi-roam-plugin-turnstile",
       "title": "Turnstile",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "description": "Passkey and authenticator-code sign-in for existing Pi Roam accounts.",
       "icon": "lock",
       "iconSvg": "plugins/turnstile/icon.svg",
@@ -1256,6 +1259,7 @@
       ],
       "tags": [
         "authenticator",
+        "experimental",
         "passkeys",
         "security",
         "sign-in",
@@ -1377,7 +1381,7 @@
       "pluginName": "rcarmo.webhooks",
       "packageName": "@rcarmo/pi-roam-plugin-webhooks",
       "title": "Webhooks",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Incoming webhooks as Pi Roam things: token-gated URLs that run an optional sandboxed script and start work in their session.",
       "icon": "subdirectory_arrow_right",
       "iconSvg": "plugins/webhooks/icon.svg",
@@ -1403,6 +1407,7 @@
       "tags": [
         "automation",
         "bookmarklets",
+        "experimental",
         "integrations",
         "webhooks"
       ],

@@ -43,7 +43,7 @@ function PlanPreview({ markdown }: { readonly markdown: string }) {
 	const paneOffered = parts?.some(
 		(part) => part.slot === "side" && part.part === PlanPane.part && part.opens === "menu",
 	);
-	const { sections, summary, omitted } = useMemo(() => previewPlanMarkdown(markdown), [markdown]);
+	const { sections, summary, omittedBefore, omittedAfter } = useMemo(() => previewPlanMarkdown(markdown), [markdown]);
 	if (sections.length === 0) return null;
 
 	return (
@@ -55,7 +55,8 @@ function PlanPreview({ markdown }: { readonly markdown: string }) {
 					</Button>
 				) : undefined
 			}
-			omitted={omitted > 0 ? t("previewOmitted", omitted) : undefined}
+			omittedBefore={omittedBefore > 0 ? t("previewOmittedBefore", omittedBefore) : undefined}
+			omittedAfter={omittedAfter > 0 ? t("previewOmittedAfter", omittedAfter) : undefined}
 			progress={t("previewCount", summary.completed, summary.total)}
 			sections={sections.map(({ heading, steps }) => ({
 				id: heading?.from ?? "untitled",

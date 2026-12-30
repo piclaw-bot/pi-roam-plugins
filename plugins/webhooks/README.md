@@ -2,6 +2,8 @@
 
 Webhooks give a session an incoming URL that other services, scripts and bookmarklets can call to start work there. Each webhook is a thing in a session. Open it from the session's **Webhooks** pane to copy its address and token, set what it accepts, add an optional script and review its history.
 
+**Experimental.** Marked experimental on 2026-12-29. The webhook address is token-protected, and a script runs in the sandbox. Still, treat the address as a secret and review its script before sharing the URL outside your own services.
+
 [![A webhook's page showing its address with Copy URL, Copy URL with token and Copy bookmarklet, then its delivery settings.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/webhooks-thing.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/webhooks-thing.png)
 
 ## Create a webhook

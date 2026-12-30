@@ -10,7 +10,8 @@ export const messages = planPlugin.messages({
 		commandOpenPane: "Open plan pane",
 		openPlan: "Open Plan",
 		previewCount: (completed: number, total: number) => `${completed}/${total} completed`,
-		previewOmitted: (count: number) => `${count} earlier ${count === 1 ? "step" : "steps"} in Plan`,
+		previewOmittedBefore: (count: number) => `${count} earlier ${count === 1 ? "step" : "steps"} in Plan`,
+		previewOmittedAfter: (count: number) => `${count} later ${count === 1 ? "step" : "steps"} in Plan`,
 		commandOpenSettings: "Open Plan settings…",
 		planPaneLabel: "Enable plan pane",
 		planPaneDescription:

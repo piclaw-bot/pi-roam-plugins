@@ -2,6 +2,8 @@
 
 Wrap an upstream model provider in a place, hide the upstream there, and expose selected models. An optional Auto model routes among a separate set of models, including ones hidden from direct selection.
 
+**Experimental.** Marked experimental on 2026-12-29. It changes which models a place can reach and how their cost is recorded. Try it in one workspace before rolling it out, and keep an eye on usage.
+
 ![Steward Settings showing the upstream provider, the direct whitelist, a separate routed model picker, the classifier, the fallback and the model order](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/steward-settings.png)
 
 ## How it works
