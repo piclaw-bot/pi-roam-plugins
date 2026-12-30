@@ -31,7 +31,7 @@ import {
 	sameGoalIdentity,
 	shouldPublishGoalSnapshot,
 } from "../contract.ts";
-import { applyPanePauseMutation, applyPaneResumeMutation } from "../engine.ts";
+import { applyPaneResumeMutation, applyPauseMutation } from "../engine.ts";
 import { admitGoalContinuation, goalRunEnding } from "../worker.ts";
 
 it("enforces token/turn/time budgets, rcarmo.plan completion, and the 3-strike no-progress circuit breaker", () => {
@@ -532,12 +532,12 @@ it("breaker counts only net-new completed Plan steps, not checkpoints or revisio
 	assert.equal(doc.consecutiveNoProgress, 0);
 });
 
-it("pane pause only pauses active goals, checkpoint never resurrects terminal goals, resume restarts the clock (#201)", () => {
+it("pane pause only pauses active goals, checkpoint never resurrects terminal goals, resume preserves budgets (#201)", () => {
 	const doc = emptyStoredGoalState();
 	doc.objective = "Ship";
 	for (const status of ["blocked", "budget_limited", "complete", "stopped", "idle", "paused"] as const) {
 		doc.status = status;
-		applyPanePauseMutation(doc, 5_000_000);
+		applyPauseMutation(doc, 5_000_000);
 		assert.equal(doc.status, status);
 	}
 	for (const status of ["blocked", "budget_limited", "complete", "stopped"] as const) {
@@ -546,7 +546,7 @@ it("pane pause only pauses active goals, checkpoint never resurrects terminal go
 		assert.equal(doc.status, status);
 	}
 	doc.status = "active";
-	applyPanePauseMutation(doc, 5_200_000);
+	applyPauseMutation(doc, 5_200_000);
 	assert.equal(doc.status, "paused");
 
 	// A never-started paused goal gets its clock on resume.
@@ -554,10 +554,19 @@ it("pane pause only pauses active goals, checkpoint never resurrects terminal go
 	applyPaneResumeMutation(doc, null, 5_300_000);
 	assert.equal(doc.status, "active");
 	assert.equal(doc.startedAtMs, 5_300_000);
+	applyPauseMutation(doc, 5_310_000);
+	applyPaneResumeMutation(doc, null, 5_320_000);
+	assert.equal(doc.startedAtMs, 5_300_000, "pausing does not give a new duration budget");
+	doc.turnsUsed = 2;
+	doc.tokensUsed = 123;
 
-	// Reactivating a terminal goal is a new run with a fresh clock/identity.
+	// Resume does not silently grant more time. Only an explicit edit resets budgets.
 	doc.status = "budget_limited";
+	doc.budgets.maxDurationMinutes = 1;
 	applyPaneResumeMutation(doc, null, 5_400_000);
 	assert.equal(doc.status, "active");
-	assert.equal(doc.startedAtMs, 5_400_000);
+	assert.equal(doc.startedAtMs, 5_300_000);
+	assert.ok(budgetLimitReason(doc, 5_400_000));
+	assert.equal(doc.turnsUsed, 2);
+	assert.equal(doc.tokensUsed, 123);
 });

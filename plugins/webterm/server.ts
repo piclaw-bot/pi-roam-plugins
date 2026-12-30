@@ -80,7 +80,6 @@ import { type AttachedSocketPeer, type AttachTicket, attachTerminalSocket } from
 import { saveWebtermUploads } from "./upload.server.ts";
 
 const TICKET_TTL_MS = 60_000;
-const MAX_ATTACH_TICKETS = 256;
 const MAX_TERMINALS_PER_SESSION = 12;
 const MAX_EXITED_PER_SESSION = 12;
 
@@ -290,7 +289,7 @@ export default defineFacet((host, self) => {
 	const pruneTickets = () => {
 		const now = Date.now();
 		for (const [k, v] of tickets) {
-			if (now > v.expiresAt) tickets.delete(k);
+			if (now >= v.expiresAt) tickets.delete(k);
 		}
 		// Expired tickets are swept even if nobody mints another one.
 		if (tickets.size && ticketSweep === undefined) {
@@ -581,12 +580,6 @@ export default defineFacet((host, self) => {
 
 					if (sessions.get(session)?.get(terminal) !== managed) {
 						throw invalid("args", `Terminal "${terminal}" not found in this session.`);
-					}
-					pruneTickets();
-					while (tickets.size >= MAX_ATTACH_TICKETS) {
-						const oldest = tickets.keys().next().value;
-						if (oldest === undefined) break;
-						tickets.delete(oldest);
 					}
 					const ticket = randomBytes(18).toString("base64url");
 					tickets.set(ticket, {

@@ -2,7 +2,7 @@
 
 ## [0.1.11] - 2026-12-30
 
-- Stage previews now have their own rate budget (10 per second per caller) instead of bypassing the motion budget; clearing a preview or cursor still always goes through. Rendered SVG strips XML-forbidden control characters.
+- Stage previews share the existing limit of 60 motion events per caller per second. Clearing a preview or cursor still works at the limit. SVG exports omit invalid XML control characters.
 
 ## [0.1.10] - 2026-12-29
 

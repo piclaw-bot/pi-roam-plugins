@@ -102,12 +102,11 @@ export function PowertoysSessionHere({ session }: { readonly session: SessionId 
 	const access = usePlaceAccess(session, reader);
 	const list = useMemo(() => new Intl.ListFormat(locale, { type: "conjunction" }), [locale]);
 
-	const others = count - 1;
+	const others = Math.max(0, count - 1);
 	const granted = access?.count ?? 0;
 	// Loading is not solo: only call the session alone once presence and access are known.
-	const known = presence.kind === "ready" && access !== undefined && prefHold.kind === "ready";
-	const alone = known && others <= 0 && granted === 0;
-	const standIn = alone && presence.kind === "ready" && access?.shares === true && !hideInvite;
+	const alone = presence.kind === "ready" && access !== undefined && others <= 0 && granted === 0;
+	const standIn = alone && access.shares && prefHold.kind === "ready" && !hideInvite;
 
 	const named = (first ?? [])
 		.filter((row) => row.person !== reader)
@@ -125,7 +124,7 @@ export function PowertoysSessionHere({ session }: { readonly session: SessionId 
 
 	return (
 		<>
-			{known && (!alone || standIn) ? (
+			{others > 0 || granted > 0 || standIn ? (
 				<Tooltip.Root>
 					<Tooltip.Trigger
 						render={

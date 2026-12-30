@@ -173,8 +173,8 @@ function makeTimingSidePart(inMenu: boolean): SessionPart {
 export default defineFacet((host, self) => {
 	let setTimingMenuVisibility: ((inMenu: boolean) => void) | undefined;
 	contribute(host, powertoysPlugin.id("session-parts"), (contribSelf) => {
-		let curTiming = true;
-		const partsCell = contribSelf.writable<readonly SessionPart[]>([makeTimingSidePart(true)]);
+		let curTiming = false;
+		const partsCell = contribSelf.writable<readonly SessionPart[]>([makeTimingSidePart(false)]);
 		setTimingMenuVisibility = (inMenu) => {
 			if (curTiming === inMenu) return;
 			curTiming = inMenu;

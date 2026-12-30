@@ -2,7 +2,7 @@
 
 ## [1.1.1] - 2026-12-30
 
-- Terminal uploads now roll back a failed batch instead of leaving orphaned files, and one session's uploads folder is capped at 256 MiB in total. Timing records cap nested tool observations per parent. The session presence chip no longer treats a still-loading session as solo, and default-on preferences stay off until their saved value has loaded instead of flashing on.
+- If a terminal upload fails, remove the files already saved by that batch. Keep the latest 400 nested tool observations per parent. Wait for saved preferences before enabling controls, and show the solo invite only when presence and access are known.
 
 ## [1.1.0] - 2026-12-29
 

@@ -561,7 +561,7 @@ class TimingCollector {
 	}
 }
 
-function mergeTimingStates(a: RecordedTimingState, b: RecordedTimingState): RecordedTimingState {
+export function mergeTimingStates(a: RecordedTimingState, b: RecordedTimingState): RecordedTimingState {
 	const models: Record<string, RecordedModelObservation> = { ...a.models };
 	for (const [k, v] of Object.entries(b.models)) {
 		models[k] = { ...(models[k] ?? v), ...v };
@@ -585,6 +585,11 @@ function mergeTimingStates(a: RecordedTimingState, b: RecordedTimingState): Reco
 		nestedByParent[parentId] = combined;
 	}
 	trimObjectKeys(nestedByParent, MAX_RECORDED_PARENTS);
+	// Merging the persisted and live windows can otherwise bring back evicted calls.
+	for (const [parent, list] of Object.entries(nestedByParent)) {
+		if (list.length > MAX_RECORDED_NESTED_PER_PARENT)
+			nestedByParent[parent] = list.slice(-MAX_RECORDED_NESTED_PER_PARENT);
+	}
 
 	const compMap = new Map<string, RecordedCompactionObservation>();
 	for (const c of [...a.compactions, ...b.compactions]) {

@@ -2,7 +2,7 @@
 
 ## [0.2.9] - 2026-12-30
 
-- Pausing from the pane only pauses an active goal, a checkpoint can no longer resurrect a terminal goal, and resuming a never-started or terminal goal starts its duration clock at resume time.
+- Pause only active goals. A checkpoint cannot restart a finished or blocked goal. Resume starts the clock if it has never run and keeps the original start time otherwise.
 
 ## [0.2.8] - 2026-12-26
 
