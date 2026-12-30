@@ -25,7 +25,7 @@ Before saving, the server checks the file’s SHA-256 hash. If the contents have
 - **Reload disk** discards your draft and loads the version the server found during the check.
 - **Overwrite remote** replaces the version reported by the conflict. If the file changes again before you choose this, the editor reports another conflict instead of overwriting the newer version.
 
-A save never creates a replacement for a file that was removed. Editor saves to the same file cannot overlap, but another process can still write between the check and the write. Drafts are local to the tab, not live co-edited.
+A save never creates a replacement for a file that was removed. Editor saves to the same file cannot overlap, but another process can still write between the check and the write. Each tab has its own draft. Other viewers do not see your edits until you save.
 
 ## Edit and preview Markdown
 
@@ -65,6 +65,18 @@ In the session’s **Editor** pane, choose **Send to Agent** to preview a file r
 For Markdown, **Wrap**, **Vim** and **Find** sit beside the cursor position at the bottom of the pane. **Wrap** and **Vim** change your personal preferences. Soft wrapping is on by default. It fits long lines to the pane without inserting line breaks. Vim keybindings are off by default.
 
 In **Your preferences → Editor**, turn off **Open Markdown in Live preview** to start in **Source**. You can also show whitespace markers or set the tab width to 2, 4 or 8 spaces (default 2). Choose a font size from 12 to 16 pixels or 18 pixels. Both modes default to 14 pixels (`0.875rem`). For rendered prose, choose **Sans-serif** (Niphra Sans, the default) or **Serif**.
+
+## Set up GitHub Copilot
+
+Inline suggestions are off by default. If you enable them, typing in a writable source file sends the current draft, including unsaved edits, through Pi Roam to GitHub’s language server on the file’s machine. It sends context to GitHub. Use a private, trusted machine account. The editor skips common credential files and some credential patterns, but cannot detect every secret.
+
+1. Install the [native Copilot Language Server](https://github.com/github/copilot-language-server-release) for the file machine’s operating system and processor as `~/.local/bin/copilot-language-server` (`copilot-language-server.exe` on Windows). The machine must support pi-env process pipes. Editor does not download the server or run it on a different machine.
+2. In **Your preferences → Editor**, enable **GitHub Copilot inline suggestions**. This applies to both **Files → Edit** and the **Editor** pane.
+3. Open a writable source file, choose **Copilot**, then **Sign in to GitHub Copilot**. Copy the code, choose **Continue to GitHub** and enter it on GitHub. This uses the language server’s device flow, not Pi Roam’s model provider. Repeat on each machine.
+
+Type and pause. Press `Tab` to insert a suggestion or `Escape` to dismiss it. Undo removes the insertion. You still need to save. Use Insert mode in Vim and **Source** for Markdown. Suggestions require one empty selection and a draft of at most 262,144 UTF-16 code units. Editor skips suggestions that would silently remove text.
+
+Choose **Copilot: sign out** to sign out on that machine. Turning off the preference stops suggestions but does not sign you out. Editor gives the language server a separate profile per person and machine under `~/.local/share/rcarmo-editor/copilot/`. Profiles do not isolate users who share an operating system account.
 
 ## Open a file at a line in Code Mode
 

@@ -243,6 +243,20 @@
       "darkAssetPath": "assets/icons/dark/editor.svg"
     },
     {
+      "slug": "flint",
+      "title": "Flint",
+      "pluginName": "rcarmo.flint",
+      "issueNumber": null,
+      "tier": "tier3",
+      "tierLabel": "STUDIO",
+      "roamManifestIcon": "edit_square",
+      "subtitle": "Markdown vault editor",
+      "summary": "Obsidian-style live preview, typed properties, wikilinks, editable tables, image editing, outline, backlinks and autosave for Markdown vaults.",
+      "assetPath": "assets/icons/flint.svg",
+      "lightAssetPath": "assets/icons/light/flint.svg",
+      "darkAssetPath": "assets/icons/dark/flint.svg"
+    },
+    {
       "slug": "office",
       "title": "Office",
       "pluginName": "rcarmo.office",

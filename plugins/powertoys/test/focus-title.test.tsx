@@ -74,7 +74,7 @@ it("does not feed a generated tab title back into the next page hold while sessi
 		const mark = screen.appendChild(document.createElement("span"));
 		mark.dataset.codingTitleMark = "working";
 		await waitFor(() => assert.equal(document.title, `${workingTitleFrame(0)} Chat Chat - Files`));
-		await waitFor(() => assert.equal(document.title, `${workingTitleFrame(1)} Chat Chat - Files`), { timeout: 1800 });
+		await waitFor(() => assert.equal(document.title, `${workingTitleFrame(1)} Chat Chat - Files`), { timeout: 1500 });
 		mark.dataset.codingTitleMark = "idle";
 		await waitFor(() => assert.equal(document.title, "Chat Chat - Files"));
 		mark.remove();
@@ -121,12 +121,12 @@ it("hands the original title to a reloaded bundle and restores it when the last 
 	assert.equal(doc.title, "New host title");
 });
 
-it("uses six distinct five-dot frames for the working title", () => {
+it("uses six distinct four-dot frames for the working title", () => {
 	const frames = Array.from({ length: 6 }, (_, index) => workingTitleFrame(index));
-	assert.equal(new Set(frames).size, 6);
+	assert.deepEqual(frames, ["⠧", "⠏", "⠛", "⠹", "⠼", "⠶"]);
 	for (const frame of frames) {
 		const bits = frame.codePointAt(0)! - 0x2800;
-		assert.equal(bits.toString(2).replaceAll("0", "").length, 5);
+		assert.equal(bits.toString(2).replaceAll("0", "").length, 4);
 		assert.ok(bits < 64);
 	}
 	assert.equal(workingTitleFrame(6), frames[0]);

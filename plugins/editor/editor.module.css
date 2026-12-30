@@ -23,6 +23,13 @@
 	background-color: var(--semantic-color-background-canvas);
 }
 
+.bar [data-editor-copilot] {
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	font: var(--semantic-typography-ui-secondary);
+	overflow-wrap: anywhere;
+}
+
 .metaCluster {
 	min-inline-size: 0;
 }

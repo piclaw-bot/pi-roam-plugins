@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { EditorSelection, EditorState, type TransactionSpec } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
+import {
+	collectTags,
+	insertFootnote,
+	insertLink,
+	setHeading,
+	toggleLinePrefix,
+	toggleTask,
+	toggleWrap,
+} from "../commands.ts";
+
+function fakeView(doc: string, anchor: number, head = anchor) {
+	let state = EditorState.create({ doc, selection: EditorSelection.range(anchor, head) });
+	const view = {
+		get state() {
+			return state;
+		},
+		dispatch(spec: TransactionSpec) {
+			state = state.update(spec).state;
+		},
+	};
+	return {
+		view: view as unknown as EditorView,
+		text: () => state.doc.toString(),
+		selection: () => [state.selection.main.anchor, state.selection.main.head] as const,
+	};
+}
+
+it("toggles wrapping around a selection and unwraps it", () => {
+	const editor = fakeView("make this bold", 5, 9);
+	assert.equal(toggleWrap("**")(editor.view), true);
+	assert.equal(editor.text(), "make **this** bold");
+	assert.deepEqual(editor.selection(), [7, 11]);
+	assert.equal(toggleWrap("**")(editor.view), true);
+	assert.equal(editor.text(), "make this bold");
+});
+
+it("wraps the word at the cursor for highlight and inline code", () => {
+	const highlight = fakeView("mark word here", 6);
+	toggleWrap("==")(highlight.view);
+	assert.equal(highlight.text(), "mark ==word== here");
+	const code = fakeView("run command now", 5);
+	toggleWrap("`")(code.view);
+	assert.equal(code.text(), "run `command` now");
+});
+
+it("sets and clears heading levels", () => {
+	const editor = fakeView("Title", 2);
+	setHeading(2)(editor.view);
+	assert.equal(editor.text(), "## Title");
+	setHeading(2)(editor.view);
+	assert.equal(editor.text(), "Title");
+	setHeading(1)(editor.view);
+	assert.equal(editor.text(), "# Title");
+});
+
+it("toggles tasks and promotes bullets", () => {
+	const task = fakeView("- [ ] ship", 3);
+	toggleTask(task.view);
+	assert.equal(task.text(), "- [x] ship");
+	toggleTask(task.view);
+	assert.equal(task.text(), "- [ ] ship");
+	const bullet = fakeView("- item", 2);
+	toggleTask(bullet.view);
+	assert.equal(bullet.text(), "- [ ] item");
+});
+
+it("inserts wikilinks and Markdown links around selections", () => {
+	const wiki = fakeView("see Project", 4, 11);
+	insertLink(true)(wiki.view);
+	assert.equal(wiki.text(), "see [[Project]]");
+	const markdown = fakeView("see Project", 4, 11);
+	insertLink(false)(markdown.view);
+	assert.equal(markdown.text(), "see [Project]()");
+});
+
+it("inserts the next footnote reference and definition", () => {
+	const editor = fakeView("Claim.\n\n[^1]: Existing.", 5);
+	insertFootnote(editor.view);
+	assert.equal(editor.text(), "Claim[^2].\n\n[^1]: Existing.\n\n[^2]: ");
+});
+
+it("collects inline tags without heading markers", () => {
+	const state = EditorState.create({ doc: "# Heading\nText #project/active #done #project/active" });
+	assert.deepEqual(collectTags(state), ["done", "project/active"]);
+});
+
+it("places the cursor in the new footnote definition", () => {
+	const editor = fakeView("Claim.\n\n[^1]: Existing.", 5);
+	insertFootnote(editor.view);
+	assert.equal(editor.selection()[0], editor.text().length);
+});
+
+it("does not strip one asterisk from bold when toggling italic", () => {
+	const editor = fakeView("**bold**", 2, 6);
+	toggleWrap("*")(editor.view);
+	assert.equal(editor.text(), "***bold***");
+});
+
+it("numbers each line when toggling a numbered list", () => {
+	const editor = fakeView("one\ntwo\nthree", 0, 13);
+	toggleLinePrefix("1. ")(editor.view);
+	assert.equal(editor.text(), "1. one\n2. two\n3. three");
+	toggleLinePrefix("1. ")(editor.view);
+	assert.equal(editor.text(), "one\ntwo\nthree");
+});

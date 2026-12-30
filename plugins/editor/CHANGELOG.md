@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.0] - 2026-12-30
+
+- Add optional GitHub Copilot inline suggestions to writable source files in **Files → Edit** and the **Editor** pane. Use GitHub’s own sign-in on the file’s machine. Suggestions are off by default.
+
 ## [1.0.0] - 2026-12-29
 
 - Mark the workspace file editor and its revision-checked local and remote saves as the 1.0 release.

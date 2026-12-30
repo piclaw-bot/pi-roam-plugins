@@ -56,6 +56,7 @@ export interface CodeMirrorHandle {
 }
 
 export interface CodeMirrorSurfaceProps {
+	readonly copilot: Extension;
 	readonly initialValue: string;
 	readonly valueRevision: number;
 	readonly language: string | undefined;
@@ -173,6 +174,7 @@ function propertyPrefix(lines: number): Extension {
 }
 
 export function CodeMirrorShikiSurface({
+	copilot,
 	initialValue,
 	valueRevision,
 	language,
@@ -206,6 +208,7 @@ export function CodeMirrorShikiSurface({
 	onSaveRef.current = onSaveShortcut;
 
 	const compartments = useRef({
+		copilot: new Compartment(),
 		vim: new Compartment(),
 		tabSize: new Compartment(),
 		fontSize: new Compartment(),
@@ -316,6 +319,7 @@ export function CodeMirrorShikiSurface({
 		ensureVimWriteEx();
 		const c = compartments.current;
 		return [
+			c.copilot.of(copilot),
 			c.vim.of(vimMode ? vim() : []),
 			c.tabSize.of(tabSizeExtension(tabSize)),
 			c.fontSize.of(fontSizeExtension(fontSize)),
@@ -368,6 +372,9 @@ export function CodeMirrorShikiSurface({
 		};
 	}
 
+	useLayoutEffect(() => {
+		viewRef.current?.dispatch({ effects: compartments.current.copilot.reconfigure(copilot) });
+	}, [copilot]);
 	useLayoutEffect(() => {
 		viewRef.current?.dispatch({
 			effects: compartments.current.vim.reconfigure(vimMode ? vim() : []),

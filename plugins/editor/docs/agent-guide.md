@@ -13,3 +13,7 @@ Each viewer needs Read access to the machine and access to that path. Editing re
 A conflicting save keeps the draft. Ask before suggesting **Reload disk**, which discards edits, or **Overwrite remote**, which replaces the conflicting version after another check. **Revert** restores the last opened or saved text without rereading disk.
 
 Use `rcarmo__editor__close({ path })` for the exact file. This requests closure only. Open property edits, unsaved drafts and saves in progress can keep tabs open.
+
+## Leave Copilot setup to the person
+
+Only the person can enable inline suggestions in **Your preferences → Editor**, sign in with GitHub or accept a suggestion. The language server runs on the file’s machine. Never ask for a device code or token. Editor tools cannot request suggestions or read authentication state.
