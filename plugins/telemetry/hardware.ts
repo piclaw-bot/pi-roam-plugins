@@ -413,7 +413,12 @@ export class DemandMeters {
 			if (this.#listeners.size === 0) return;
 			this.#history = [
 				...this.#history,
-				{ at: snapshot.sampledAt, cpuPercent: snapshot.cpuPercent, memoryPercent: snapshot.memory.percent },
+				{
+					at: snapshot.sampledAt,
+					cpuPercent: snapshot.cpuPercent,
+					memoryPercent: snapshot.memory.percent,
+					network: snapshot.network,
+				},
 			].slice(-HARDWARE_HISTORY_MAX);
 			this.latest = { ...snapshot, history: this.#history };
 			for (const listener of this.#listeners) listener(this.latest);

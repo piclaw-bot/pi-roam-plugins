@@ -571,6 +571,90 @@ function MeterBar({
 	);
 }
 
+function RateSparkline({
+	label,
+	rx,
+	tx,
+}: {
+	readonly label: string;
+	readonly rx: readonly (number | null)[];
+	readonly tx: readonly (number | null)[];
+}) {
+	const max = Math.max(1024, ...rx.map((v) => v ?? 0), ...tx.map((v) => v ?? 0));
+	const line = (values: readonly (number | null)[]) =>
+		values
+			.map((value, index) =>
+				value === null ? null : `${(index / Math.max(1, values.length - 1)) * 100},${24 - (value / max) * 22 - 1}`,
+			)
+			.filter((point): point is string => point !== null)
+			.join(" ");
+	const rxPoints = line(rx);
+	const txPoints = line(tx);
+	if (!rxPoints && !txPoints) return null;
+	return (
+		<svg aria-label={label} className={styles.sparkline} preserveAspectRatio="none" role="img" viewBox="0 0 100 24">
+			{rxPoints ? (
+				<polyline
+					fill="none"
+					points={rxPoints}
+					stroke="currentColor"
+					strokeWidth="1.5"
+					vectorEffect="non-scaling-stroke"
+				/>
+			) : null}
+			{txPoints ? (
+				<polyline
+					fill="none"
+					opacity="0.6"
+					points={txPoints}
+					stroke="currentColor"
+					strokeDasharray="3 2"
+					strokeWidth="1.5"
+					vectorEffect="non-scaling-stroke"
+				/>
+			) : null}
+		</svg>
+	);
+}
+
+function NetworkMeter({
+	iface,
+	history,
+	label,
+}: {
+	readonly iface: HardwareSnapshot["network"][number];
+	readonly history: HardwareSnapshot["history"];
+	readonly label: string;
+}) {
+	const series = history.map((point) => point.network.find((entry) => entry.name === iface.name));
+	return (
+		<div className={styles.meter} data-telemetry-meter={label}>
+			<div className={styles.meterHead}>
+				<span className={styles.label}>{label}</span>
+				<span className={styles.meterValue}>
+					{`↓ ${formatRate(iface.rxBytesPerSec)} · ↑ ${formatRate(iface.txBytesPerSec)}`}
+				</span>
+			</div>
+			<RateSparkline
+				label={label}
+				rx={series.map((entry) => entry?.rxBytesPerSec ?? null)}
+				tx={series.map((entry) => entry?.txBytesPerSec ?? null)}
+			/>
+		</div>
+	);
+}
+
+function ValueMeter({ label, valueText }: { readonly label: string; readonly valueText: string }) {
+	return (
+		<div className={styles.meter} data-telemetry-meter={label}>
+			<div className={styles.meterHead}>
+				<span className={styles.label}>{label}</span>
+				<span className={styles.meterValue}>{valueText}</span>
+			</div>
+		</div>
+	);
+}
+
 export function HardwarePane(_props?: Partial<SidePartProps<undefined>>) {
 	const { t } = useMessages(messages);
 	const me = useMe();
@@ -644,49 +728,30 @@ function HardwareMeters({ snapshot }: { readonly snapshot: HardwareSnapshot }) {
 						valueText={accel.percent === null ? t("sensorUnavailable") : percentText(accel.percent)}
 					/>
 				))}
+				{snapshot.network.map((iface) => (
+					<NetworkMeter
+						history={snapshot.history}
+						iface={iface}
+						key={iface.name}
+						label={`${t("networkLabel")} ${iface.name}`}
+					/>
+				))}
+				{pressureRows.map(([label, reading]) => (
+					<MeterBar
+						key={label}
+						label={`${t("pressureLabel")} ${label}`}
+						percent={reading?.someAvg10 ?? null}
+						valueText={
+							reading === null
+								? t("sensorUnavailable")
+								: `${reading.someAvg10.toFixed(1)}% / ${reading.fullAvg10.toFixed(1)}%`
+						}
+					/>
+				))}
+				{snapshot.temperatures.map((temp) => (
+					<ValueMeter key={temp.label} label={temp.label} valueText={`${temp.celsius.toFixed(1)} °C`} />
+				))}
 			</div>
-			{pressureRows.length > 0 ? (
-				<Stack gap="xSmall">
-					<RowHeading>{t("pressureLabel")}</RowHeading>
-					<RowList>
-						{pressureRows.map(([label, reading]) => (
-							<ValueRow
-								key={label}
-								label={label}
-								value={
-									reading === null
-										? t("sensorUnavailable")
-										: `${reading.someAvg10.toFixed(1)}% / ${reading.fullAvg10.toFixed(1)}%`
-								}
-							/>
-						))}
-					</RowList>
-				</Stack>
-			) : null}
-			{snapshot.network.length > 0 ? (
-				<Stack gap="xSmall">
-					<RowHeading>{t("networkLabel")}</RowHeading>
-					<RowList>
-						{snapshot.network.map((iface) => (
-							<ValueRow
-								key={iface.name}
-								label={iface.name}
-								value={`↓ ${formatRate(iface.rxBytesPerSec)} · ↑ ${formatRate(iface.txBytesPerSec)}`}
-							/>
-						))}
-					</RowList>
-				</Stack>
-			) : null}
-			{snapshot.temperatures.length > 0 ? (
-				<Stack gap="xSmall">
-					<RowHeading>{t("temperatureLabel")}</RowHeading>
-					<RowList>
-						{snapshot.temperatures.map((temp) => (
-							<ValueRow key={temp.label} label={temp.label} value={`${temp.celsius.toFixed(1)} °C`} />
-						))}
-					</RowList>
-				</Stack>
-			) : null}
 			{snapshot.unavailable.length > 0 ? (
 				<RowNote data-telemetry-unavailable="">
 					{t("unavailableLabel")}: {snapshot.unavailable.join(", ")}

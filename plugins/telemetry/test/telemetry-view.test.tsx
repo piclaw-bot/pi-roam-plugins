@@ -536,8 +536,18 @@ const HARDWARE_SNAPSHOT: HardwareSnapshot = {
 	accelerators: [],
 	unavailable: ["temperature", "accelerator"],
 	history: [
-		{ at: "2026-12-30T06:59:58.000Z", cpuPercent: 20, memoryPercent: 49 },
-		{ at: "2026-12-30T07:00:00.000Z", cpuPercent: 25, memoryPercent: 50 },
+		{
+			at: "2026-12-30T06:59:58.000Z",
+			cpuPercent: 20,
+			memoryPercent: 49,
+			network: [{ name: "eth0", rxBytesPerSec: 1024, txBytesPerSec: 512 }],
+		},
+		{
+			at: "2026-12-30T07:00:00.000Z",
+			cpuPercent: 25,
+			memoryPercent: 50,
+			network: [{ name: "eth0", rxBytesPerSec: 2048, txBytesPerSec: 1024 }],
+		},
 	],
 };
 
@@ -592,9 +602,10 @@ it("renders hardware meters with sparklines, capacity bars, and unavailable sens
 	assert.match(pane.textContent ?? "", /Memory\s*50%/);
 	assert.match(pane.textContent ?? "", /Disk \/\s*60%/);
 	assert.match(pane.textContent ?? "", /Pressure \(avg10\)/);
-	assert.match(pane.textContent ?? "", /eth0/);
+	assert.match(pane.textContent ?? "", /Network eth0/);
+	assert.match(pane.textContent ?? "", /↓ 2\.0 KiB\/s · ↑ 1\.0 KiB\/s/);
 	assert.match(pane.textContent ?? "", /Unavailable on this device: temperature, accelerator/);
-	assert.ok(pane.querySelectorAll("svg").length >= 2, "CPU and memory sparklines render");
+	assert.ok(pane.querySelectorAll("svg").length >= 3, "CPU, memory, and network sparklines render");
 	assert.ok(pane.querySelectorAll("meter").length >= 3, "capacity bars render as meters");
 	assert.deepEqual(page.errors, []);
 });

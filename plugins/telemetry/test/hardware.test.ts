@@ -173,3 +173,31 @@ it("polls only while a viewer is subscribed and bounds history", async () => {
 	assert.equal(sampler.sampleCount, countAtStop, "no sampling after the last viewer leaves");
 	assert.ok(seen.length > 0);
 });
+
+it("reports null network rates on counter reset/wrap and recovers on the next reading", async () => {
+	let tick = 0;
+	const counters = [
+		"  eth0: 9000 10 0 0 0 0 0 0 5000 10 0 0 0 0 0 0\n",
+		// Interface reset / counter wrap: counters go backwards.
+		"  eth0: 100 10 0 0 0 0 0 0 50 10 0 0 0 0 0 0\n",
+		"  eth0: 2100 10 0 0 0 0 0 0 1050 10 0 0 0 0 0 0\n",
+	];
+	let read = 0;
+	const io = linuxIo({});
+	(io as { readText: HardwareIo["readText"] }).readText = async (path) =>
+		path === "/proc/net/dev" ? counters[Math.min(read++, counters.length - 1)]! : null;
+	const sampler = new HardwareSampler(io, () => 1_700_000_000_000 + tick++ * 2000);
+	await sampler.sample();
+	const reset = await sampler.sample();
+	assert.equal(reset.network[0]?.rxBytesPerSec, null, "no fabricated rate across a counter reset");
+	assert.equal(reset.network[0]?.txBytesPerSec, null);
+	const recovered = await sampler.sample();
+	assert.equal(recovered.network[0]?.rxBytesPerSec, 1000);
+	assert.equal(recovered.network[0]?.txBytesPerSec, 500);
+});
+
+it("labels network unavailable when /proc/net/dev cannot be read", async () => {
+	const snapshot = await new HardwareSampler(linuxIo({}), () => 1_700_000_000_000).sample();
+	assert.deepEqual(snapshot.network, []);
+	assert.ok(snapshot.unavailable.includes("network"));
+});

@@ -501,7 +501,22 @@ export const HardwareSnapshotSchema = obj({
 		{ max: 4 },
 	),
 	unavailable: arr(str({ max: 64 }), { max: 16 }),
-	history: arr(obj({ at: str(), cpuPercent: NullablePercent, memoryPercent: Percent }), { max: HARDWARE_HISTORY_MAX }),
+	history: arr(
+		obj({
+			at: str(),
+			cpuPercent: NullablePercent,
+			memoryPercent: Percent,
+			network: arr(
+				obj({
+					name: str({ max: 32 }),
+					rxBytesPerSec: union([ByteCount, nul()]),
+					txBytesPerSec: union([ByteCount, nul()]),
+				}),
+				{ max: 8 },
+			),
+		}),
+		{ max: HARDWARE_HISTORY_MAX },
+	),
 });
 export type HardwareSnapshot = Static<typeof HardwareSnapshotSchema>;
 
