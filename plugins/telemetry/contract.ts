@@ -482,13 +482,14 @@ export const HardwareSnapshotSchema = obj({
 		}),
 		nul(),
 	]),
+	// Primary interface only (default route; see hardware.ts).
 	network: arr(
 		obj({
 			name: str({ max: 32 }),
 			rxBytesPerSec: union([ByteCount, nul()]),
 			txBytesPerSec: union([ByteCount, nul()]),
 		}),
-		{ max: 8 },
+		{ max: 1 },
 	),
 	temperatures: arr(obj({ label: str({ max: 64 }), celsius: num({ min: -50, max: 200 }) }), { max: 8 }),
 	accelerators: arr(
@@ -512,7 +513,7 @@ export const HardwareSnapshotSchema = obj({
 					rxBytesPerSec: union([ByteCount, nul()]),
 					txBytesPerSec: union([ByteCount, nul()]),
 				}),
-				{ max: 8 },
+				{ max: 1 },
 			),
 		}),
 		{ max: HARDWARE_HISTORY_MAX },

@@ -6,7 +6,7 @@ Watch this device's CPU, memory, disk, pressure, network, temperature, and accel
 
 ## Watch hardware meters
 
-In a session, choose **+ → Hardware**. Only the Pi owner can view the meters. Sampling runs every 2 seconds only while at least one viewer holds the pane open; closing it stops sampling completely, with no idle polling. CPU, memory, and per-interface network receive/transmit rates show sparklines over the last two minutes in a compact grid (two charts per row when the pane is wide enough), disks, accelerators, and Linux `/proc/pressure` stall averages show capacity bars, and thermal-zone temperatures appear where the hardware exposes them. Sensors a host cannot provide — common in containers and VMs — are listed as unavailable rather than estimated. Connected machines are not metered yet; the pane covers **This device**.
+In a session, choose **+ → Hardware**. Only the Pi owner can view the meters. Sampling runs every 2 seconds only while at least one viewer holds the pane open; closing it stops sampling completely, with no idle polling. CPU, memory, and primary-interface network receive/transmit rates (the interface carrying the default route, or the busiest non-loopback interface when no default route can be read) show sparklines over the last two minutes in a compact grid (two charts per row when the pane is wide enough), disks, accelerators, and Linux `/proc/pressure` stall averages show capacity bars, and thermal-zone temperatures appear where the hardware exposes them. Sensors a host cannot provide — common in containers and VMs — are listed as unavailable rather than estimated. Connected machines are not metered yet; the pane covers **This device**.
 
 ## Connect a metrics server
 

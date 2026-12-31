@@ -128,7 +128,25 @@ export function parseNetDev(text: string): { name: string; rxBytes: number; txBy
 		if (fields.length < 16 || fields.some((n) => !Number.isFinite(n))) continue;
 		rows.push({ name: match[1]!.slice(0, 32), rxBytes: fields[0]!, txBytes: fields[8]! });
 	}
-	return rows.sort((a, b) => b.rxBytes + b.txBytes - (a.rxBytes + a.txBytes)).slice(0, 8);
+	return rows.sort((a, b) => b.rxBytes + b.txBytes - (a.rxBytes + a.txBytes));
+}
+
+/**
+ * Parses `/proc/net/route` for the primary interface: the lowest-metric up route with
+ * destination and mask both 0.0.0.0 (the default route). Null when there is none.
+ */
+export function parseDefaultRouteInterface(text: string): string | null {
+	let best: { name: string; metric: number } | null = null;
+	for (const line of text.split("\n")) {
+		const fields = line.trim().split(/\s+/);
+		// Iface Destination Gateway Flags RefCnt Use Metric Mask ...
+		if (fields.length < 8 || fields[1] !== "00000000" || fields[7] !== "00000000") continue;
+		const flags = Number.parseInt(fields[3]!, 16);
+		const metric = Number(fields[6]);
+		if (!Number.isFinite(flags) || !(flags & 0x1) || !Number.isFinite(metric)) continue; // RTF_UP
+		if (!best || metric < best.metric) best = { name: fields[0]!.slice(0, 32), metric };
+	}
+	return best?.name ?? null;
 }
 
 function clampPercent(value: number): number {
@@ -241,14 +259,20 @@ export class HardwareSampler {
 		}
 		if (pressure === null) unavailable.push("pressure");
 
-		// Network rates from /proc/net/dev counters.
+		// Network rates from /proc/net/dev counters, primary interface only: the one carrying
+		// the default route (/proc/net/route). When no default route can be read, fall back to
+		// the busiest non-loopback interface; when the primary has no counters, stay unavailable
+		// rather than showing a different interface.
 		const network: HardwareSnapshot["network"][number][] = [];
 		const netCounters = new Map<string, { rxBytes: number; txBytes: number }>();
 		if (linux) {
-			const text = await io.readText("/proc/net/dev");
+			const [text, routeText] = await Promise.all([io.readText("/proc/net/dev"), io.readText("/proc/net/route")]);
 			const elapsedSec = this.#previous ? (atMs - this.#previous.atMs) / 1000 : 0;
-			for (const row of text === null ? [] : parseNetDev(text)) {
-				netCounters.set(row.name, row);
+			const rows = text === null ? [] : parseNetDev(text);
+			for (const row of rows) netCounters.set(row.name, row);
+			const primaryName = routeText === null ? null : parseDefaultRouteInterface(routeText);
+			const row = primaryName === null ? rows[0] : rows.find((entry) => entry.name === primaryName);
+			if (row) {
 				const before = this.#previous?.net.get(row.name);
 				const rate = (current: number, previous: number | undefined): number | null =>
 					before && previous !== undefined && elapsedSec > 0 && current >= previous

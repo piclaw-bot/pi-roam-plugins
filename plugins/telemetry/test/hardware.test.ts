@@ -6,6 +6,7 @@ import {
 	DemandMeters,
 	type HardwareIo,
 	HardwareSampler,
+	parseDefaultRouteInterface,
 	parseMeminfo,
 	parseNetDev,
 	parsePressure,
@@ -194,6 +195,70 @@ it("reports null network rates on counter reset/wrap and recovers on the next re
 	const recovered = await sampler.sample();
 	assert.equal(recovered.network[0]?.rxBytesPerSec, 1000);
 	assert.equal(recovered.network[0]?.txBytesPerSec, 500);
+});
+
+it("shows only the primary (default-route) network interface", async () => {
+	const route = [
+		"Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT",
+		"wlan0\t0000A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0",
+		"wlan0\t00000000\t0100A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0",
+		"eth0\t00000000\t0100A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0",
+		"docker0\t00000000\t0100A8C0\t0002\t0\t0\t10\t00000000\t0\t0\t0",
+	].join("\n");
+	// Lowest-metric up default route wins; the down (no RTF_UP) docker0 route is ignored.
+	assert.equal(parseDefaultRouteInterface(route), "eth0");
+	assert.equal(parseDefaultRouteInterface(""), null);
+
+	let tick = 0;
+	const dev = [
+		// wlan0 is far busier, but eth0 carries the default route.
+		"  wlan0: 9000000 10 0 0 0 0 0 0 8000000 10 0 0 0 0 0 0",
+		"  eth0: 5000 10 0 0 0 0 0 0 3000 10 0 0 0 0 0 0",
+		"    lo: 1000 10 0 0 0 0 0 0 1000 10 0 0 0 0 0 0",
+	].join("\n");
+	const io = linuxIo({ "/proc/net/dev": dev, "/proc/net/route": route });
+	const sampler = new HardwareSampler(io, () => 1_700_000_000_000 + tick++ * 2000);
+	const first = await sampler.sample();
+	assert.deepEqual(
+		first.network.map((entry) => entry.name),
+		["eth0"],
+		"only the primary interface is shown",
+	);
+	(io as { readText: HardwareIo["readText"] }).readText = async (path) =>
+		path === "/proc/net/dev"
+			? dev.replace("eth0: 5000", "eth0: 9000").replace("0 3000 10", "0 5000 10")
+			: path === "/proc/net/route"
+				? route
+				: null;
+	const second = await sampler.sample();
+	assert.equal(second.network.length, 1);
+	assert.equal(second.network[0]?.rxBytesPerSec, 2000);
+	assert.equal(second.network[0]?.txBytesPerSec, 1000);
+});
+
+it("falls back to the busiest non-loopback interface when no default route can be read", async () => {
+	const dev = [
+		"  eth0: 5000 10 0 0 0 0 0 0 3000 10 0 0 0 0 0 0",
+		"  wlan0: 9000000 10 0 0 0 0 0 0 8000000 10 0 0 0 0 0 0",
+		"    lo: 99000000 10 0 0 0 0 0 0 99000000 10 0 0 0 0 0 0",
+	].join("\n");
+	// No /proc/net/route in the fixture: unreadable.
+	const snapshot = await new HardwareSampler(linuxIo({ "/proc/net/dev": dev }), () => 1_700_000_000_000).sample();
+	assert.deepEqual(
+		snapshot.network.map((entry) => entry.name),
+		["wlan0"],
+	);
+});
+
+it("labels network unavailable when the primary interface has no counters", async () => {
+	const route = "eth0\t00000000\t0100A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n";
+	const dev = "  wlan0: 9000 10 0 0 0 0 0 0 8000 10 0 0 0 0 0 0\n";
+	const snapshot = await new HardwareSampler(
+		linuxIo({ "/proc/net/dev": dev, "/proc/net/route": route }),
+		() => 1_700_000_000_000,
+	).sample();
+	assert.deepEqual(snapshot.network, [], "never substitute a different interface for the primary");
+	assert.ok(snapshot.unavailable.includes("network"));
 });
 
 it("labels network unavailable when /proc/net/dev cannot be read", async () => {
