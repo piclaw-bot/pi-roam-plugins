@@ -266,3 +266,43 @@ it("labels network unavailable when /proc/net/dev cannot be read", async () => {
 	assert.deepEqual(snapshot.network, []);
 	assert.ok(snapshot.unavailable.includes("network"));
 });
+
+it("fails silently on non-Linux platforms and unreadable /proc (network unavailable, no throw)", async () => {
+	for (const platform of ["darwin", "win32"]) {
+		const readPaths: string[] = [];
+		const io: HardwareIo = {
+			platform,
+			mounts: [platform === "win32" ? "C:\\" : "/"],
+			readText: async (path) => {
+				readPaths.push(path);
+				return null;
+			},
+			listDir: async () => [],
+			statfs: async () => ({ totalBytes: 100 * 1024 ** 3, freeBytes: 40 * 1024 ** 3 }),
+			cpuTimes: () => ({ idle: 800, total: 1000, cores: 8 }),
+			memory: () => ({ totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 }),
+			load1: () => null,
+		};
+		const snapshot = await new HardwareSampler(io, () => 1_700_000_000_000).sample();
+		assert.deepEqual(snapshot.network, [], `${platform}: no fabricated network rates`);
+		assert.ok(snapshot.unavailable.includes("network"), `${platform}: network labelled unavailable`);
+		assert.deepEqual(
+			readPaths.filter((path) => path.startsWith("/proc/net/")),
+			[],
+			`${platform}: Linux /proc network files are not read`,
+		);
+	}
+
+	// Linux with a reader that throws on the network files: still just unavailable.
+	const io = linuxIo({ "/proc/stat": "cpu  100 0 100 800 0 0 0 0 0 0\n" });
+	const baseRead = io.readText;
+	(io as { readText: HardwareIo["readText"] }).readText = async (path) => {
+		if (path.startsWith("/proc/net/")) throw new Error("unreadable");
+		return baseRead(path);
+	};
+	const snapshot = await new HardwareSampler(io, () => 1_700_000_000_000).sample();
+	assert.deepEqual(snapshot.network, []);
+	assert.ok(snapshot.unavailable.includes("network"));
+	assert.equal(snapshot.cpuCores, 0);
+	assert.equal(snapshot.disks.length, 1, "other meters still sample");
+});

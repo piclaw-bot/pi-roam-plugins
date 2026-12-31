@@ -263,10 +263,18 @@ export class HardwareSampler {
 		// the default route (/proc/net/route). When no default route can be read, fall back to
 		// the busiest non-loopback interface; when the primary has no counters, stay unavailable
 		// rather than showing a different interface.
+		// TODO(non-Linux): /proc/net/dev + /proc/net/route are Linux-only. On macOS/Windows/other
+		// platforms network stays silently unavailable (empty + `unavailable`, no pane error)
+		// until someone adds a per-platform counter/default-route source behind HardwareIo.
 		const network: HardwareSnapshot["network"][number][] = [];
 		const netCounters = new Map<string, { rxBytes: number; txBytes: number }>();
 		if (linux) {
-			const [text, routeText] = await Promise.all([io.readText("/proc/net/dev"), io.readText("/proc/net/route")]);
+			const [text, routeText] = await Promise.all([
+				io.readText("/proc/net/dev"),
+				io.readText("/proc/net/route"),
+			]).catch(
+				(): [null, null] => [null, null], // Unreadable /proc: fail silently, unavailable below.
+			);
 			const elapsedSec = this.#previous ? (atMs - this.#previous.atMs) / 1000 : 0;
 			const rows = text === null ? [] : parseNetDev(text);
 			for (const row of rows) netCounters.set(row.name, row);
