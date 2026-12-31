@@ -7,7 +7,9 @@ import { join } from "node:path";
 import { it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as ctx,
+	sessionOf,
 	type ThingId,
+	ThingsList,
 	type ViewId,
 	Workspace,
 	type WorkspaceId,
@@ -222,6 +224,31 @@ it(
 						[leaf, sessionLocal, "viewer"],
 					] as const)
 						await things.setRole({ workspace, thing, role, party, source: by, by }, ctx);
+					// Use the worker of the actual session above, whose own workspace already gives it a role.
+					const session = sessionOf(leaf);
+					await server.host.root(
+						async (call) => {
+							const workspace = await call.get(Workspace, { workspace: leaf });
+							assert.equal(workspace.info.value.present, true);
+							await assert.rejects(
+								() => call.get(HydraDashboard.contract, { workspace: leaf, thing: dash }),
+								"an admitted session worker must not be able to open the dashboard",
+							);
+							const listing = await call.get(ThingsList, {
+								workspace: leaf,
+								kind: HydraDashboard.name,
+								from: "above",
+							});
+							const watch = await listing.list.watch(call);
+							try {
+								assert.ok(watch.value.rows.every(({ thing }) => thing !== dash));
+							} finally {
+								await watch.stop();
+							}
+						},
+						ctx,
+						{ principal: { kind: "worker", session } },
+					);
 					fixture = {
 						path: targetPath(
 							[pi, scope],

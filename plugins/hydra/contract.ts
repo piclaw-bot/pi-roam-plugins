@@ -68,7 +68,12 @@ export const HydraDashboard = hydraPlugin.thing("dashboard", {
 	state: { ready: bool(), machines: listOf(CatalogRow) },
 	methods: { moreMachines: method(undefined, nul()) },
 	ticks: {
-		read: { label: messages.message("kindTitle"), gives: ["ready", "machines", "moreMachines"], atLeast: viewer },
+		read: {
+			label: messages.message("kindTitle"),
+			for: "people",
+			gives: ["ready", "machines", "moreMachines"],
+			atLeast: viewer,
+		},
 	},
 });
 export type HydraDashboardId = IdOf<typeof HydraDashboard>;
