@@ -2,16 +2,23 @@
 // catalogue-test: preferences
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { allow, constant, BACKGROUND_CONTEXT as ctx, deny, type SessionId } from "@earendil-works/pi-roam/v1";
+import {
+	allow,
+	constant,
+	BACKGROUND_CONTEXT as ctx,
+	deny,
+	type SessionId,
+	untilAborted,
+} from "@earendil-works/pi-roam/v1";
 import { PiKeys } from "@earendil-works/pi-roam/v1/commands";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
+import { PageView, useHeld, usePageView } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import type { RefreshScale } from "../../../shared/resource-dashboard/refresh.ts";
 import { fixturePage, standIn } from "../../../shared/test/component.ts";
-import { Hydra, type HydraId } from "../contract.ts";
+import { Hydra, HydraDashboard as HydraDashboardKind, type HydraId } from "../contract.ts";
 import { HydraDashboard, HydraDashboardView } from "../dashboard.tsx";
-import { LinkMetrics, MachineCatalog, type Report, windows } from "../metrics.ts";
+import { LinkMetrics, type Report, windows } from "../metrics.ts";
 import { HydraTimeframePreference } from "../pane-contract.ts";
 import web from "../web.tsx";
 
@@ -209,75 +216,126 @@ for (const width of [375, 1280])
 		}
 	});
 
-it("dashboard Thing view shows machines from other workspaces via their home workspace", async () => {
-	const session: SessionId = ids.session("lab");
-	const pi = ids.workspace("pi");
-	const proj = ids.workspace("proj");
-	const thing = ids.thing("farbox", Hydra);
-	const seen: string[] = [];
-	const page = await fixturePage(
-		{
-			viewport: { width: 1280, height: 820, phone: false },
-			as: { person: ids.person("owner"), name: "Alex", owner: true },
-			tree: {
-				workspace: pi,
-				kind: ids.kind("pi.things.pi"),
-				name: "Root",
-				children: [{ workspace: session, kind: ids.kind("pi.sessions.session"), name: "Test" }],
-			},
-			serve: [
-				{
-					serve: (host) =>
-						host.serve(
-							MachineCatalog,
-							() => ({
-								list: async () => ({
-									rows: [{ workspace: proj, machine: thing, name: "Far machine", canPair: true }],
-								}),
-							}),
-							{ admit: () => constant(allow({})) },
-						),
+it(
+	"searches native pages beyond 512 and keeps the selected viewing context and focus",
+	{ timeout: 45000 },
+	async () => {
+		const pi = ids.workspace("pi");
+		const proj = ids.workspace("proj");
+		const thing = ids.thing("dashboard", HydraDashboardKind);
+		const target = ids.thing("last", Hydra);
+		const read = ["machines"] as const;
+		const seen: string[] = [];
+		let loads = 0;
+		let pause = true;
+		const entered = Promise.withResolvers<void>();
+		const cancelled = Promise.withResolvers<void>();
+		const rows = Array.from({ length: 521 }, (_, at) => {
+			const label = `Machine ${String(at).padStart(3, "0")}`;
+			return at === 520
+				? { workspace: proj, machine: target, name: "Zebra target", sortName: "zebra target", canPair: true }
+				: {
+						workspace: pi,
+						machine: ids.thing(`machine-${at}`, Hydra),
+						name: label,
+						sortName: label.toLowerCase(),
+						canPair: false,
+					};
+		});
+		const page = await fixturePage(
+			{
+				viewport: { width: 375, height: 820, phone: true },
+				tree: {
+					workspace: pi,
+					kind: ids.kind("pi.things.pi"),
+					name: "Root",
+					things: [{ thing, kind: HydraDashboardKind.name, name: "Dashboard", ticks: ["read"] }],
 				},
-				{
-					serve: (host) =>
-						host.serve(
-							LinkMetrics,
-							({ scale, workspace }, _principal, _admitted, self) => {
-								seen.push(workspace);
-								const live = self.writable(reading(scale, "direct"));
-								return {
-									report: self.derive([live], ([report]) => report),
-									refresh: async () => null,
-								};
+				serve: [
+					standIn(HydraDashboardKind, ({ self }) => {
+						const count = self.writable(50);
+						return {
+							ready: () => constant(true),
+							machines: () =>
+								self.derive([count], ([end]) => ({ rows: rows.slice(0, end), moreAfter: end < rows.length })),
+							moreMachines: async (call) => {
+								if (pause) {
+									pause = false;
+									entered.resolve();
+									await untilAborted(call);
+									cancelled.resolve();
+									return null;
+								}
+								loads++;
+								count.set(count.value + 50);
+								return null;
 							},
-							{ admit: () => constant(allow({})) },
-						),
-				},
-			],
-			builtIns: [
-				"things",
-				"chrome",
-				"commands",
-				"environments",
-				"sessions",
-				"preferences",
-				"transcript",
-				"mentions",
-				"layout",
-				"coding",
-			],
-			facets: [{ name: "rcarmo.hydra", facet: web }],
-			address: `/w/${pi}/${session}/settings`,
-		},
-		ctx,
-	);
-	try {
-		page.render(<HydraDashboardView />);
-		await page.screen.findByRole("slider", { name: "Far machine · RTT" });
-		assert.deepEqual(seen, [proj]);
-		assert.ok(page.screen.getByRole("button", { name: "Open machine settings for Far machine" }));
-		assert.deepEqual(page.errors, []);
-	} finally {
-		await page.close(ctx);
-	}
-});
+						};
+					}),
+					{
+						serve: (host) =>
+							host.serve(
+								LinkMetrics,
+								({ scale, machine, workspace }) => {
+									if (machine === target) seen.push(workspace);
+									return { report: constant(reading(scale, "direct")), refresh: async () => null };
+								},
+								{ admit: () => constant(allow({})) },
+							),
+					},
+				],
+				builtIns: [
+					"things",
+					"chrome",
+					"commands",
+					"environments",
+					"sessions",
+					"preferences",
+					"transcript",
+					"mentions",
+					"layout",
+					"coding",
+				],
+				facets: [{ name: "rcarmo.hydra", facet: web }],
+			},
+			ctx,
+		);
+		function View() {
+			const hold = useHeld(HydraDashboardKind.contract, { workspace: pi, thing }, read);
+			return hold.kind === "ready" ? (
+				<HydraDashboardView
+					held={hold.held}
+					workspace={pi}
+					thing={thing}
+					route={{ inner: [], value: undefined, go() {}, replace() {} }}
+				/>
+			) : null;
+		}
+		try {
+			page.render(<View />);
+			const search = await page.screen.findByPlaceholderText<HTMLInputElement>("Find a machine");
+			assert.equal(loads, 0);
+			await page.user.type(search, "Zebra");
+			await entered.promise;
+			await page.user.click(page.screen.getByRole("button", { name: "Clear machine search" }));
+			await cancelled.promise;
+			assert.equal(search.value, "");
+			assert.equal(loads, 0, "clearing the query cancels the pending page");
+			await page.user.type(search, "Zebra");
+			await page.screen.findByRole("slider", { name: "Zebra target · RTT" });
+
+			assert.equal(loads, 10);
+			assert.deepEqual(seen, [proj]);
+			assert.ok(page.screen.getByRole("button", { name: "Open machine settings for Zebra target" }));
+
+			assert.equal(document.activeElement === search, true);
+			await page.behavior.setViewport({ width: 1280, height: 820, phone: false }, "dark");
+
+			assert.equal(search.value, "Zebra");
+			assert.equal(document.activeElement === search, true);
+			assert.deepEqual(page.errors, []);
+		} finally {
+			await page.close(ctx);
+		}
+	},
+);

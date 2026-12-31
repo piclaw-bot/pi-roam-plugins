@@ -223,7 +223,7 @@ export default defineFacet((host, self) => {
 				title: messages.message("viewTitle"),
 				area: "main",
 				component: HydraDashboardScreen,
-				read: ["ready"] as const,
+				read: ["machines"] as const,
 			},
 		],
 	});

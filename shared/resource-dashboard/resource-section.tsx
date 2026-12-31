@@ -36,6 +36,7 @@ export function ResourceSection<T>({
 	unavailable,
 	pageSize = 12,
 	stablePaging = false,
+	onQueryChange,
 	searchData,
 	listData,
 	layout,
@@ -56,6 +57,7 @@ export function ResourceSection<T>({
 	pageSize?: number;
 	/** Keep pager controls in place and focusable at page boundaries in anchored pickers. */
 	stablePaging?: boolean;
+	onQueryChange?: ((query: string) => void) | undefined;
 	searchData?: Data;
 	listData?: Data;
 	layout?: ResourceSectionLayout | undefined;
@@ -186,6 +188,7 @@ export function ResourceSection<T>({
 								{...(searchData ? { data: searchData } : {})}
 								onChange={(value) => {
 									setQuery(value);
+									onQueryChange?.(value);
 									changePage(0);
 								}}
 								placeholder={placeholder}

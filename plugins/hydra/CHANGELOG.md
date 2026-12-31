@@ -1,6 +1,6 @@
 ## [1.2.0] - 2026-12-31
 
-- Add a top-level Hydra dashboard Thing: make it at the top level and open it to see every Hydra machine you can read, wherever it lives. The session pane stays scoped to its session. Session-local machines stay in their session.
+- Add a Hydra dashboard Thing with a live, searchable list of readable machines that live in its home folder or below it. The session pane stays scoped to its session. Session-local machines stay in their session.
 
 ## [1.1.1] - 2026-12-30
 

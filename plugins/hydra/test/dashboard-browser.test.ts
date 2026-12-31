@@ -5,20 +5,32 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as ctx, type ViewId, Workspace } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as ctx,
+	type ThingId,
+	type ViewId,
+	Workspace,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	BROWSER_SKIP,
 	DESKTOP,
+	ids,
 	openPage,
 	owner,
 	PHONE,
+	Place,
+	person,
 	TEST_MODEL_PROVIDER,
+	TEST_PLACES,
 	targetPath,
 	testHarness,
+	thingsStore,
 } from "@earendil-works/pi-roam/v1/testing";
 import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
-import { Hydra } from "../contract.ts";
+import { Hydra, HydraDashboard, HydraDashboardView } from "../contract.ts";
 import { slotOf } from "../grants.ts";
 
 it(
@@ -124,6 +136,155 @@ it(
 			} finally {
 				await harness.close(ctx);
 			}
+		} finally {
+			await page.close(ctx);
+		}
+	},
+);
+
+it(
+	"scopes the real dashboard to its actual folder and updates access in the open browser",
+	{
+		skip: BROWSER_SKIP,
+		timeout: 120_000,
+	},
+	async (t) => {
+		const root = await mkdtemp(join(tmpdir(), "hydra-scoped-browser-"));
+		const previous = process.env.PI_HYDRA_DIR;
+		process.env.PI_HYDRA_DIR = join(root, "diagnostics");
+		await mkdir(process.env.PI_HYDRA_DIR, { mode: 0o700 });
+		t.after(async () => {
+			if (previous === undefined) delete process.env.PI_HYDRA_DIR;
+			else process.env.PI_HYDRA_DIR = previous;
+			await rm(root, { force: true, recursive: true });
+		});
+		await stagePlugin(join(root, "catalog"), "hydra");
+		const by = { kind: "plugin", plugin: ids.plugin("test.maker") } as const;
+		let fixture:
+			| {
+					path: string;
+					scope: WorkspaceId;
+					team: WorkspaceId;
+					shared: WorkspaceId;
+					direct: ThingId;
+					inherited: ThingId;
+			  }
+			| undefined;
+		const page = await openPage(
+			{
+				plugins: [join(root, "catalog"), TEST_MODEL_PROVIDER, TEST_PLACES],
+				viewport: DESKTOP,
+				as: async (server) => {
+					const things = await thingsStore(server.host, ctx);
+					const pi = await server.host.root(async (call) => (await call.get(Things, {})).pi({}, call), ctx);
+					const scope = await things.makeWorkspace(
+						{ workspace: pi, kind: Place.name, name: "Project", by, input: {} },
+						ctx,
+					);
+					const team = await things.makeWorkspace(
+						{ workspace: scope, kind: Place.name, name: "Team", by, input: {} },
+						ctx,
+					);
+					const shared = await things.makeWorkspace(
+						{ workspace: scope, kind: Place.name, name: "No folder role", by, input: {} },
+						ctx,
+					);
+					const sibling = await things.makeWorkspace(
+						{ workspace: pi, kind: Place.name, name: "Elsewhere", by, input: {} },
+						ctx,
+					);
+					const leaf = await things.makeWorkspace(
+						{
+							workspace: team,
+							kind: SessionWorkspace.name,
+							name: "Session",
+							by,
+							input: { shared: true, model: null, location: null },
+						},
+						ctx,
+					);
+					const admin = await owner(server, ctx);
+					const make = (workspace: WorkspaceId, name: string, kind = Hydra.name) =>
+						things.make({ workspace, name, kind, input: {}, by: { kind: "person", person: admin.person } }, ctx);
+					const dash = await make(scope, "Scope dashboard", HydraDashboard.name);
+					const direct = await make(shared, "Direct link");
+					const inherited = await make(scope, "Inherited link");
+					const unrelated = await make(sibling, "Sibling link");
+					const above = await make(pi, "Root link");
+					const sessionLocal = await make(leaf, "Session link");
+					const reader = await person(server, { name: "Dashboard guest", in: [team], role: "viewer" }, ctx);
+					const party = { kind: "person", person: reader.person } as const;
+					for (const [workspace, thing, role] of [
+						[scope, dash, "viewer"],
+						[shared, direct, "editor"],
+						[pi, above, "viewer"],
+						[sibling, unrelated, "viewer"],
+						[leaf, sessionLocal, "viewer"],
+					] as const)
+						await things.setRole({ workspace, thing, role, party, source: by, by }, ctx);
+					fixture = {
+						path: targetPath(
+							[pi, scope],
+							{ kind: "thing", workspace: scope, thing: dash },
+							{ kind: "view", view: HydraDashboardView },
+						),
+						scope,
+						team,
+						shared,
+						direct,
+						inherited,
+					};
+					return reader;
+				},
+			},
+			ctx,
+		);
+		try {
+			const { browser, server, as } = page;
+			const { path, team, shared, direct, inherited } = fixture!;
+			const things = await thingsStore(server.host, ctx);
+			const section = "[data-hydra-dashboard]";
+			const search = `${section} input[placeholder="Find a machine"]`;
+			const gear = (name: string) =>
+				`${section} button[aria-label=${JSON.stringify(`Open machine settings for ${name}`)}]`;
+			const body = `document.querySelector(${JSON.stringify(section)})?.textContent`;
+			await page.open(path);
+			await browser.wait(
+				`${body}?.includes('Inherited link') && document.querySelector(${JSON.stringify(gear("Direct link"))})`,
+			);
+			assert.equal(await browser.evaluate(`/Root link|Sibling link|Session link/.test(${body})`), false);
+			await browser.type(search, "link");
+			for (const viewport of [DESKTOP, PHONE]) {
+				await browser.size(viewport);
+				for (const scheme of ["dark", "light"] as const) {
+					await browser.colorScheme(scheme);
+					assert.equal(
+						await browser.evaluate(
+							`document.activeElement === document.querySelector(${JSON.stringify(search)})`,
+						),
+						true,
+					);
+					assert.equal(await browser.evaluate(`document.activeElement.value`), "link");
+					assert.ok((await browser.box(search)).x >= 0);
+				}
+			}
+			await things.rename({ thing: direct, name: "Direct link renamed" }, ctx);
+			await browser.wait(`document.querySelector(${JSON.stringify(gear("Direct link renamed"))})`);
+			const party = { kind: "person", person: as.person } as const;
+			await things.setRole({ workspace: shared, thing: direct, role: "viewer", party, source: by, by }, ctx);
+			await browser.wait(
+				`document.querySelector(${JSON.stringify(gear("Direct link renamed"))}) === null && ${body}?.includes('Direct link renamed')`,
+			);
+			await things.setSwitch({ workspace: team, item: { kind: "thing", thing: inherited }, shown: false }, ctx);
+			await browser.wait(`${body} && !${body}.includes('Inherited link')`);
+			await things.unsetRole({ workspace: shared, thing: direct, party }, ctx);
+			await browser.wait(`${body} && !${body}.includes('Direct link renamed')`);
+			assert.equal(
+				await browser.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(search)})`),
+				true,
+			);
+			assert.deepEqual(browser.errors, []);
+			assert.deepEqual(server.errors, []);
 		} finally {
 			await page.close(ctx);
 		}

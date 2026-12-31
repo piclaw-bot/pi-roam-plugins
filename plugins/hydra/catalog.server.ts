@@ -1,91 +1,339 @@
 import {
+	arr,
+	bool,
+	CallerKey,
 	type Context,
 	type Ctx,
-	forbidden,
-	PI_WORKSPACE,
+	callerKeyOf,
+	constant,
+	type FacetHost,
+	type FollowObserver,
+	foldName,
+	int,
+	nul,
+	obj,
+	ordered,
 	type PiRoamPrincipal,
-	RolePlaces,
+	type Reference,
+	type Static,
+	sortedSplices,
+	ThingId,
+	ThingKindsView,
+	ThingPlace,
 	ThingsList,
+	union,
+	untilAborted,
 	type Watchable,
 	Workspace,
-	type WorkspaceId,
+	WorkspaceId,
+	whileFollowed,
+	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
-import { Hydra, type HydraId } from "./contract.ts";
-import type { CatalogRow } from "./metrics.ts";
+import { Gives, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { CatalogRow, Hydra, HydraDashboard, type HydraId } from "./contract.ts";
+import { hydraPlugin } from "./plugin.ts";
 
-async function valueOnce<T>(member: Watchable<T>, ctx: Context): Promise<T> {
-	const watched = await member.watch(ctx);
-	try {
-		return watched.value;
-	} finally {
-		await watched.stop();
-	}
+const PAGE = 50;
+const PARALLEL = 8;
+const CatalogOrder = ordered(CatalogRow, { key: ["machine"], order: ["sortName", "machine"] });
+const Child = obj({ workspace: WorkspaceId, leaf: bool() });
+const Slice = union([
+	nul(),
+	obj({
+		parent: union([WorkspaceId, nul()]),
+		children: arr(Child),
+		rows: arr(obj({ row: CatalogRow, depth: int({ min: 0 }) })),
+	}),
+]);
+type Slice = Static<typeof Slice>;
+type Child = Static<typeof Child>;
+
+// Both objects are local. Only the dashboard Thing's admitted Read builder can construct a catalogue for a person.
+const CatalogPlace = hydraPlugin.local("catalog-place", {
+	version: 1,
+	params: { workspace: WorkspaceId, leaf: bool(), caller: CallerKey },
+	members: { slice: whileFollowed(Slice) },
+});
+const CatalogRows = hydraPlugin.local("catalog-rows", {
+	version: 1,
+	params: { dashboard: ThingId, at: WorkspaceId, caller: CallerKey },
+	members: { rows: CatalogOrder },
+});
+
+export function serveHydraDashboard(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(CatalogPlace, ({ workspace, leaf, caller }, self) => {
+		const line = self.get(Workspace, { workspace });
+		const gives = self.get(Gives, { workspace, callerKey: caller });
+		const kinds = self.get(ThingKindsView, {}).workspaceKinds;
+		// The server's leaf list only proves provenance. It never gives the viewer permission or supplies a name.
+		const above = leaf ? self.get(ThingsList, { workspace, kind: Hydra.name, from: "above" }) : undefined;
+		return {
+			slice: self.derive(
+				[
+					line.state,
+					line.info,
+					line.children,
+					gives.state,
+					gives.answers,
+					kinds,
+					above?.state ?? constant(null),
+					above?.list ?? constant(null),
+				],
+				([lineState, info, children, access, answers, kinds, inheritedState, inherited]): Slice => {
+					if (lineState.kind !== "live" || access.kind !== "live" || info.workspace !== workspace) return null;
+					const isLeaf = kinds[info.kind]?.leaf !== false;
+					const present = Object.hasOwn(answers, workspace);
+					const ancestors =
+						inheritedState?.kind === "live"
+							? new Set(
+									inherited?.rows
+										.filter(({ hidden, from }) => !hidden && from !== null)
+										.map(({ thing }) => thing),
+								)
+							: undefined;
+					const rows: NonNullable<Slice>["rows"] = [];
+					for (const [machine, answer] of Object.entries(answers)) {
+						if (answer.kind !== Hydra.name || !answer.ticks.includes("read")) continue;
+						if (answer.depth === 0 ? isLeaf : !present || (isLeaf && !ancestors?.has(machine as HydraId)))
+							continue;
+						rows.push({
+							depth: answer.depth,
+							row: {
+								workspace,
+								machine: machine as HydraId,
+								name: answer.name,
+								sortName: foldName(answer.name),
+								canPair: answer.ticks.includes("pair"),
+							},
+						});
+					}
+					return {
+						parent: info.parent,
+						children: children.rows.map(({ workspace, leaf }) => ({ workspace, leaf })),
+						rows,
+					};
+				},
+			),
+		};
+	});
+	host.serve(CatalogRows, ({ dashboard, at, caller }, self) => {
+		// The opened address can be an inherited view; the live ThingPlace on the server is the sole root selector.
+		const place = self.get(ThingPlace, { thing: dashboard });
+		const permission = self.get(Gives, { workspace: at, callerKey: caller });
+		const home = self.derive(
+			[place.state, place.workspace, permission.state, permission.answers],
+			([where, workspace, access, answers]) => {
+				const answer = Object.hasOwn(answers, dashboard) ? answers[dashboard] : undefined;
+				return where.kind === "live" &&
+					access.kind === "live" &&
+					answer?.kind === HydraDashboard.name &&
+					answer.ticks.includes("read") &&
+					workspace
+					? workspace
+					: null;
+			},
+		);
+		// Dynamic acquisitions belong to this local attempt. Each detached branch releases its own references early.
+		const entered = Promise.withResolvers<Ctx<PiRoamPrincipal>>();
+		self.onLive(async (ctx) => {
+			entered.resolve(ctx);
+			await untilAborted(ctx);
+		});
+		return {
+			rows: self.ordered(async (observer, ctx) => followSubtree(home, caller, await entered.promise, observer, ctx)),
+		};
+	});
+	thingServer(host, HydraDashboard, {
+		implement: ({ caller, self, thing, workspace }) => {
+			let more: ((ctx: Context) => Promise<null>) | undefined;
+			return {
+				ready: () => constant(true),
+				machines: () => {
+					if (caller.kind !== "person") return constant({ rows: [], moreAfter: false });
+					const source = self.get(CatalogRows, { dashboard: thing, at: workspace, caller: callerKeyOf(caller) });
+					const list = self.list("machines", source.rows, { first: PAGE });
+					more = list.more;
+					return list.value;
+				},
+				moreMachines: (ctx) => more?.(ctx) ?? Promise.resolve(null),
+			};
+		},
+	});
 }
 
-type ListedRow = {
-	thing: string;
-	name: string;
-	hidden: boolean;
-	letIn: boolean;
-	ticks: readonly string[];
+type Branch = Child & {
+	life: AbortController;
+	ref?: Reference<typeof CatalogPlace>;
+	value?: Slice;
+	started?: boolean;
+	failed?: boolean;
 };
 
-/** Keep only machines this person is let in on with read; first home workspace wins. */
-export function selectMachines(
-	workspace: WorkspaceId,
-	rows: readonly ListedRow[],
-	seen: Set<string>,
-	out: CatalogRow[],
-): void {
-	for (const row of rows) {
-		if (!row.letIn || row.hidden || !row.ticks.includes("read")) continue;
-		if (seen.has(row.thing)) continue;
-		seen.add(row.thing);
-		out.push({
-			workspace,
-			machine: row.thing as HydraId,
-			name: row.name,
-			canPair: row.ticks.includes("pair"),
-		});
-	}
-}
+/** Follow only the live subtree. Chord owns the paged windows; these leases only join the native local reads. */
+async function followSubtree(
+	home: Watchable<WorkspaceId | null>,
+	caller: CallerKey,
+	server: Ctx<PiRoamPrincipal>,
+	observer: FollowObserver<unknown>,
+	ctx: Context,
+) {
+	const life = new AbortController();
+	const context = withAbortSignal(life.signal, ctx);
+	const root = await home.watch(context);
+	const known = new Map<WorkspaceId, Branch>();
+	let top: WorkspaceId | null = null;
+	let before: CatalogRow[] = [];
+	let working = 0;
+	let queued = false;
+	let rootFailed = false;
+	const initial = Promise.withResolvers<CatalogRow[]>();
+	let first = true;
+	const stop = (entry: Branch) => {
+		entry.life.abort();
+		entry.ref?.release();
+	};
+	const detach = () => {
+		life.abort();
+		for (const entry of known.values()) stop(entry);
+		known.clear();
+		if (first) initial.resolve([]);
+	};
+	if (ctx.abortSignal?.aborted) detach();
+	else ctx.abortSignal?.addEventListener("abort", detach, { once: true, signal: life.signal });
 
-async function listCallerWorkspaces(ctx: Ctx<PiRoamPrincipal>): Promise<WorkspaceId[]> {
-	const ids = new Set<WorkspaceId>();
-	try {
-		const root = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
-		const info = await valueOnce(root.info, ctx);
-		if (info.workspace) ids.add(info.workspace);
-	} catch {
-		// Continue to RolePlaces.
+	function schedule() {
+		if (queued || life.signal.aborted) return;
+		queued = true;
+		queueMicrotask(update);
 	}
-	try {
-		const places = await ctx.get(RolePlaces, {
-			under: PI_WORKSPACE,
-			kind: "",
-			// Session-local machines were scoped to one session deliberately; exclude containers.
-			containers: false,
-			makes: "",
-			activity: false,
-		});
-		for (const row of (await valueOnce(places.list, ctx)).rows) if (row.workspace) ids.add(row.workspace);
-	} catch {
-		// Keep discovered root workspace.
+	async function open(entry: Branch) {
+		const { workspace, leaf } = entry;
+		const current = () => !entry.life.signal.aborted && known.get(workspace) === entry;
+		try {
+			const ref = await server.get(CatalogPlace, { workspace, leaf, caller }, { readyTimeout: 5000 });
+			if (!current()) {
+				ref.release();
+				return;
+			}
+			entry.ref = ref;
+			const watch = await ref.slice.watch(withAbortSignal(entry.life.signal, context));
+			if (!current()) {
+				await watch.stop();
+				return;
+			}
+			entry.value = watch.value;
+			watch.start(async (call) => {
+				if (!current()) return;
+				entry.value = call.kind === "value" ? call.value : null;
+				entry.failed = call.kind === "failed";
+				schedule();
+			});
+			void watch.closed.then(() => {
+				if (!current()) return;
+				entry.value = null;
+				entry.failed = true;
+				schedule();
+			});
+		} catch {
+			if (current()) {
+				entry.value = null;
+				entry.failed = true;
+			}
+		} finally {
+			working--;
+			schedule();
+		}
 	}
-	return [...ids];
-}
-
-/** All Hydra machines visible to the caller, enumerated as the caller so nothing leaks. */
-export async function listEverywhereMachines(ctx: Ctx<PiRoamPrincipal>): Promise<CatalogRow[]> {
-	if (ctx.principal?.kind !== "person") throw forbidden("Hydra dashboard requires sign-in");
-	const rows: CatalogRow[] = [];
-	const seen = new Set<string>();
-	for (const workspace of await listCallerWorkspaces(ctx)) {
-		const things = await ctx.get(ThingsList, { workspace, kind: Hydra.name, from: "here" }).catch(() => null);
-		if (!things) continue;
-		const listed = await valueOnce(things.list, ctx).catch(() => null);
-		if (!listed) continue;
-		selectMachines(workspace, listed.rows, seen, rows);
+	function update() {
+		queued = false;
+		if (life.signal.aborted) return;
+		const start = rootFailed ? null : root.value;
+		if (start !== top) {
+			for (const branch of known.values()) stop(branch);
+			known.clear();
+			top = start;
+		}
+		const reached = new Set<WorkspaceId>();
+		const chosen = new Map<HydraId, NonNullable<Slice>["rows"][number]>();
+		let waiting = false;
+		let unavailable = rootFailed;
+		const pending: { child: Child; parent: WorkspaceId | null; distance: number }[] = start
+			? [{ child: { workspace: start, leaf: false }, parent: null, distance: 0 }]
+			: [];
+		for (const { child, parent, distance } of pending) {
+			const { workspace, leaf } = child;
+			if (reached.has(workspace)) continue;
+			reached.add(workspace);
+			let entry = known.get(workspace);
+			if (!entry || entry.leaf !== leaf) {
+				if (entry) stop(entry);
+				entry = { ...child, life: new AbortController() };
+				known.set(workspace, entry);
+			}
+			if (entry.failed) unavailable = true;
+			if (entry.value === undefined) waiting = true;
+			if (!entry.value || (parent !== null && entry.value.parent !== parent)) continue;
+			for (const item of entry.value.rows) {
+				if (item.depth > distance) continue;
+				const existing = chosen.get(item.row.machine);
+				if (
+					!existing ||
+					item.depth < existing.depth ||
+					(item.depth === existing.depth && workspace < existing.row.workspace)
+				) {
+					chosen.set(item.row.machine, item);
+				}
+			}
+			for (const child of entry.value.children) pending.push({ child, parent: workspace, distance: distance + 1 });
+		}
+		for (const [id, branch] of known)
+			if (!reached.has(id)) {
+				known.delete(id);
+				stop(branch);
+			}
+		for (const entry of known.values()) {
+			if (working >= PARALLEL) break;
+			if (entry.started) continue;
+			entry.started = true;
+			working++;
+			void open(entry);
+		}
+		if (first && waiting && !unavailable) return;
+		if (unavailable) {
+			// Do not keep a stale window through a failed read. Chord retries a failed attachment.
+			const error = new Error("Could not read the Hydra dashboard.");
+			if (first) initial.reject(error);
+			else {
+				observer.advance({ kind: "value", value: [], ops: [["r", []]], retired: false }, context);
+				observer.end({ kind: "failed", error });
+			}
+			detach();
+			return;
+		}
+		const after = Array.from(chosen.values(), ({ row }) => row).sort((a, b) =>
+			a.sortName < b.sortName ? -1 : a.sortName > b.sortName ? 1 : a.machine < b.machine ? -1 : 1,
+		);
+		if (first) {
+			first = false;
+			before = after;
+			initial.resolve(after);
+			return;
+		}
+		const ops = sortedSplices(before, after, CatalogOrder);
+		if (ops.length) observer.advance({ kind: "value", value: after, ops, retired: false }, context);
+		before = after;
 	}
-	return rows;
+	root.start(async (call) => {
+		rootFailed = call.kind === "failed";
+		schedule();
+	});
+	void root.closed.then(() => {
+		if (!life.signal.aborted) {
+			rootFailed = true;
+			schedule();
+		}
+	});
+	schedule();
+	const value = await initial.promise;
+	return { value, detach };
 }

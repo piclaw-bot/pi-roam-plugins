@@ -37,9 +37,9 @@ import {
 } from "@earendil-works/pi-roam/v1/server/environments";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { broker, brokerBudgets } from "./broker.ts";
-import { listEverywhereMachines } from "./catalog.server.ts";
+import { serveHydraDashboard } from "./catalog.server.ts";
 import { connector } from "./connector.ts";
-import { Hydra, HydraDashboard, type HydraId, LinkPath } from "./contract.ts";
+import { Hydra, type HydraId, LinkPath } from "./contract.ts";
 import {
 	forgetSlot,
 	makeSlot,
@@ -52,7 +52,7 @@ import {
 import { directory, invite, inviteRecord, setupMode, slotOf } from "./invite.ts";
 import { messages } from "./messages.ts";
 import { emptyReport, reportFollowers } from "./metrics.server.ts";
-import { LinkMetrics, MachineCatalog, type Report } from "./metrics.ts";
+import { LinkMetrics, type Report } from "./metrics.ts";
 import { Targets } from "./own.ts";
 import { HydraPanePreference, HydraTimeframePreference } from "./pane-contract.ts";
 import { readPath } from "./path.server.ts";
@@ -288,18 +288,7 @@ export default defineFacet((host, self) => {
 			connector(() => parent.path.value),
 		);
 	});
-	thingServer(host, HydraDashboard, {
-		implement: () => ({ ready: () => constant(true) }),
-	});
-	host.serve(
-		MachineCatalog,
-		() => ({
-			list: async (_args, ctx) => ({ rows: await listEverywhereMachines(ctx) }),
-		}),
-		{
-			admit: (_params, principal) => (principal.kind === "person" ? constant(allowed) : constant(denied)),
-		},
-	);
+	serveHydraDashboard(host);
 	host.serve(
 		LinkMetrics,
 		({ machine, scale }, _principal, _admitted, self) => {
