@@ -48,7 +48,11 @@ export const messages = resticPlugin.messages({
 			"Each attempt records the person ID that authorized it. Only repository editors can see these IDs.",
 		scheduleUnknownAuthorizer: "Authorizer not recorded",
 		scheduleHeading: "Scheduled backup",
-		scheduleNote: "Runs the saved backup paths only. Pruning always requires a separate review.",
+		scheduleNote:
+			"Runs the saved backup paths only. Pruning requires a separate review unless automated rotation is enabled below.",
+		scheduleAutoRotate: "Automated rotation after scheduled backups",
+		scheduleAutoRotateNote:
+			"Off by default. When on, a successful scheduled backup applies the saved retention policy to this repository’s own snapshots only (same host, backup paths and tags) and prunes the rest. Other snapshots in the repository are never removed. Set a retention policy first.",
 		scheduleNext: "Next backup",
 		scheduleLast: "Scheduled backup status",
 		scheduleCron: "Cron expression (five fields)",
@@ -63,6 +67,8 @@ export const messages = resticPlugin.messages({
 		scheduleInterrupted: "Interrupted; not retried",
 		scheduleMissed: "Missed; not replayed",
 		scheduleSucceeded: "Succeeded",
+		scheduleRotated: "Automated rotation",
+		scheduleRotationFailed: "Automated rotation failed",
 		scheduleEnable: "Enable backup schedule",
 		schedulePause: "Pause backup schedule",
 		runCheck: "Check repository",

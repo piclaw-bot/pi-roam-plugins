@@ -159,3 +159,44 @@ test("migrates unattributed scheduler history without assigning the current edit
 		migrated.close();
 	}
 });
+
+test("automated rotation is a separate opt-in, off by default, with an audit detail", () => {
+	const store = new ScheduleStore(":memory:");
+	try {
+		const revision = store.save(settings, null, stamp);
+		assert.equal(store.status(thing)?.autoRotate, false);
+		const claim = store.tick(stamp + minute, stamp, false).claim!;
+		assert.equal(store.claimed(thing, workspace, claim.token)?.autoRotate, false);
+		assert.equal(store.claimed(thing, workspace, claim.token)?.autoRotateBy, null);
+		store.finish(claim, stamp + minute, "succeeded");
+
+		const second = "rotation-editor" as PersonId;
+		const opted = store.save({ ...settings, person: second, autoRotate: true }, revision, stamp + minute);
+		assert.equal(store.status(thing)?.autoRotate, true);
+		const due = store.tick(stamp + 2 * minute, stamp, false).claim!;
+		assert.equal(store.claimed(thing, workspace, due.token)?.autoRotate, true);
+		assert.equal(store.claimed(thing, workspace, due.token)?.autoRotateBy, second);
+		const removed = "a".repeat(64);
+		store.recordRotation(thing, stamp + 2 * minute, "rotated", `removed ${removed} (opt-in by ${second})`);
+		store.finish(due, stamp + 2 * minute, "succeeded");
+		assert.deepEqual(store.audit(thing)[0], {
+			at: stamp + 2 * minute,
+			outcome: "succeeded",
+			authorizer: second,
+		});
+		assert.deepEqual(store.audit(thing)[1], {
+			at: stamp + 2 * minute,
+			outcome: "rotated",
+			authorizer: second,
+			detail: `removed ${removed} (opt-in by ${second})`,
+		});
+
+		// Saving again without the opt-in turns rotation back off.
+		store.save({ ...settings, person: second }, opted, stamp + 2 * minute);
+		assert.equal(store.status(thing)?.autoRotate, false);
+		const third = store.tick(stamp + 3 * minute, stamp, false).claim!;
+		assert.equal(store.claimed(thing, workspace, third.token)?.autoRotateBy, null);
+	} finally {
+		store.close();
+	}
+});

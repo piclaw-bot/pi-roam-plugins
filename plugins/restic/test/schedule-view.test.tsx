@@ -101,6 +101,7 @@ it("updates schedule Settings without losing the draft, and hides editing when E
 							nextAt,
 							last: null,
 							running: false,
+							autoRotate: input.autoRotate,
 						});
 						return revision;
 					},
@@ -135,9 +136,19 @@ it("updates schedule Settings without losing the draft, and hides editing when E
 	assert.equal(document.activeElement === zone, true);
 	assert.equal((cron as HTMLInputElement).value, "30 4 * * *");
 	assert.ok(document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+	const rotate = page.screen.getByRole("checkbox", { name: /Automated rotation/ });
+	assert.equal(rotate.getAttribute("aria-checked"), "false");
+	await page.user.click(rotate);
+	assert.equal(rotate.getAttribute("aria-checked"), "true");
 	await page.user.click(page.screen.getByRole("button", { name: "Enable backup schedule" }));
 	const pause = await page.screen.findByRole("button", { name: "Pause backup schedule" });
-	assert.deepEqual(submitted[0], { cron: "30 4 * * *", timezone: "UTC", expectedRevision: 7, expectedSchedule: null });
+	assert.deepEqual(submitted[0], {
+		cron: "30 4 * * *",
+		timezone: "UTC",
+		expectedRevision: 7,
+		expectedSchedule: null,
+		autoRotate: true,
+	});
 	await waitFor(() => assert.equal((pause as HTMLButtonElement).disabled, false));
 	await page.user.click(pause);
 	await page.screen.findByText("Not scheduled");

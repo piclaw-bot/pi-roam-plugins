@@ -19,9 +19,13 @@ export type Schedule = {
 	timezone: string;
 	revision: string;
 	nextAt: number | null;
+	/** Separate opt-in: apply retention after a successful scheduled backup. Off unless enabled. */
+	autoRotate: boolean;
+	/** The person who enabled automated rotation; null while it is off. */
+	autoRotateBy: PersonId | null;
 };
 export type Claim = { thing: ThingId; workspace: WorkspaceId; token: string };
-type Outcome = "missed" | "interrupted" | "busy" | "blocked" | "succeeded" | "failed";
+type Outcome = "missed" | "interrupted" | "busy" | "blocked" | "succeeded" | "failed" | "rotated" | "rotation-failed";
 
 export function nextSchedule(cron: string, timezone: string, now: number): number {
 	if (/^[+-]/.test(timezone)) throw new Error("Use an IANA timezone name, not a UTC offset.");
@@ -46,12 +50,13 @@ export class ScheduleStore {
 				CREATE TABLE IF NOT EXISTS schedule (
 					thing TEXT PRIMARY KEY, workspace TEXT NOT NULL, person TEXT NOT NULL,
 					configRevision INTEGER NOT NULL, cron TEXT NOT NULL, timezone TEXT NOT NULL,
-					revision TEXT NOT NULL, nextAt INTEGER, token TEXT UNIQUE, begun INTEGER NOT NULL DEFAULT 0, claimedAt INTEGER
+					revision TEXT NOT NULL, nextAt INTEGER, token TEXT UNIQUE, begun INTEGER NOT NULL DEFAULT 0, claimedAt INTEGER,
+					autoRotate INTEGER NOT NULL DEFAULT 0, autoRotateBy TEXT
 				);
 				CREATE INDEX IF NOT EXISTS schedule_due ON schedule(nextAt, thing) WHERE nextAt IS NOT NULL;
 				CREATE TABLE IF NOT EXISTS schedule_events (
 					id INTEGER PRIMARY KEY, thing TEXT NOT NULL REFERENCES schedule(thing) ON DELETE CASCADE,
-					at INTEGER NOT NULL, outcome TEXT NOT NULL, authorizer TEXT
+					at INTEGER NOT NULL, outcome TEXT NOT NULL, authorizer TEXT, detail TEXT
 				);
 				CREATE INDEX IF NOT EXISTS schedule_history ON schedule_events(thing, id DESC);
 			`);
@@ -60,6 +65,17 @@ export class ScheduleStore {
 				const fields = this.#db.prepare("PRAGMA table_info(schedule_events)").all();
 				if (!fields.some((column) => column.name === "authorizer")) {
 					this.#db.exec("ALTER TABLE schedule_events ADD COLUMN authorizer TEXT");
+				}
+				if (!fields.some((column) => column.name === "detail")) {
+					this.#db.exec("ALTER TABLE schedule_events ADD COLUMN detail TEXT");
+				}
+				// Automated rotation is a new opt-in; existing schedules start with it off.
+				const scheduleFields = this.#db.prepare("PRAGMA table_info(schedule)").all();
+				if (!scheduleFields.some((column) => column.name === "autoRotate")) {
+					this.#db.exec("ALTER TABLE schedule ADD COLUMN autoRotate INTEGER NOT NULL DEFAULT 0");
+				}
+				if (!scheduleFields.some((column) => column.name === "autoRotateBy")) {
+					this.#db.exec("ALTER TABLE schedule ADD COLUMN autoRotateBy TEXT");
 				}
 			});
 		} catch (error) {
@@ -94,26 +110,35 @@ export class ScheduleStore {
 
 	status(thing: ThingId): ScheduleStatus | null {
 		const row = this.#db
-			.prepare("SELECT cron, timezone, revision, nextAt, configRevision, token FROM schedule WHERE thing = ?")
+			.prepare(
+				"SELECT cron, timezone, revision, nextAt, configRevision, token, autoRotate FROM schedule WHERE thing = ?",
+			)
 			.get(thing) as
-			| (Pick<Schedule, "cron" | "timezone" | "revision" | "nextAt" | "configRevision"> & { token: string | null })
+			| (Pick<Schedule, "cron" | "timezone" | "revision" | "nextAt" | "configRevision"> & {
+					token: string | null;
+					autoRotate: number;
+			  })
 			| undefined;
 		if (!row) return null;
-		const { token, ...summary } = row;
+		const { token, autoRotate, ...summary } = row;
 		const last = this.#db
 			.prepare("SELECT at, outcome FROM schedule_events WHERE thing = ? ORDER BY id DESC LIMIT 1")
 			.get(thing) as { at: number; outcome: Outcome } | undefined;
-		return { ...summary, running: token !== null, last: last ?? null };
+		return { ...summary, running: token !== null, autoRotate: autoRotate !== 0, last: last ?? null };
 	}
 
 	audit(thing: ThingId): ScheduleAudit {
 		const rows = this.#db
-			.prepare("SELECT at, outcome, authorizer FROM schedule_events WHERE thing=? ORDER BY id DESC LIMIT 20")
+			.prepare("SELECT at, outcome, authorizer, detail FROM schedule_events WHERE thing=? ORDER BY id DESC LIMIT 20")
 			.all(thing) as unknown as ScheduleAudit;
-		return rows.map((row) => ({ ...row }));
+		return rows.map(({ detail, ...row }) => ({ ...row, ...(detail ? { detail } : {}) }));
 	}
 
-	save(input: Omit<Schedule, "revision" | "nextAt">, expected: string | null, now: number): string {
+	save(
+		input: Omit<Schedule, "revision" | "nextAt" | "autoRotate" | "autoRotateBy"> & { autoRotate?: boolean },
+		expected: string | null,
+		now: number,
+	): string {
 		const next = nextSchedule(input.cron, input.timezone, now);
 		const revision = randomUUID();
 		this.#transaction(() => {
@@ -122,11 +147,13 @@ export class ScheduleStore {
 				throw new Error("The scheduled backup is still finishing. Try again after it has settled.");
 			if ((current?.revision ?? null) !== expected)
 				throw new Error("The backup schedule changed. Reload Settings and review again.");
+			const autoRotate = input.autoRotate === true;
 			this.#db
-				.prepare(`INSERT INTO schedule (thing, workspace, person, configRevision, cron, timezone, revision, nextAt)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(thing) DO UPDATE SET workspace=excluded.workspace,
+				.prepare(`INSERT INTO schedule (thing, workspace, person, configRevision, cron, timezone, revision, nextAt, autoRotate, autoRotateBy)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(thing) DO UPDATE SET workspace=excluded.workspace,
 				person=excluded.person, configRevision=excluded.configRevision, cron=excluded.cron, timezone=excluded.timezone,
-				revision=excluded.revision, nextAt=excluded.nextAt, token=NULL, begun=0`)
+				revision=excluded.revision, nextAt=excluded.nextAt, token=NULL, begun=0,
+				autoRotate=excluded.autoRotate, autoRotateBy=excluded.autoRotateBy`)
 				.run(
 					input.thing,
 					input.workspace,
@@ -136,6 +163,8 @@ export class ScheduleStore {
 					input.timezone,
 					revision,
 					next,
+					autoRotate ? 1 : 0,
+					autoRotate ? input.person : null,
 				);
 		});
 		return revision;
@@ -159,9 +188,27 @@ export class ScheduleStore {
 
 	/** The server dispatch passes an opaque claim only. Authorizer and workspace always come from storage. */
 	claimed(thing: ThingId, workspace: WorkspaceId, token: string): Schedule | undefined {
-		return this.#db
+		const row = this.#db
 			.prepare("SELECT * FROM schedule WHERE thing=? AND workspace=? AND token=? AND nextAt IS NOT NULL")
-			.get(thing, workspace, token) as Schedule | undefined;
+			.get(thing, workspace, token) as (Omit<Schedule, "autoRotate"> & { autoRotate: number }) | undefined;
+		return row ? { ...row, autoRotate: row.autoRotate !== 0 } : undefined;
+	}
+
+	/**
+	 * Record an automated-rotation attempt under the opt-in authorizer, before the firing
+	 * itself settles. Detail carries the removed snapshot IDs; it is editor-visible audit only.
+	 */
+	recordRotation(thing: ThingId, at: number, outcome: "rotated" | "rotation-failed", detail: string): void {
+		this.#transaction(() => {
+			this.#db
+				.prepare(`INSERT INTO schedule_events (thing, at, outcome, authorizer, detail)
+				SELECT thing, ?, ?, coalesce(autoRotateBy, person), ? FROM schedule WHERE thing=?`)
+				.run(at, outcome, detail.slice(0, 66_000), thing);
+			this.#db
+				.prepare(`DELETE FROM schedule_events WHERE thing = ? AND id IN
+				(SELECT id FROM schedule_events WHERE thing = ? ORDER BY id DESC LIMIT -1 OFFSET 20)`)
+				.run(thing, thing);
+		});
 	}
 
 	begin(thing: ThingId, workspace: WorkspaceId, token: string): boolean {
@@ -218,7 +265,7 @@ export class ScheduleStore {
 		});
 	}
 
-	finish(claim: Claim, now: number, outcome: Exclude<Outcome, "missed">): void {
+	finish(claim: Claim, now: number, outcome: Exclude<Outcome, "missed" | "rotated" | "rotation-failed">): void {
 		this.#transaction(() => {
 			const next = outcome === "blocked" ? "nextAt=NULL," : "";
 			if (

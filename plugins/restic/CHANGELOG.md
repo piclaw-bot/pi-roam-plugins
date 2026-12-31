@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.0] - 2026-12-31
+
+- Add opt-in automated snapshot rotation after scheduled backups. It is a separate toggle in the schedule Settings, off by default, and requires a retention policy. After a successful scheduled backup it applies the retention policy (`forget` keep counts, then `prune`) only to this repository Thing's own snapshots — same host, exactly the configured backup paths and tags — removing by exact ID after a scoped dry run and audit-logging the removed IDs and the person who opted in. Failed, missed or skipped backups never rotate, missed rotations are not replayed, and manual exact-ID pruning is unchanged.
+
 ## [0.3.1] - 2026-12-29
 
 - Mark the plugin experimental and say so at the top of its README. No behaviour change.

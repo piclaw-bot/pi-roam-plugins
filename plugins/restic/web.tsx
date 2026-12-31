@@ -2,7 +2,7 @@
 // and Snapshots view via `thingPage`. Credentials are staged through `ResticDraft` and sealed
 // server-side; the password field is cleared as soon as staging succeeds.
 
-import { Button, Collapsible, Field, Input, Stack, Text, TextArea } from "@earendil-works/elanor-react";
+import { Button, Checkbox, Collapsible, Field, Input, Stack, Text, TextArea } from "@earendil-works/elanor-react";
 import { defineFacet, Translations, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import {
@@ -830,6 +830,8 @@ function BackupScheduleAudit({
 		interrupted: t("scheduleInterrupted"),
 		missed: t("scheduleMissed"),
 		succeeded: t("scheduleSucceeded"),
+		rotated: t("scheduleRotated"),
+		"rotation-failed": t("scheduleRotationFailed"),
 	};
 	return (
 		<>
@@ -840,7 +842,7 @@ function BackupScheduleAudit({
 					<ValueRow
 						key={`${attempt.at}-${index}`}
 						label={`${labels[attempt.outcome]} · ${formatDate(attempt.at)}`}
-						value={attempt.authorizer ?? t("scheduleUnknownAuthorizer")}
+						value={attempt.detail ?? attempt.authorizer ?? t("scheduleUnknownAuthorizer")}
 					/>
 				))}
 			</RowList>
@@ -862,6 +864,7 @@ function BackupSchedule({
 	);
 	// Use the schedule this form was opened on, so a stale draft cannot overwrite another editor's changes.
 	const [expected, setExpected] = useState(schedule?.revision ?? null);
+	const [autoRotate, setAutoRotate] = useState(schedule?.autoRotate ?? false);
 	const [configRevision] = useState(summary.configRevision);
 	const staleDraft = expected !== schedule?.revision && !(expected === null && schedule === null);
 	const changed = summary.configRevision !== configRevision;
@@ -881,6 +884,8 @@ function BackupSchedule({
 		interrupted: t("scheduleInterrupted"),
 		missed: t("scheduleMissed"),
 		succeeded: t("scheduleSucceeded"),
+		rotated: t("scheduleRotated"),
+		"rotation-failed": t("scheduleRotationFailed"),
 	};
 	return (
 		<Stack gap="small">
@@ -909,6 +914,17 @@ function BackupSchedule({
 						<Field.Label>{t("scheduleTimezone")}</Field.Label>
 						<Input value={timezone} onValueChange={setTimezone} maxLength={100} />
 					</Field.Root>
+					<Field.Root>
+						<Field.Label>{t("scheduleAutoRotate")}</Field.Label>
+						<Checkbox.Root
+							aria-label={t("scheduleAutoRotate")}
+							checked={autoRotate}
+							onCheckedChange={(checked) => setAutoRotate(checked === true)}
+						>
+							<Checkbox.Indicator />
+						</Checkbox.Root>
+						<RowNote>{t("scheduleAutoRotateNote")}</RowNote>
+					</Field.Root>
 					{(staleDraft || changed) && <RowNote>{t("scheduleReload")}</RowNote>}
 					<div className={styles.actions}>
 						<Button
@@ -919,13 +935,20 @@ function BackupSchedule({
 								!cron.trim() ||
 								!timezone.trim() ||
 								!summary.credentialConfigured ||
+								(autoRotate && !retentionKeepsSomething(summary.retention)) ||
 								summary.running !== null
 							}
 							pending={action.pending}
 							onClick={() =>
 								void action.run(async (ctx) => {
 									const saved = await edit.setSchedule(
-										{ expectedRevision: configRevision, expectedSchedule: expected, cron, timezone },
+										{
+											expectedRevision: configRevision,
+											expectedSchedule: expected,
+											cron,
+											timezone,
+											autoRotate,
+										},
 										ctx,
 									);
 									setExpected(saved);

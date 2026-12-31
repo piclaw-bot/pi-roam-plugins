@@ -109,7 +109,99 @@ function controlledMachine(home: FolderPath) {
 	};
 }
 
-async function fixtures(t: TestContext, withCredential = false, controlled = false, childHome = false) {
+type ScriptedRow = { id: string; time: string; hostname: string; paths: string[]; tags: string[] };
+type ScriptedRestic = {
+	rows: ScriptedRow[];
+	calls: string[][];
+	failBackup: boolean;
+	nextId: number;
+};
+
+/** An in-memory restic stand-in: backup appends a snapshot, forget honours scope filters. */
+function scriptedMachine(home: FolderPath, script: ScriptedRestic) {
+	const filtered = (argv: readonly string[]) => {
+		const hosts = argv.filter((a) => a.startsWith("--host=")).map((a) => a.slice(7));
+		const paths = argv.filter((a) => a.startsWith("--path=")).map((a) => a.slice(7));
+		const tags = argv.filter((a) => a.startsWith("--tag=")).flatMap((a) => a.slice(6).split(","));
+		return script.rows.filter(
+			(row) =>
+				(!hosts.length || hosts.includes(row.hostname)) &&
+				paths.every((path) => row.paths.includes(path)) &&
+				tags.every((tag) => row.tags.includes(tag)),
+		);
+	};
+	class Env extends NodeExecutionEnv {
+		async exec(...args: Parameters<NodeExecutionEnv["exec"]>): ReturnType<NodeExecutionEnv["exec"]> {
+			const [argv, options, ctx] = args;
+			if (!Array.isArray(argv) || argv[0] !== "restic") return super.exec(...args);
+			script.calls.push([...argv]);
+			const out = (text: string) => options?.onOutput?.(text, ctx, { stream: "stdout" });
+			const command = argv[4];
+			if (command === "backup") {
+				if (script.failBackup) return { ok: true, value: { exitCode: 1 } };
+				const id = String(script.nextId++).repeat(64);
+				const paths = argv.slice(argv.indexOf("--") + 1);
+				const tags = argv.filter((a) => a.startsWith("--tag=")).map((a) => a.slice(6));
+				script.rows.push({
+					id,
+					time: new Date(Date.UTC(2026, 11, 20) + script.nextId * 60_000).toISOString(),
+					hostname: "fixture-host",
+					paths,
+					tags,
+				});
+				out(`${JSON.stringify({ message_type: "summary", snapshot_id: id, total_files_processed: 1 })}\n`);
+				return { ok: true, value: { exitCode: 0 } };
+			}
+			if (command === "snapshots") {
+				out(JSON.stringify(filtered(argv)));
+				return { ok: true, value: { exitCode: 0 } };
+			}
+			if (command === "forget" && argv.includes("--dry-run")) {
+				const candidates = [...filtered(argv)].sort((a, b) => a.time.localeCompare(b.time));
+				const remove = candidates.slice(0, -1).map((row) => ({ id: row.id }));
+				out(JSON.stringify([{ remove: remove.length ? remove : null }]));
+				return { ok: true, value: { exitCode: 0 } };
+			}
+			if (command === "forget" && argv.includes("--prune")) {
+				const ids = new Set(argv.slice(argv.indexOf("--") + 1));
+				script.rows = script.rows.filter((row) => !ids.has(row.id));
+				return { ok: true, value: { exitCode: 0 } };
+			}
+			return { ok: true, value: { exitCode: 0 } };
+		}
+	}
+	const facet = defineFacet((host) => {
+		thingServer(host, FixtureMachine, {
+			implement: ({ thing, self }) => ({ status: machineStatus(self, thing) }),
+			deleted: (machine, ctx) => machineGone(machine, ctx),
+		});
+		contribute(host, fake.id("connector"), (self) => {
+			self.contribute(MachineHosts, {
+				kind: FixtureMachine.name,
+				connect: async () => ({
+					host: {
+						env: new Env({ cwd: home }),
+						home,
+						hidden: [],
+						platform: "posix",
+						uploads: join(home, "uploads"),
+						fetch: () => Promise.reject(new Error("No network in schedule fixtures")),
+					},
+					close: () => {},
+				}),
+			});
+		});
+	});
+	return { name: fake.name, facet };
+}
+
+async function fixtures(
+	t: TestContext,
+	withCredential = false,
+	controlled = false,
+	childHome = false,
+	script?: ScriptedRestic,
+) {
 	const root = await mkdtemp(join(await realpath(tmpdir()), "restic-native-sdk-"));
 	let server: Awaited<ReturnType<typeof testServer>> | undefined;
 	t.after(async () => {
@@ -122,7 +214,11 @@ async function fixtures(t: TestContext, withCredential = false, controlled = fal
 	const staged = join(root, "plugin");
 	await stagePlugin(staged, "restic");
 	const control = controlled ? controlledMachine(root as FolderPath) : undefined;
-	server = await testServer({ plugins: [staged], ...(control ? { facets: [control.entry] } : {}) }, context);
+	const scripted = script ? scriptedMachine(root as FolderPath, script) : undefined;
+	server = await testServer(
+		{ plugins: [staged], ...(control ? { facets: [control.entry] } : scripted ? { facets: [scripted] } : {}) },
+		context,
+	);
 	const as = await owner(server, context);
 	const byOwner = await server.client(as, context);
 	const { workspace: pi, machine: thisDevice } = await server.host.root(async (ctx) => {
@@ -151,18 +247,19 @@ async function fixtures(t: TestContext, withCredential = false, controlled = fal
 				).workspace;
 			}, context)
 		: pi;
-	const machine = control
-		? await byOwner.root(async (ctx) => {
-				const ws = await ctx.get(Workspace, { workspace });
-				const { thing } = await ws.makeThing!(
-					{ kind: FixtureMachine.name, name: "Controlled machine", input: {} },
-					ctx,
-				);
-				return idOf(Machine, { thing, kind: FixtureMachine.name, implements: Machine.name })!;
-			}, context)
-		: thisDevice;
+	const machine =
+		control || scripted
+			? await byOwner.root(async (ctx) => {
+					const ws = await ctx.get(Workspace, { workspace });
+					const { thing } = await ws.makeThing!(
+						{ kind: FixtureMachine.name, name: "Controlled machine", input: {} },
+						ctx,
+					);
+					return idOf(Machine, { thing, kind: FixtureMachine.name, implements: Machine.name })!;
+				}, context)
+			: thisDevice;
 	const source = join(root, "source");
-	const repository = control ? "s3:server/bucket" : join(root, "backups");
+	const repository = control || scripted ? "s3:server/bucket" : join(root, "backups");
 	const target = join(root, "restored");
 	await mkdir(source);
 	await writeFile(join(source, "check.txt"), "first fixture version");
@@ -760,3 +857,101 @@ test(
 		assert.deepEqual(server.errors, []);
 	},
 );
+
+test("automated rotation prunes only this Thing's group after a scheduled backup", { timeout: 90_000 }, async (t) => {
+	const script: ScriptedRestic = { rows: [], calls: [], failBackup: false, nextId: 6 };
+	const { params, byOwner, server, source, as } = await fixtures(t, true, false, false, script);
+	const row = (digit: string, day: number, over: Partial<ScriptedRow> = {}): ScriptedRow => ({
+		id: digit.repeat(64),
+		time: new Date(Date.UTC(2026, 11, day)).toISOString(),
+		hostname: "fixture-host",
+		paths: [source],
+		tags: ["daily"],
+		...over,
+	});
+	script.rows = [
+		row("1", 1),
+		row("2", 2),
+		row("3", 3, { paths: ["/elsewhere"] }),
+		row("4", 4, { tags: ["weekly"] }),
+		row("5", 5, { hostname: "other-host" }),
+	];
+	await byOwner.root(async (ctx) => {
+		const repo = await ctx.get(RepositoryKind.contract, params);
+		const configured = await repo.setRepository!({ expectedRevision: 0, tags: ["daily"] }, ctx);
+		const revision = await repo.setSchedule!(
+			{ ...scheduleInput, expectedRevision: configured.configRevision, autoRotate: true },
+			ctx,
+		);
+		dueOnNextTick(server.dataDir, params.thing);
+		const status = await until(
+			repo.schedule!,
+			(value) => value?.last?.outcome === "succeeded",
+			within("scheduled backup with rotation settles", ctx),
+		);
+		assert.equal(status?.autoRotate, true);
+		// Keep-last 1 within the group: both older in-scope snapshots go, the new
+		// one and every out-of-scope snapshot stay.
+		assert.deepEqual(script.rows.map((entry) => entry.id[0]).sort(), ["3", "4", "5", "6"]);
+		const apply = script.calls.find((argv) => argv.includes("--prune"))!;
+		assert.deepEqual(apply.slice(apply.indexOf("--") + 1), ["1".repeat(64), "2".repeat(64)]);
+		const audit = await until(
+			repo.scheduleAudit!,
+			(value) => value.some((entry) => entry.outcome === "rotated"),
+			within("rotation audit recorded", ctx),
+		);
+		const rotated = audit.find((entry) => entry.outcome === "rotated")!;
+		assert.equal(rotated.authorizer, as.person);
+		assert.match(rotated.detail ?? "", new RegExp(`removed ${"1".repeat(64)}, ${"2".repeat(64)}`));
+		assert.match(rotated.detail ?? "", /opt-in by/);
+		const summary = await until(
+			repo.summary!,
+			(value) => value.history.some((entry) => entry.kind === "forget"),
+			within("rotation history recorded", ctx),
+		);
+		assert.match(
+			summary.history.find((entry) => entry.kind === "forget")?.summary ?? "",
+			/rotation removed 2 snapshot/,
+		);
+
+		// A failed scheduled backup never rotates.
+		script.failBackup = true;
+		script.calls = [];
+		dueOnNextTick(server.dataDir, params.thing);
+		await until(
+			repo.schedule!,
+			(value) => value?.last?.outcome === "failed",
+			within("failed scheduled backup settles", ctx),
+		);
+		assert.equal(
+			script.calls.some((argv) => argv.includes("forget")),
+			false,
+		);
+		assert.deepEqual(script.rows.map((entry) => entry.id[0]).sort(), ["3", "4", "5", "6"]);
+
+		// With the opt-in off, a successful scheduled backup removes nothing.
+		script.failBackup = false;
+		script.calls = [];
+		await repo.setSchedule!(
+			{
+				...scheduleInput,
+				expectedRevision: configured.configRevision,
+				expectedSchedule: revision,
+				autoRotate: false,
+			},
+			ctx,
+		);
+		dueOnNextTick(server.dataDir, params.thing);
+		await until(
+			repo.schedule!,
+			(value) => value?.last?.outcome === "succeeded" && value.autoRotate === false,
+			within("scheduled backup without rotation settles", ctx),
+		);
+		assert.equal(
+			script.calls.some((argv) => argv.includes("forget")),
+			false,
+		);
+		assert.deepEqual(script.rows.map((entry) => entry.id[0]).sort(), ["3", "4", "5", "6", "7"]);
+	}, context);
+	assert.deepEqual(server.errors, []);
+});

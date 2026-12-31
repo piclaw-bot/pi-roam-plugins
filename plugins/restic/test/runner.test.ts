@@ -513,3 +513,43 @@ it("returns a partial diff at byte and row caps, and refuses broken output or a 
 	assert.equal(cliFailure.diff, undefined);
 	assert.doesNotMatch(JSON.stringify(cliFailure), /shhh-secret|correct horse|\/fixtures/);
 });
+
+it("scopes the rotation dry run and snapshot listing to host, paths and tags", async () => {
+	const scope = { host: "build-box", paths: ["/srv/projects", "/srv/docs"], tags: ["daily", "offsite"] };
+	assert.deepEqual(resticArgs("forget", { ...input, retention, forgetMode: { kind: "preview", scope } }).slice(4), [
+		"forget",
+		"--dry-run",
+		"--json",
+		"--group-by",
+		"host,paths,tags",
+		"--host=build-box",
+		"--path=/srv/projects",
+		"--path=/srv/docs",
+		"--tag=daily,offsite",
+		"--keep-last",
+		"1",
+	]);
+	assert.deepEqual(resticArgs("snapshots", { ...input, snapshotScope: scope }).slice(4), [
+		"snapshots",
+		"--json",
+		"--host=build-box",
+		"--path=/srv/projects",
+		"--path=/srv/docs",
+		"--tag=daily,offsite",
+	]);
+	const fixture = fakeEnv({ stdout: JSON.stringify([{ remove: [{ id: fullA }] }]) });
+	assert.deepEqual(await pruneResticPreview(fixture.env, { ...input, retention, scope }, context), [fullA]);
+	assert.ok(fixture.calls.at(-1)?.argv.includes("--host=build-box"));
+	// No tags configured: no tag filter, so untagged snapshots of the group still rotate.
+	assert.deepEqual(resticArgs("snapshots", { ...input, snapshotScope: { ...scope, tags: [] } }).slice(4), [
+		"snapshots",
+		"--json",
+		"--host=build-box",
+		"--path=/srv/projects",
+		"--path=/srv/docs",
+	]);
+	assert.throws(
+		() => resticArgs("snapshots", { ...input, snapshotScope: { ...scope, host: "bad\nhost" } }),
+		/verify the snapshot host/,
+	);
+});

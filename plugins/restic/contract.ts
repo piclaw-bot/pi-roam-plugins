@@ -11,9 +11,23 @@ const ConfigRevision = int({ min: 0 });
 
 const ScheduleRevision = str({ min: 36, max: 36 });
 const ScheduleTimestamp = int({ min: 0 });
-const ScheduleOutcomeSchema = oneOf("missed", "interrupted", "busy", "blocked", "succeeded", "failed");
+const ScheduleOutcomeSchema = oneOf(
+	"missed",
+	"interrupted",
+	"busy",
+	"blocked",
+	"succeeded",
+	"failed",
+	"rotated",
+	"rotation-failed",
+);
 const ScheduleAuditSchema = arr(
-	obj({ at: ScheduleTimestamp, outcome: ScheduleOutcomeSchema, authorizer: union([PersonId, nul()]) }),
+	obj({
+		at: ScheduleTimestamp,
+		outcome: ScheduleOutcomeSchema,
+		authorizer: union([PersonId, nul()]),
+		detail: opt(str({ max: 66_000 })),
+	}),
 	{ max: 20 },
 );
 export type ScheduleAudit = Static<typeof ScheduleAuditSchema>;
@@ -24,6 +38,8 @@ export const ScheduleStatusSchema = obj({
 	configRevision: ConfigRevision,
 	nextAt: union([ScheduleTimestamp, nul()]),
 	running: bool(),
+	// Optional so a pre-rotation client can still read schedule state; absent means off.
+	autoRotate: opt(bool()),
 	last: union([obj({ at: ScheduleTimestamp, outcome: ScheduleOutcomeSchema }), nul()]),
 });
 export type ScheduleStatus = Static<typeof ScheduleStatusSchema>;
@@ -65,6 +81,8 @@ export const RepositoryKind = KindV2.evolve((e) =>
 				expectedSchedule: union([ScheduleRevision, nul()]),
 				cron: str({ min: 1, max: 128 }),
 				timezone: str({ min: 1, max: 100 }),
+				// Separate opt-in for automated rotation; absent (older clients) means off.
+				autoRotate: opt(bool()),
 			}),
 			ScheduleRevision,
 		)
