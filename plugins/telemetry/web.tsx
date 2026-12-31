@@ -1,7 +1,7 @@
 // Web facet for `rcarmo.telemetry`: provides `Your preferences -> Telemetry` for configuring
-// remote Carbon TCP shipping, VictoriaMetrics / Graphite multi-instance queries in `rcarmo.usage`,
-// and OpenTelemetry export, plus the owner-only Hardware meters session pane. Holding the pane
-// open is the demand signal that starts server sampling; closing it stops sampling.
+// remote Carbon TCP shipping and VictoriaMetrics / Graphite multi-instance queries in
+// `rcarmo.usage`, plus the owner-only Hardware meters session pane. Holding the pane open is the
+// demand signal that starts server sampling; closing it stops sampling.
 
 import { Button, Field, Input, Stack } from "@earendil-works/elanor-react";
 import { type Context, contribute, defineFacet, type SessionId, Translations } from "@earendil-works/pi-roam/v1";
@@ -43,10 +43,8 @@ import {
 	DEFAULT_CARBON_PORT,
 	DEFAULT_INTERVAL_MINUTES,
 	DEFAULT_METRIC_PREFIX,
-	DEFAULT_OTEL_INTERVAL_SECONDS,
 	DEFAULT_QUERY_PORT,
 	type HardwareSnapshot,
-	type OtelStatus,
 	TelemetryAdmin,
 	type TelemetryConfig,
 	TelemetryHardware,
@@ -62,7 +60,7 @@ import styles from "./telemetry.module.css";
 
 export { TelemetryIcon } from "./icon.tsx";
 
-const STATUS_READ = ["status", "otel"] as const;
+const STATUS_READ = ["status"] as const;
 const SNAPSHOT_READ = ["snapshot"] as const;
 const CLOSE_READ = [] as const;
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
@@ -162,16 +160,14 @@ export function TelemetryPreferenceSection() {
 		);
 	}
 
-	return <TelemetryPreferenceForm held={hold.held} otel={hold.held.data.otel} status={hold.held.data.status} />;
+	return <TelemetryPreferenceForm held={hold.held} status={hold.held.data.status} />;
 }
 
 function TelemetryPreferenceForm({
 	held,
-	otel,
 	status,
 }: {
 	readonly held: Held<typeof TelemetryAdmin, typeof STATUS_READ>;
-	readonly otel: OtelStatus;
 	readonly status: TelemetryStatus;
 }) {
 	const { t } = useMessages(messages);
@@ -490,7 +486,6 @@ function TelemetryPreferenceForm({
 	return (
 		<>
 			{form}
-			<OtelPreferenceForm held={held} otel={otel} />
 			{confirmingDiscard ? (
 				<ConfirmSheet
 					act={t("confirmDiscardAction")}
@@ -698,213 +693,5 @@ function HardwareMeters({ snapshot }: { readonly snapshot: HardwareSnapshot }) {
 				</RowNote>
 			) : null}
 		</section>
-	);
-}
-
-// --- OpenTelemetry settings -----------------------------------------------------------------
-// Owner-only (inside TelemetryAdmin). The header value is write-only: blank keeps the sealed
-// value, and it is never read back into the page.
-
-function OtelPreferenceForm({
-	held,
-	otel,
-}: {
-	readonly held: Held<typeof TelemetryAdmin, typeof STATUS_READ>;
-	readonly otel: OtelStatus;
-}) {
-	const { t } = useMessages(messages);
-	const saveAction = useAction();
-	const testAction = useAction();
-	const [enabled, setEnabled] = useState(otel.config.enabled);
-	const [endpoint, setEndpoint] = useState(otel.config.endpoint);
-	const [headerName, setHeaderName] = useState(otel.config.headerName);
-	const [headerValue, setHeaderValue] = useState("");
-	const [clearHeader, setClearHeader] = useState(false);
-	const [intervalSeconds, setIntervalSeconds] = useState(
-		String(otel.config.intervalSeconds || DEFAULT_OTEL_INTERVAL_SECONDS),
-	);
-	const [dirty, setDirty] = useState(false);
-	const [notice, setNotice] = useState<string | null>(null);
-
-	useEffect(() => {
-		if (dirty) return;
-		setEnabled(otel.config.enabled);
-		setEndpoint(otel.config.endpoint);
-		setHeaderName(otel.config.headerName);
-		setIntervalSeconds(String(otel.config.intervalSeconds));
-	}, [dirty, otel.config]);
-
-	const busy = saveAction.pending || testAction.pending;
-	const markDirty = () => {
-		setDirty(true);
-		setNotice(null);
-	};
-
-	const handleSave = (event: FormEvent) => {
-		event.preventDefault();
-		if (busy) return;
-		setNotice(null);
-		void saveAction.run(async (ctx) => {
-			await held.plain.configureOtel(
-				{
-					config: {
-						enabled,
-						endpoint: endpoint.trim(),
-						headerName: headerName.trim(),
-						intervalSeconds: Number(intervalSeconds),
-					},
-					...(headerValue ? { headerValue } : {}),
-					...(clearHeader ? { clearHeaderValue: true } : {}),
-				},
-				ctx,
-			);
-			setHeaderValue("");
-			setClearHeader(false);
-			setDirty(false);
-			setNotice(t("otelSavedNotice"));
-		});
-	};
-
-	const handleTest = () => {
-		setNotice(null);
-		void testAction.run(async (ctx) => {
-			await held.plain.testOtel({}, ctx);
-			setNotice(t("otelTestedNotice"));
-		});
-	};
-
-	const activeError = saveAction.error ?? testAction.error;
-
-	return (
-		<form className={styles.section} data-telemetry-otel="ready" onSubmit={handleSave}>
-			<RowHeading>{t("otelHeading")}</RowHeading>
-			<RowNote>{t("otelNote")}</RowNote>
-			<RowList>
-				<CheckRow
-					checked={enabled}
-					data={{ "data-telemetry-otel-enable-checkbox": "" }}
-					description={t("otelEnableNote")}
-					disabled={busy}
-					label={t("otelEnableLabel")}
-					onChange={(next) => {
-						setEnabled(next);
-						markDirty();
-					}}
-				/>
-			</RowList>
-			<div className={styles.formGrid}>
-				<Field.Root className={styles.fieldWide} disabled={busy}>
-					<Field.Label>{t("otelEndpointLabel")}</Field.Label>
-					<Input
-						autoComplete="off"
-						maxLength={500}
-						name="otelEndpoint"
-						onValueChange={(next) => {
-							setEndpoint(next);
-							markDirty();
-						}}
-						placeholder={t("otelEndpointPlaceholder")}
-						type="text"
-						value={endpoint}
-					/>
-				</Field.Root>
-				<Field.Root disabled={busy}>
-					<Field.Label>{t("otelHeaderNameLabel")}</Field.Label>
-					<Input
-						autoComplete="off"
-						maxLength={64}
-						name="otelHeaderName"
-						onValueChange={(next) => {
-							setHeaderName(next);
-							markDirty();
-						}}
-						placeholder={t("otelHeaderNamePlaceholder")}
-						type="text"
-						value={headerName}
-					/>
-				</Field.Root>
-				<Field.Root disabled={busy}>
-					<Field.Label>{t("otelHeaderValueLabel")}</Field.Label>
-					<Input
-						autoComplete="off"
-						maxLength={4096}
-						name="otelHeaderValue"
-						onValueChange={(next) => {
-							setHeaderValue(next);
-							markDirty();
-						}}
-						type="password"
-						value={headerValue}
-					/>
-				</Field.Root>
-				<Field.Root disabled={busy}>
-					<Field.Label>{t("otelIntervalLabel")}</Field.Label>
-					<Field.Control
-						className={styles.numberInput}
-						max={300}
-						min={10}
-						name="otelIntervalSeconds"
-						onValueChange={(next) => {
-							setIntervalSeconds(next);
-							markDirty();
-						}}
-						required
-						type="number"
-						value={intervalSeconds}
-					/>
-				</Field.Root>
-			</div>
-			<RowNote>{otel.hasHeaderValue ? t("otelHeaderSavedNote") : t("otelHeaderValueNote")}</RowNote>
-			{otel.hasHeaderValue ? (
-				<RowList>
-					<CheckRow
-						checked={clearHeader}
-						description={t("otelHeaderValueNote")}
-						disabled={busy}
-						label={t("otelClearHeaderLabel")}
-						onChange={(next) => {
-							setClearHeader(next);
-							markDirty();
-						}}
-					/>
-				</RowList>
-			) : null}
-			{activeError ? <ErrorLine text={activeError} /> : null}
-			{otel.lastError && !activeError ? <ErrorLine text={otel.lastError} /> : null}
-			{notice ? (
-				<output className={styles.notice} data-telemetry-otel-notice="">
-					{notice}
-				</output>
-			) : null}
-			<div className={styles.buttonRow}>
-				<span data-telemetry-otel-save="" style={{ display: "contents" }}>
-					<Button disabled={busy} hierarchy="primary" pending={saveAction.pending} type="submit">
-						{t("otelSaveAction")}
-					</Button>
-				</span>
-				<span data-telemetry-otel-test="" style={{ display: "contents" }}>
-					<Button
-						disabled={busy || !otel.config.endpoint}
-						hierarchy="secondary"
-						onClick={handleTest}
-						pending={testAction.pending}
-						type="button"
-					>
-						{t("otelTestAction")}
-					</Button>
-				</span>
-			</div>
-			<RowList>
-				<ValueRow
-					label={t("otelStateLabel")}
-					value={otel.config.enabled ? t("statusEnabled") : t("statusDisabled")}
-				/>
-				<ValueRow label={t("otelExportedLabel")} value={intFmt.format(otel.exportedBatches)} />
-				<ValueRow
-					label={t("otelLastExportLabel")}
-					value={otel.lastSuccess ? dateFmt.format(new Date(otel.lastSuccess)) : t("lastDeliveryNever")}
-				/>
-			</RowList>
-		</form>
 	);
 }

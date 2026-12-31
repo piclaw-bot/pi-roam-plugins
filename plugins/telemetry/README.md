@@ -1,16 +1,12 @@
 # Telemetry
 
-Watch this device's CPU, memory, disk, pressure, network, temperature, and accelerator meters in the **Hardware** pane, export them over OpenTelemetry, and compare token use across Pi Roam installations in the **Usage** pane. Telemetry also sends usage metrics to Graphite or VictoriaMetrics and queries that server for the combined figures.
+Watch this device's CPU, memory, disk, pressure, network, temperature, and accelerator meters in the **Hardware** pane, and compare token use across Pi Roam installations in the **Usage** pane. Hardware readings stay in the pane — sampled only while it is open, never exported. Telemetry also sends usage metrics to Graphite or VictoriaMetrics and queries that server for the combined figures.
 
 [![Weekly token usage for three Pi Roam instances, with a combined total and a chart for each instance on the same scale.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/telemetry-tokens.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/telemetry-tokens.png)
 
 ## Watch hardware meters
 
 In a session, choose **+ → Hardware**. Only the Pi owner can view the meters. Sampling runs every 2 seconds only while at least one viewer holds the pane open; closing it stops sampling completely, with no idle polling. CPU and memory show sparklines over the last two minutes, disks and accelerators show capacity bars, and Linux hosts also report `/proc/pressure` stall averages, network rates, and thermal-zone temperatures where the hardware exposes them. Sensors a host cannot provide — common in containers and VMs — are listed as unavailable rather than estimated. Connected machines are not metered yet; the pane covers **This device**.
-
-## Export over OpenTelemetry
-
-Only a Pi owner can change these settings. In **Your preferences → Telemetry**, under **OpenTelemetry export**, enter the OTLP/HTTP endpoint of a collector (Grafana, an OpenTelemetry Collector, Application Insights), for example `https://collector.example:4318`. HTTPS is required except for loopback collectors, and credentials must not be embedded in the URL. If the collector needs a header (such as `Authorization`), name it and enter its value once: it is sealed with `pi.secrets`, never shown again, and sent only to that endpoint. Choose an export interval from 10 to 300 seconds, turn on **Export hardware metrics**, and save. Sampling then runs only at the export interval. **Send test export** delivers one batch immediately, even while periodic export is off. Metrics carry the configured instance name as the machine label — never the hostname, process command lines, or user data.
 
 ## Connect a metrics server
 

@@ -505,87 +505,6 @@ export const HardwareSnapshotSchema = obj({
 });
 export type HardwareSnapshot = Static<typeof HardwareSnapshotSchema>;
 
-// --- OpenTelemetry (OTLP/HTTP) export slice -------------------------------------------------
-// Endpoint configuration is owner-only (TelemetryAdmin). The optional collector header value is
-// write-only over this contract: it is sealed with pi.secrets on the server and never returned.
-
-export const DEFAULT_OTEL_INTERVAL_SECONDS = 60;
-
-export const OtelConfigSchema = obj({
-	enabled: bool(),
-	endpoint: str({ max: 500 }),
-	headerName: str({ max: 64 }),
-	intervalSeconds: int({ min: 10, max: 300 }),
-});
-export type OtelConfig = Static<typeof OtelConfigSchema>;
-
-export const OtelStatusSchema = obj({
-	config: OtelConfigSchema,
-	hasHeaderValue: bool(),
-	lastSuccess: union([str(), nul()]),
-	lastError: union([str(), nul()]),
-	exportedBatches: int({ min: 0 }),
-});
-export type OtelStatus = Static<typeof OtelStatusSchema>;
-
-export const DEFAULT_OTEL_CONFIG: OtelConfig = {
-	enabled: false,
-	endpoint: "",
-	headerName: "",
-	intervalSeconds: DEFAULT_OTEL_INTERVAL_SECONDS,
-};
-
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
-
-/**
- * Validates owner-supplied OTLP endpoint configuration. HTTPS is required except for loopback
- * collectors; embedded credentials, query strings, and fragments are refused so secrets cannot
- * hide in the URL. Returns the normalised config (endpoint without a trailing slash).
- */
-export function parseOtelConfig(value: unknown): OtelConfig {
-	const issue = checkValue(OtelConfigSchema, value);
-	if (issue !== undefined) {
-		throw invalidConfig("Invalid OpenTelemetry settings: provide an endpoint and an interval of 10-300 seconds.");
-	}
-	const typed = value as OtelConfig;
-	const endpoint = typed.endpoint.trim();
-	const headerName = typed.headerName.trim();
-	if (headerName && !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(headerName)) {
-		throw invalidConfig("Enter a valid HTTP header name for the collector credential.");
-	}
-	if (!endpoint) {
-		if (typed.enabled) throw invalidConfig("An OTLP endpoint is required when OpenTelemetry export is enabled.");
-		return { enabled: false, endpoint: "", headerName, intervalSeconds: typed.intervalSeconds };
-	}
-	let url: URL;
-	try {
-		url = new URL(endpoint);
-	} catch {
-		throw invalidConfig("Enter the OTLP endpoint as a full URL, for example https://collector.example:4318.");
-	}
-	if (url.username || url.password) {
-		throw invalidConfig("Do not embed credentials in the OTLP endpoint URL; use the collector header instead.");
-	}
-	if (url.search || url.hash) {
-		throw invalidConfig("The OTLP endpoint URL must not contain a query string or fragment.");
-	}
-	if (url.protocol === "http:") {
-		if (!LOOPBACK_HOSTS.has(url.hostname)) {
-			throw invalidConfig(
-				"Plain HTTP OTLP endpoints are only accepted on loopback; use HTTPS for remote collectors.",
-			);
-		}
-	} else if (url.protocol !== "https:") {
-		throw invalidConfig("The OTLP endpoint must use HTTPS (or HTTP on loopback).");
-	}
-	return {
-		enabled: typed.enabled,
-		endpoint: endpoint.replace(/\/+$/, ""),
-		headerName,
-		intervalSeconds: typed.intervalSeconds,
-	};
-}
-
 /** Owner-only live hardware meters. Sampling runs only while a viewer holds this remote open. */
 export const TelemetryHardware = telemetryPlugin.remote("hardware", {
 	version: 1,
@@ -606,22 +525,12 @@ export const TelemetryAdmin = telemetryPlugin.remote("admin", {
 	admission: obj({}),
 	state: {
 		status: TelemetryStatusSchema,
-		otel: OtelStatusSchema,
 	},
 	methods: {
 		configure: method(TelemetryConfigSchema, TelemetryStatusSchema),
 		test: method(TelemetryConfigSchema, obj({ ok: bool(), queryBackend: TelemetryBackendSchema })),
 		flushNow: method(obj({}), obj({ flushedBatches: int({ min: 0 }), status: TelemetryStatusSchema })),
 		discard: method(obj({ confirmed: bool() }), TelemetryStatusSchema),
-		configureOtel: method(
-			obj({
-				config: OtelConfigSchema,
-				headerValue: opt(str({ max: 4096 })),
-				clearHeaderValue: opt(bool()),
-			}),
-			OtelStatusSchema,
-		),
-		testOtel: method(obj({}), obj({ ok: bool(), status: OtelStatusSchema })),
 		queryWeekly: method(
 			obj({ scope: TelemetryQueryScopeSchema, windowDays: opt(int({ min: 1, max: RETENTION_DAYS })) }),
 			TelemetryWeeklySchema,

@@ -1153,7 +1153,7 @@
       "packageName": "@rcarmo/pi-roam-plugin-telemetry",
       "title": "Telemetry",
       "version": "0.4.0",
-      "description": "Demand-driven hardware meters, OpenTelemetry export, and remote Carbon/VictoriaMetrics usage exporter for rcarmo.usage.",
+      "description": "Demand-driven hardware meters pane and remote Carbon/VictoriaMetrics usage exporter for rcarmo.usage.",
       "icon": "steps",
       "iconSvg": "plugins/telemetry/icon.svg",
       "default": "off",
@@ -1169,7 +1169,6 @@
         "pi.commands",
         "pi.harness",
         "pi.preferences",
-        "pi.secrets",
         "pi.sessions",
         "pi.transcript",
         "rcarmo.usage"
@@ -1180,8 +1179,6 @@
         "graphite",
         "hardware",
         "metrics",
-        "opentelemetry",
-        "otlp",
         "telemetry",
         "victoriametrics"
       ],

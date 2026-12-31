@@ -2,7 +2,7 @@
 // I/O pressure, network rates, temperatures, and accelerator utilisation for This device.
 //
 // Sampling is strictly demand-driven: `DemandMeters` runs its 2s interval only while at least one
-// viewer (or the OTel exporter, via direct `sample()` calls) is active — zero idle polling.
+// viewer is active — zero idle polling.
 // Sensors that cannot be read are reported through `unavailable` with null/empty values; nothing
 // is fabricated. No process command lines, user data, or hostnames are read or returned.
 
@@ -391,12 +391,6 @@ export class DemandMeters {
 			this.#listeners.delete(listener);
 			if (this.#listeners.size === 0) this.#stop();
 		};
-	}
-
-	/** One immediate sample for the OTel exporter; does not start polling. */
-	async sampleOnce(): Promise<HardwareSnapshot> {
-		const snapshot = await this.#sampler.sample();
-		return { ...snapshot, history: this.#history };
 	}
 
 	close(): void {

@@ -26,7 +26,6 @@ import {
 	DEFAULT_QUERY_PORT,
 	emptyWeeklyReport,
 	type HardwareSnapshot,
-	type OtelStatus,
 	TelemetryAdmin,
 	type TelemetryConfig,
 	TelemetryHardware,
@@ -53,14 +52,6 @@ const INITIAL_STATUS: TelemetryStatus = {
 	lastSuccess: null,
 	lastError: "Fixture delivery was refused.",
 	droppedBatches: 0,
-};
-
-const INITIAL_OTEL: OtelStatus = {
-	config: { enabled: false, endpoint: "", headerName: "", intervalSeconds: 60 },
-	hasHeaderValue: false,
-	lastSuccess: null,
-	lastError: null,
-	exportedBatches: 0,
 };
 
 const SETTINGS_SHELL: StandIn = {
@@ -127,14 +118,11 @@ function telemetryFixture({
 	beforeDiscard?: (attempt: number) => Promise<void>;
 } = {}) {
 	const status = standInValue(INITIAL_STATUS);
-	const otel = standInValue(INITIAL_OTEL);
 	const calls = {
 		configure: [] as TelemetryConfig[],
 		test: [] as TelemetryConfig[],
 		flush: 0,
 		discard: [] as boolean[],
-		configureOtel: [] as { config: OtelStatus["config"]; headerValue?: string; clearHeaderValue?: boolean }[],
-		testOtel: 0,
 	};
 	const service: StandIn = {
 		serve: (host) => {
@@ -142,7 +130,6 @@ function telemetryFixture({
 				TelemetryAdmin,
 				(_params, _principal, _admitted, self) => {
 					const watchedStatus = status.watch(self);
-					const watchedOtel = otel.watch(self);
 					const readGate =
 						beforeRead === undefined
 							? undefined
@@ -152,7 +139,6 @@ function telemetryFixture({
 								});
 					return {
 						status: readGate ? self.derive([readGate, watchedStatus], ([, current]) => current) : watchedStatus,
-						otel: watchedOtel,
 						configure: async (next) => {
 							calls.configure.push(next);
 							await beforeSave?.(calls.configure.length);
@@ -173,22 +159,6 @@ function telemetryFixture({
 							status.set({ ...status.value, pendingSeries: 0, queuedBatches: 0, queuedBytes: 0 });
 							return status.value;
 						},
-						configureOtel: async (input) => {
-							calls.configureOtel.push(input);
-							otel.set({
-								...otel.value,
-								config: input.config,
-								hasHeaderValue: input.clearHeaderValue
-									? false
-									: Boolean(input.headerValue) || otel.value.hasHeaderValue,
-							});
-							return otel.value;
-						},
-						testOtel: async () => {
-							calls.testOtel += 1;
-							otel.set({ ...otel.value, exportedBatches: otel.value.exportedBatches + 1 });
-							return { ok: true, status: otel.value };
-						},
 						queryWeekly: async ({ scope, windowDays }) =>
 							emptyWeeklyReport({ scope, windowDays: windowDays ?? 7 }),
 					};
@@ -197,7 +167,7 @@ function telemetryFixture({
 			);
 		},
 	};
-	return { status, otel, service, calls };
+	return { status, service, calls };
 }
 
 function settings(state: "loading" | "ready" | "failed" | "readonly") {
@@ -544,55 +514,6 @@ it("previews an unsaved draft, keeps it through a refused batch save, and writes
 	assert.equal(notice(), undefined, "editing clears save feedback");
 	assert.equal(preview(), "lab.pi.piroam.usage.<provider>.<model>");
 	assert.deepEqual(calls.configure, [expected, expected]);
-	assert.deepEqual(activePage.errors, []);
-});
-
-it("saves OpenTelemetry settings with a write-only header value", async (t) => {
-	const { service, calls } = telemetryFixture();
-	const activePage = await openSettings(t, service);
-	await waitFor(() => settings("ready"));
-	const section = await waitFor(() => {
-		const element = document.querySelector<HTMLElement>("[data-telemetry-otel='ready']");
-		assert.ok(element, "OpenTelemetry settings form");
-		return element;
-	});
-	const ui = within(section);
-	assert.match(section.textContent ?? "", /OpenTelemetry export/);
-
-	await activePage.user.type(ui.getByRole("textbox", { name: "OTLP endpoint" }), "https://collector.example:4318");
-	await activePage.user.type(ui.getByRole("textbox", { name: "Collector header name" }), "Authorization");
-	const headerValue = section.querySelector<HTMLInputElement>("input[name='otelHeaderValue']");
-	assert.ok(headerValue);
-	assert.equal(headerValue.type, "password");
-	await activePage.user.type(headerValue, "Bearer fixture-secret");
-	await activePage.user.click(ui.getByRole("checkbox", { name: /Export hardware metrics/ }));
-	await activePage.user.click(ui.getByRole("button", { name: "Save OpenTelemetry settings" }));
-
-	await waitFor(() => assert.equal(calls.configureOtel.length, 1));
-	assert.deepEqual(calls.configureOtel[0], {
-		config: {
-			enabled: true,
-			endpoint: "https://collector.example:4318",
-			headerName: "Authorization",
-			intervalSeconds: 60,
-		},
-		headerValue: "Bearer fixture-secret",
-	});
-	await waitFor(() =>
-		assert.equal(section.querySelector("[data-telemetry-otel-notice]")?.textContent, "OpenTelemetry settings saved."),
-	);
-	assert.equal(headerValue.value, "", "header value is cleared from the page after saving");
-	assert.doesNotMatch(section.textContent ?? "", /fixture-secret/);
-	await waitFor(() => assert.match(section.textContent ?? "", /A header value is saved \(sealed\)/));
-
-	await activePage.user.click(ui.getByRole("button", { name: "Send test export" }));
-	await waitFor(() => assert.equal(calls.testOtel, 1));
-	await waitFor(() =>
-		assert.equal(
-			section.querySelector("[data-telemetry-otel-notice]")?.textContent,
-			"Test export delivered to the OTLP collector.",
-		),
-	);
 	assert.deepEqual(activePage.errors, []);
 });
 

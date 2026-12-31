@@ -3,7 +3,7 @@
 	"name": "rcarmo.telemetry",
 	"version": "0.4.0",
 	"title": "Telemetry",
-	"description": "Demand-driven hardware meters, OpenTelemetry export, and remote Carbon/VictoriaMetrics usage exporter for rcarmo.usage.",
+	"description": "Demand-driven hardware meters pane and remote Carbon/VictoriaMetrics usage exporter for rcarmo.usage.",
 	"icon": "steps",
 	"requires": [
 		"pi.chrome",
@@ -11,7 +11,6 @@
 		"pi.commands",
 		"pi.harness",
 		"pi.preferences",
-		"pi.secrets",
 		"pi.sessions",
 		"pi.transcript",
 		"rcarmo.usage"
