@@ -1,3 +1,7 @@
+## [1.2.0] - 2026-12-31
+
+- Add a top-level Hydra dashboard Thing: make it at the top level and open it to see every Hydra machine you can read, wherever it lives. The session pane stays scoped to its session. Session-local machines stay in their session.
+
 ## [1.1.1] - 2026-12-30
 
 - Fix a false “Another installer is running” error that blocked installation, upgrades and removal on Android.

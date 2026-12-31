@@ -1,5 +1,6 @@
 import {
 	arr,
+	bool,
 	int,
 	method,
 	nul,
@@ -48,6 +49,23 @@ export const LinkMetrics = hydraPlugin.remote("metrics", {
 	admission: obj({}),
 	state: { report: Report },
 	methods: { refresh: method(undefined, nul()) },
+});
+const CatalogRow = obj({
+	workspace: str<WorkspaceId>({ min: 1, max: 128 }),
+	machine: str<HydraId>({ min: 1, max: 128 }),
+	name: str({ max: 256 }),
+	canPair: bool(),
+});
+export type CatalogRow = Static<typeof CatalogRow>;
+
+/** Every Hydra machine the signed-in person can read, across all places they have a role in. */
+export const MachineCatalog = hydraPlugin.remote("machine-catalog", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: { list: method(obj({}), obj({ rows: arr(CatalogRow, { max: 512 }) })) },
 });
 export const windows = {
 	hour: { code: "H", step: 60, count: 60 },

@@ -10,6 +10,7 @@ import {
 	opt,
 	type Static,
 	str,
+	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { Machine } from "@earendil-works/pi-roam/v1/environments";
 import { messages } from "./messages.ts";
@@ -46,3 +47,22 @@ export const Hydra = hydraPlugin.thing("machine", {
 	},
 });
 export type HydraId = IdOf<typeof Hydra>;
+
+export const HydraDashboardView = hydraPlugin.view("dashboard");
+
+/** Main dashboard view (`rcarmo.hydra.dashboard`). */
+/**
+ * Top-level Hydra dashboard (`rcarmo.hydra.dashboard`), like a Proxmox cluster
+ * or Portainer endpoint Thing: make it at the top level and open it to see
+ * every Hydra machine the viewer can read, wherever it lives. Scoping, not a
+ * toggle: the session pane stays session-scoped, this Thing is Everywhere.
+ */
+export const HydraDashboard = hydraPlugin.thing("dashboard", {
+	version: 1,
+	make: { atLeast: editor, for: "people" },
+	state: { ready: bool() },
+	ticks: {
+		read: { label: messages.message("kindTitle"), gives: ["ready"], atLeast: viewer },
+	},
+});
+export type HydraDashboardId = IdOf<typeof HydraDashboard>;

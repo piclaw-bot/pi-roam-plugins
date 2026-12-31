@@ -54,7 +54,7 @@ For all projects on that machine, use `~/.config/pi/skills/hydra-provision/SKILL
 
 ## Inspect the link
 
-Choose **Hydra** in the session’s add menu or **Open Hydra dashboard** in the command palette. The pane lists machines you can read in this session. **Offline** means the parent has no live link. **Status unavailable** means Pi could not obtain a report. Opening the pane does not start a remote process.
+Choose **Hydra** in the session’s add menu or **Open Hydra dashboard** in the command palette. The pane lists machines you can read in this session. For every machine you can read, wherever it lives, make a **Hydra dashboard** Thing at the top level and open it; session-local machines stay in their session, and placement still decides who can read each machine. **Offline** means the parent has no live link. **Status unavailable** means Pi could not obtain a report. Opening the pane does not start a remote process.
 
 ![Hydra pane showing one connected machine and eight Iroh charts with example data](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/hydra-dashboard.png)
 

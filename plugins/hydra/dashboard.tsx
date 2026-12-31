@@ -1,5 +1,5 @@
 import { SegmentedControl } from "@earendil-works/elanor-react";
-import type { SessionId } from "@earendil-works/pi-roam/v1";
+import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
 	NotAvailable,
@@ -12,7 +12,7 @@ import {
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { DashboardAction } from "../../shared/resource-dashboard/dashboard-action.tsx";
 import { Freshness } from "../../shared/resource-dashboard/freshness.tsx";
@@ -25,7 +25,16 @@ import { type MeterTone, Sparkline } from "../../shared/sparkline/sparkline.tsx"
 import { Hydra, type HydraId } from "./contract.ts";
 import styles from "./dashboard.module.css";
 import { messages } from "./messages.ts";
-import { buckets, type Counter, counters, LinkMetrics, type Report, windows } from "./metrics.ts";
+import {
+	buckets,
+	type CatalogRow,
+	type Counter,
+	counters,
+	LinkMetrics,
+	MachineCatalog,
+	type Report,
+	windows,
+} from "./metrics.ts";
 import { HydraTimeframePreference } from "./pane-contract.ts";
 
 const READ = ["report"] as const;
@@ -152,21 +161,21 @@ function History({ report, name, scale }: { report: Report; name: string; scale:
 }
 
 function MachineCard({
-	session,
+	workspace,
 	machine,
 	name,
 	scale,
 	canEdit,
 }: {
 	scale: RefreshScale;
-	session: SessionId;
+	workspace: WorkspaceId;
 	machine: HydraId;
 	name: string;
 	canEdit: boolean;
 }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
-	const hold = useHeld(LinkMetrics, { workspace: session, machine, scale }, READ);
+	const hold = useHeld(LinkMetrics, { workspace, machine, scale }, READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const refresh = useAction(held);
 	const report = held?.data.report;
@@ -187,9 +196,7 @@ function MachineCard({
 					{canEdit ? (
 						<DashboardAction
 							label={t("machineSettings", name)}
-							onClick={() =>
-								links.open({ kind: "thing", workspace: session, thing: machine }, { kind: "settings" })
-							}
+							onClick={() => links.open({ kind: "thing", workspace, thing: machine }, { kind: "settings" })}
 						>
 							<SettingsIcon />
 						</DashboardAction>
@@ -210,16 +217,13 @@ function MachineCard({
 	);
 }
 
-export function HydraDashboard({ session }: { session: SessionId }) {
+type CardItem = { workspace: WorkspaceId; machine: HydraId; name: string; canEdit: boolean };
+
+function MachineGrid({ items, empty }: { items: readonly CardItem[]; empty: string }) {
 	const { t } = useMessages(messages);
-	const hold = useThings(session, { kind: Hydra });
 	const [initial] = usePreference(HydraTimeframePreference);
 	const [choice, choose] = useState<RefreshScale>();
 	const scale = choice ?? initial;
-	if (hold.kind === "loading") return <LoadingStatus label={t("readingLinks")} />;
-	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
-	if (hold.kind !== "ready") return <NotAvailable />;
-	const items = hold.rows.filter((r) => !r.hidden && r.ticks.includes("read"));
 	return (
 		<div className={`${styles.view} ${dashboard.compact}`} data-hydra-dashboard="">
 			<div className={styles.head}>
@@ -252,18 +256,63 @@ export function HydraDashboard({ session }: { session: SessionId }) {
 				searchText={(item) => item.name}
 				placeholder={t("findMachine")}
 				clearLabel={t("clearMachineSearch")}
-				empty={items.length ? t("noMatches") : t("noMachines")}
+				empty={items.length ? t("noMatches") : empty}
 				render={(item) => (
 					<MachineCard
 						scale={scale}
-						key={item.thing}
-						session={session}
-						machine={item.thing as HydraId}
+						key={item.machine}
+						workspace={item.workspace}
+						machine={item.machine}
 						name={item.name}
-						canEdit={item.ticks.includes("pair")}
+						canEdit={item.canEdit}
 					/>
 				)}
 			/>
 		</div>
 	);
+}
+
+/** Session pane: machines readable in this session (local + inherited). */
+export function HydraDashboard({ session }: { session: SessionId }) {
+	const { t } = useMessages(messages);
+	const hold = useThings(session, { kind: Hydra });
+	if (hold.kind === "loading") return <LoadingStatus label={t("readingLinks")} />;
+	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
+	if (hold.kind !== "ready") return <NotAvailable />;
+	const items = hold.rows
+		.filter((r) => !r.hidden && r.ticks.includes("read"))
+		.map((r) => ({
+			workspace: session as WorkspaceId,
+			machine: r.thing as HydraId,
+			name: r.name,
+			canEdit: r.ticks.includes("pair"),
+		}));
+	return <MachineGrid items={items} empty={t("noMachines")} />;
+}
+
+const NO_READ = [] as const;
+
+/** Dashboard Thing view: every machine the viewer can read, wherever it lives. */
+export function HydraDashboardView() {
+	const { t } = useMessages(messages);
+	const hold = useHeld(MachineCatalog, {}, NO_READ);
+	const catalog = hold.kind === "ready" ? hold.held : undefined;
+	const { overlap: load, error } = useAction(catalog);
+	const client = catalog?.plain;
+	const [rows, setRows] = useState<readonly CatalogRow[]>();
+	useEffect(() => {
+		if (!client) return;
+		let alive = true;
+		void load((ctx) => client.list({}, ctx)).then((result) => {
+			if (alive && result.kind === "done") setRows(result.value.rows);
+		});
+		return () => {
+			alive = false;
+		};
+	}, [client, load]);
+	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
+	if (hold.kind === "unavailable") return <NotAvailable />;
+	if (!rows) return error ? <ErrorLine text={error} /> : <LoadingStatus label={t("readingLinks")} />;
+	const items = rows.map((r) => ({ workspace: r.workspace, machine: r.machine, name: r.name, canEdit: r.canPair }));
+	return <MachineGrid items={items} empty={t("noMachinesEverywhere")} />;
 }

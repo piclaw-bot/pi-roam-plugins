@@ -18,7 +18,8 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { MachineSettingsExtras } from "@earendil-works/pi-roam/v1/web/environments";
 import { useEffect, useRef, useState } from "react";
-import { Hydra } from "./contract.ts";
+import { Hydra, HydraDashboard, HydraDashboardView } from "./contract.ts";
+import { HydraDashboardView as HydraDashboardScreen } from "./dashboard.tsx";
 import { HydraIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { contributeHydraPane } from "./pane-web.tsx";
@@ -212,6 +213,20 @@ function Pairing({ mode, pair }: { mode: string; pair: NonNullable<SetupProps["h
 export default defineFacet((host, self) => {
 	contributeHydraPane(host, self);
 	requestForm(self, ProvisionReview);
+	thingPage(self, HydraDashboard, {
+		title: messages.message("kindTitle"),
+		icon: HydraIcon,
+		configuration: true,
+		views: [
+			{
+				id: HydraDashboardView,
+				title: messages.message("viewTitle"),
+				area: "main",
+				component: HydraDashboardScreen,
+				read: ["ready"] as const,
+			},
+		],
+	});
 	thingPage(self, Hydra, {
 		title: messages.message("title"),
 		icon: HydraIcon,

@@ -10,8 +10,8 @@ import { waitFor } from "@testing-library/dom";
 import type { RefreshScale } from "../../../shared/resource-dashboard/refresh.ts";
 import { fixturePage, standIn } from "../../../shared/test/component.ts";
 import { Hydra, type HydraId } from "../contract.ts";
-import { HydraDashboard } from "../dashboard.tsx";
-import { LinkMetrics, type Report, windows } from "../metrics.ts";
+import { HydraDashboard, HydraDashboardView } from "../dashboard.tsx";
+import { LinkMetrics, MachineCatalog, type Report, windows } from "../metrics.ts";
 import { HydraTimeframePreference } from "../pane-contract.ts";
 import web from "../web.tsx";
 
@@ -208,3 +208,84 @@ for (const width of [375, 1280])
 			await page.close(ctx);
 		}
 	});
+
+it("dashboard Thing view shows machines from other workspaces via their home workspace", async () => {
+	const session: SessionId = ids.session("lab");
+	const pi = ids.workspace("pi");
+	const proj = ids.workspace("proj");
+	const thing = ids.thing("farbox", Hydra);
+	const seen: string[] = [];
+	const page = await fixturePage(
+		{
+			viewport: { width: 1280, height: 820, phone: false },
+			as: { person: ids.person("owner"), name: "Alex", owner: true },
+			tree: {
+				workspace: pi,
+				kind: ids.kind("pi.things.pi"),
+				name: "Root",
+				children: [
+					{ workspace: session, kind: ids.kind("pi.sessions.session"), name: "Test" },
+					{
+						workspace: proj,
+						kind: ids.kind("pi.things.project"),
+						name: "Proj",
+						things: [{ thing, kind: Hydra.name, name: "Far machine", ticks: ["read", "pair"] }],
+					},
+				],
+			},
+			serve: [
+				{
+					serve: (host) =>
+						host.serve(
+							MachineCatalog,
+							() => ({
+								list: async () => ({
+									rows: [{ workspace: proj, machine: thing, name: "Far machine", canPair: true }],
+								}),
+							}),
+							{ admit: () => constant(allow({})) },
+						),
+				},
+				{
+					serve: (host) =>
+						host.serve(
+							LinkMetrics,
+							({ scale, workspace }, _principal, _admitted, self) => {
+								seen.push(workspace);
+								const live = self.writable(reading(scale, "direct"));
+								return {
+									report: self.derive([live], ([report]) => report),
+									refresh: async () => null,
+								};
+							},
+							{ admit: () => constant(allow({})) },
+						),
+				},
+			],
+			builtIns: [
+				"things",
+				"chrome",
+				"commands",
+				"environments",
+				"sessions",
+				"preferences",
+				"transcript",
+				"mentions",
+				"layout",
+				"coding",
+			],
+			facets: [{ name: "rcarmo.hydra", facet: web }],
+			address: `/w/${pi}/${session}/settings`,
+		},
+		ctx,
+	);
+	try {
+		page.render(<HydraDashboardView />);
+		await page.screen.findByRole("slider", { name: "Far machine · RTT" });
+		assert.deepEqual(seen, [proj]);
+		assert.ok(page.screen.getByRole("button", { name: "Open machine settings for Far machine" }));
+		assert.deepEqual(page.errors, []);
+	} finally {
+		await page.close(ctx);
+	}
+});
