@@ -1,8 +1,8 @@
 # Changelog
 
-## [1.3.0] - 2026-12-31
+## [1.3.1] - 2026-12-31
 
-- On a single-person Pi with the required device policy, the device owner can grant one private session ten minutes of read access to selected tracked repositories. Choose metadata, bounded issue and pull request pages, or descriptions of items listed under the grant. Revoke the grant from the pane. Existing transcript entries remain.
+- Remove the private read grant panel and its scoped private-read service, restoring the previous overview. Browsing older items and reviewed comment posting are unchanged; the agent has no private read access.
 
 ## [1.2.0] - 2026-12-31
 

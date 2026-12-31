@@ -35,7 +35,6 @@ import {
 } from "../contract.ts";
 import { GiteaPane } from "../contract.web.ts";
 import { messages } from "../messages.ts";
-import { type PrivateOperation, type PrivateReadGrant, PrivateReadOwners } from "../private-reads-contract.ts";
 import web, { TrackerPane } from "../web.tsx";
 import { pressRight, saveSnapshot } from "./screenshot.node.ts";
 
@@ -107,7 +106,6 @@ async function mount(
 			preview: (id: string) => Promise<CommentPreview | null>;
 			approve: (ticket: string) => Promise<CommentOutcome>;
 		};
-		privateGrant?: boolean;
 		readDetails?: (args: Selection) => Promise<ItemDetails>;
 		readDiff?: (args: DiffTarget) => Promise<string>;
 		readBrowse?: (args: BrowseQuery) => Promise<BrowsePage>;
@@ -243,7 +241,6 @@ async function mount(
 	let attemptClose: (() => void) | undefined;
 	let changeComments: ((value: PendingComment[]) => void) | undefined;
 	const cancelledComments: string[] = [];
-	const privateActions: unknown[] = [];
 	const id = sidePaneId(GiteaPane.part);
 	const { tabs, closed } = tabArea(id, []);
 	const page = await fixturePage(
@@ -267,48 +264,6 @@ async function mount(
 			],
 			facets: [{ name: "rcarmo.gitea", facet: web }],
 			serve: [
-				...(options.privateGrant
-					? [
-							{
-								serve: (host: Parameters<import("../../../shared/test/component.ts").StandIn["serve"]>[0]) =>
-									host.serve(
-										PrivateReadOwners,
-										(_params, _principal, _admitted, self) => {
-											const active = self.writable<PrivateReadGrant | null>(null);
-											let staged: PrivateReadGrant | null = null;
-											return {
-												grant: self.derive([active], ([value]) => value),
-												prepare: async ({ repos, operations }) => {
-													privateActions.push({ repos, operations });
-													staged = {
-														origin,
-														account: "rui",
-														accountId: 5,
-														generation: 1,
-														repos: repos.map((name, index) => ({ name, id: index + 10 })),
-														operations,
-														expires: Date.now() + 60_000,
-													};
-													return { ...staged, review: "r".repeat(36) };
-												},
-												activate: async ({ review }) => {
-													privateActions.push({ review });
-													active.set(staged);
-													return true;
-												},
-												cancel: async () => true,
-												revoke: async () => {
-													privateActions.push("revoke");
-													active.set(null);
-													return true;
-												},
-											};
-										},
-										{ admit: () => constant(allow({})) },
-									),
-							},
-						]
-					: []),
 				...(options.closeRequests
 					? [
 							{
@@ -492,7 +447,6 @@ async function mount(
 		diffs,
 		browses,
 		cancelledComments,
-		privateActions,
 		replaceComments: (rows: PendingComment[]) => changeComments?.(rows),
 		snapshot,
 		closed,
@@ -1764,66 +1718,4 @@ it("removes a comment preview when the live proposal expires without dispatching
 	replaceComments([]);
 	await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "Review Gitea comment" }) === null, true));
 	assert.equal(screen.queryByText("Synthetic PR title"), null);
-});
-
-it("uses keyboard review and revoke for private read grants and retains scope on live scheme changes", async (test) => {
-	const { screen, user, behavior, privateActions } = await mount(test, { privateGrant: true });
-	const button = await screen.findByRole("button", { name: "Private agent reads" });
-	button.focus();
-	await user.keyboard("{Enter}");
-	await screen.findByText("Private reads are off for this session.");
-	assert.deepEqual(privateActions, []);
-	const panel = within(screen.getByRole("region", { name: "Private agent reads" }));
-	const pick = panel.getByRole("checkbox", { name: "team/private" });
-	const listing = panel.getByRole("checkbox", { name: "Pages of issues and pull requests" });
-	const inspecting = panel.getByRole("checkbox", { name: "Inspect descriptions of listed items" });
-	assert.equal(inspecting.getAttribute("aria-disabled"), "true");
-	for (const field of [pick, listing, inspecting]) {
-		field.focus();
-		await user.keyboard(" ");
-		assert.equal(field.getAttribute("aria-checked"), "true");
-	}
-	const review = panel.getByRole("button", { name: "Review private read grant" });
-	for (const viewport of [DESKTOP, PHONE]) {
-		await behavior.setViewport(viewport, "light");
-		review.focus();
-		for (const scheme of ["dark", "light"] as const) {
-			await behavior.setViewport(viewport, scheme);
-			assert.equal(window.matchMedia(`(prefers-color-scheme: ${scheme})`).matches, true);
-			assert.equal(document.activeElement === review, true);
-			assert.equal(pick.getAttribute("aria-checked"), "true");
-			assert.equal(inspecting.getAttribute("aria-checked"), "true");
-		}
-	}
-	await user.keyboard("{Enter}");
-	const sheet = await screen.findByRole("dialog", { name: "Review private read grant" });
-	const dialog = within(sheet);
-	dialog.getByText("team/private (repository 10)");
-	dialog.getByText("rui (account 5)");
-	await dialog.findByText(`Tracker test (${session})`);
-	dialog.getByText(/this session’s agent and its verified subagents/);
-	dialog.getByText(/cannot recall earlier results/);
-	assert.deepEqual(privateActions, [
-		{ repos: ["team/private"], operations: ["metadata", "list", "inspect"] satisfies PrivateOperation[] },
-	]);
-	for (const viewport of [DESKTOP, PHONE]) {
-		await behavior.setViewport(viewport, "light");
-		const open = screen.getByRole("dialog", { name: "Review private read grant" });
-		const approve = within(open).getByRole("button", { name: "Grant private reads" });
-		approve.focus();
-		for (const scheme of ["dark", "light"] as const) {
-			await behavior.setViewport(viewport, scheme);
-			assert.equal(document.activeElement === approve, true);
-			assert.ok(open.scrollWidth <= open.clientWidth + 1);
-			within(open).getByText(`Tracker test (${session})`);
-		}
-	}
-	await user.keyboard("{Enter}");
-	await panel.findByText("Private reads are active for this session.");
-	assert.deepEqual(privateActions[1], { review: "r".repeat(36) });
-	const revoke = panel.getByRole("button", { name: "Revoke private reads" });
-	revoke.focus();
-	await user.keyboard("{Enter}");
-	await panel.findByText("Private reads are off for this session.");
-	assert.equal(privateActions[2], "revoke");
 });

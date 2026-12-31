@@ -27,21 +27,6 @@ import {
 	type Releases,
 } from "./contract.ts";
 
-import type { PrivateInspection, PrivateListInput, PrivateMetadata, PrivatePage } from "./private-reads-contract.ts";
-
-export type PrivateRepository = Readonly<{ id: number; name: string }>;
-export type PrivateAccount = Readonly<{ id: number; login: string }>;
-export type PrivateItem = Readonly<{ id: number; number: number; pr: boolean }>;
-type PrivateUnits = Readonly<{ kind: PrivateListInput["kind"]; enabled: number }>;
-
-// Compare enabled units for the requested kind across the read. An unrelated
-// unit change does not change the scope of an issue-only or PR-only request.
-function privateUnits(row: Record<string, unknown>, kind: PrivateListInput["kind"]): PrivateUnits {
-	const issues = kind !== "pulls" && row.has_issues === true;
-	const pulls = kind !== "issues" && row.has_pull_requests === true;
-	return { kind, enabled: Number(issues) | (Number(pulls) << 1) };
-}
-
 export type Repository = { name: string; public: boolean; description: string; website: string };
 export type Collected = {
 	repo: Repository;
@@ -66,9 +51,8 @@ export type Write = {
 	expectedWebsite?: string;
 };
 
-type ErrorKind = "identity" | "rate" | "denied" | "missing" | "conflict" | "failed" | "invalid";
+type ErrorKind = "rate" | "denied" | "missing" | "conflict" | "failed" | "invalid";
 const messages: Record<ErrorKind, string> = {
-	identity: "Gitea identity changed",
 	rate: "Gitea rate limit",
 	denied: "Gitea access denied",
 	missing: "Gitea resource not found or no longer accessible",
@@ -79,14 +63,12 @@ const messages: Record<ErrorKind, string> = {
 export class ApiError extends Error {
 	readonly kind: ErrorKind;
 	readonly retryAt?: number;
-	readonly status?: number;
 
-	constructor(kind: ErrorKind, retryAt?: number, status?: number) {
+	constructor(kind: ErrorKind, retryAt?: number) {
 		super(messages[kind]);
 		this.name = "ApiError";
 		this.kind = kind;
 		this.retryAt = retryAt;
-		this.status = status;
 	}
 }
 
@@ -376,8 +358,8 @@ function retryTime(headers: Headers, now: number): number {
 }
 
 function httpError(status: number): ApiError {
-	if (status === 401 || status === 403) return new ApiError("denied", undefined, status);
-	if (status === 404 || status === 410) return new ApiError("missing", undefined, status);
+	if (status === 401 || status === 403) return new ApiError("denied");
+	if (status === 404 || status === 410) return new ApiError("missing");
 	if (status === 409) return new ApiError("conflict");
 	if (status === 400 || status === 422) return new ApiError("invalid");
 	return new ApiError("failed");
@@ -587,7 +569,6 @@ export class GiteaApi {
 		auth = true,
 		write?: Request,
 		diff = false,
-		privateAllowed?: () => boolean,
 	): Promise<{ data: unknown; total?: number; headers: Headers }> {
 		const url = new URL(`${PREFIX}${path}`, this.#origin);
 		if (url.origin !== this.#origin || url.pathname + url.search !== PREFIX + path) throw new ApiError("invalid");
@@ -598,10 +579,9 @@ export class GiteaApi {
 		let response: Response | undefined;
 		const timeout = AbortSignal.timeout(15_000);
 		const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-		if (privateAllowed && !privateAllowed()) throw new ApiError("denied");
 		write?.beforeDispatch?.();
 		try {
-			const transport = privateAllowed || write?.singleDispatch ? this.#singleDispatch : this.#fetch;
+			const transport = write?.singleDispatch ? this.#singleDispatch : this.#fetch;
 			response = await transport(url.href, {
 				method: write?.method ?? "GET",
 				redirect: "error",
@@ -628,10 +608,10 @@ export class GiteaApi {
 			if (limited || (response.ok && depleted)) {
 				this.#retry[bucket] = Math.max(this.#retry[bucket], retryTime(headers, Date.now()));
 			}
-			if (limited) throw new ApiError("rate", this.#retry[bucket], status);
+			if (limited) throw new ApiError("rate", this.#retry[bucket]);
 			if (status !== (write?.status ?? 200) && !(write?.status === 202 && status === 201)) throw httpError(status);
 			const body = await readText(response, diff ? DIFF_BYTES : MAX_BODY);
-			if ((privateAllowed || write?.singleDispatch) && requestSignal.aborted) throw new ApiError("failed");
+			if (write?.singleDispatch && requestSignal.aborted) throw new ApiError("failed");
 			if (diff && body && !/^text\/(?:plain|x-diff)(?:;|$)/i.test(headers.get("content-type") ?? ""))
 				throw new ApiError("invalid");
 			try {
@@ -1208,154 +1188,6 @@ export class GiteaApi {
 		} catch {
 			return false;
 		}
-	}
-
-	#privateGet(path: string, allowed: () => boolean, signal: AbortSignal) {
-		return this.#send(path, signal, true, undefined, false, allowed);
-	}
-
-	async privateAccount(allowed: () => boolean, signal: AbortSignal): Promise<PrivateAccount> {
-		const row = object((await this.#privateGet("/user", allowed, signal)).data);
-		return this.#project({ id: itemNumber(row.id), login: ownerName(row.login) });
-	}
-
-	async #privateRepository(name: string, allowed: () => boolean, signal: AbortSignal, id?: number) {
-		const { data } = await this.#privateGet(`/repos/${fullName(name)}`, allowed, signal);
-		const record = object(data);
-		const found = itemNumber(record.id);
-		if (id !== undefined && (found !== id || fullName(record.full_name) !== name)) throw new ApiError("identity");
-		const { row, name: canonical, private: priv, internal } = repoRecord(record, name);
-		if (row.permissions !== undefined && object(row.permissions).pull === false) throw new ApiError("identity");
-		return { row, identity: this.#project({ id: found, name: canonical }), priv, internal };
-	}
-
-	async verifyPrivateRepository(
-		repo: PrivateRepository,
-		units: PrivateUnits | undefined,
-		allowed: () => boolean,
-		signal: AbortSignal,
-	) {
-		const { row } = await this.#privateRepository(repo.name, allowed, signal, repo.id);
-		if (units && privateUnits(row, units.kind).enabled !== units.enabled) throw new ApiError("identity");
-	}
-
-	async privateRepository(name: string, allowed: () => boolean, signal: AbortSignal): Promise<PrivateRepository> {
-		return (await this.#privateRepository(name, allowed, signal)).identity;
-	}
-
-	async privateMetadata(
-		repo: PrivateRepository,
-		allowed: () => boolean,
-		signal: AbortSignal,
-	): Promise<PrivateMetadata> {
-		const { row, identity, priv, internal } = await this.#privateRepository(repo.name, allowed, signal, repo.id);
-		return this.#project({
-			name: identity.name,
-			visibility: priv ? "private" : internal === true ? "internal" : internal === false ? "public" : "unknown",
-			archived: row.archived === true,
-			description: clip(this.#project(text(row.description ?? "", 4096)), 1000),
-			defaultBranch: gitRef(row.default_branch),
-			openIssues: nonNegative(row.open_issues_count),
-		});
-	}
-
-	#privateItem(raw: unknown, repo: PrivateRepository) {
-		const row = object(raw);
-		const belongs = object(row.repository);
-		if (itemNumber(belongs.id) !== repo.id || fullName(belongs.full_name) !== repo.name)
-			throw new ApiError("identity");
-		if (!Object.hasOwn(row, "pull_request") || (row.state !== "open" && row.state !== "closed"))
-			throw new ApiError("denied");
-		const id = itemNumber(row.id);
-		const number = itemNumber(row.number);
-		const pr = issueKind(row);
-		const item = this.#project({
-			number,
-			pr,
-			title: clip(this.#project(text(row.title, 4096)), 280),
-			updated: timestamp(row.updated_at),
-			state: rowState(row, pr),
-			comments: nonNegative(row.comments),
-		});
-		return { item, identity: { id, number, pr }, row };
-	}
-
-	async privatePage(
-		repo: PrivateRepository,
-		query: PrivateListInput,
-		allowed: () => boolean,
-		signal: AbortSignal,
-	): Promise<{ page: PrivatePage; selected: PrivateItem[]; units: PrivateUnits }> {
-		if (
-			!Number.isSafeInteger(query.page) ||
-			query.page < 1 ||
-			query.page > BROWSE_MAX_PAGE ||
-			!["all", "issues", "pulls"].includes(query.kind) ||
-			!["all", "open", "closed"].includes(query.state)
-		)
-			throw new ApiError("invalid");
-		const { row } = await this.#privateRepository(repo.name, allowed, signal, repo.id);
-		const units = privateUnits(row, query.kind);
-		if (!units.enabled) throw new ApiError("identity");
-		const params = new URLSearchParams({
-			state: query.state,
-			page: String(query.page),
-			limit: String(BROWSE_PAGE_SIZE),
-			...(query.kind !== "all" && { type: query.kind }),
-		});
-		const path = `/repos/${repo.name}/issues?${params}`;
-		const { data, headers } = await this.#privateGet(path, allowed, signal);
-		if (!Array.isArray(data) || data.length > BROWSE_PAGE_SIZE) throw new ApiError("invalid");
-		// With no item identity to tie this response to the repository, do not
-		// expose aggregate counts or navigation derived from its headers.
-		const pagination = data.length
-			? browsePagination(headers, new URL(PREFIX + path, this.#origin), query.page, data.length)
-			: { hasNext: false };
-		const selected: PrivateItem[] = [];
-		const items: PrivatePage["items"] = [];
-		const seen = new Set<number>();
-		for (const raw of data) {
-			const { item, identity, row: issue } = this.#privateItem(raw, repo);
-			if (
-				seen.has(identity.number) ||
-				(identity.pr ? row.has_pull_requests !== true : row.has_issues !== true) ||
-				(query.kind === "issues" && identity.pr) ||
-				(query.kind === "pulls" && !identity.pr) ||
-				(query.state !== "all" && issue.state !== query.state)
-			)
-				throw new ApiError("denied");
-			seen.add(identity.number);
-			items.push(item);
-			selected.push(identity);
-		}
-		return { page: { page: query.page, ...pagination, items }, selected, units };
-	}
-
-	async privateInspection(
-		repo: PrivateRepository,
-		selected: PrivateItem,
-		allowed: () => boolean,
-		signal: AbortSignal,
-	): Promise<{ item: PrivateInspection; units: PrivateUnits }> {
-		const { row } = await this.#privateRepository(repo.name, allowed, signal, repo.id);
-		const units = privateUnits(row, selected.pr ? "pulls" : "issues");
-		if (!units.enabled) throw new ApiError("identity");
-		const { data } = await this.#privateGet(
-			`/repos/${repo.name}/issues/${itemNumber(selected.number)}`,
-			allowed,
-			signal,
-		);
-		const found = this.#privateItem(data, repo);
-		if (
-			found.identity.id !== selected.id ||
-			found.identity.pr !== selected.pr ||
-			found.identity.number !== selected.number
-		)
-			throw new ApiError("denied");
-		return {
-			item: { ...found.item, description: clip(this.#project(text(found.row.body ?? "", MAX_BODY)), 4000) },
-			units,
-		};
 	}
 
 	validateCommentText(body: string, requester: string) {

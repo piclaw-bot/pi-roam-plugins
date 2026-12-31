@@ -61,7 +61,6 @@ import { GiteaIcon } from "./icon.tsx";
 import { type TrackerClient as Client, DiffPreview, ItemInspector } from "./item-details.tsx";
 import { messages } from "./messages.ts";
 import { giteaPlugin } from "./plugin.ts";
-import { PrivateReadPane } from "./private-reads.web.tsx";
 import styles from "./tracker.module.css";
 
 const openCommand: Command = { id: giteaPlugin.id("open"), title: messages.message("open"), icon: GiteaIcon };
@@ -292,14 +291,6 @@ export function Dashboard({ client, state, target }: Props & { target?: SendTarg
 							rateLimited={rateLimited}
 						/>
 					))}
-				{target && (
-					<PrivateReadPane
-						key={state.selectionRevision}
-						session={target.session}
-						repos={origin ? browseRepos : []}
-					/>
-				)}
-
 				{origin && browseRepos.length > 0 && (
 					<BrowseOlder
 						key={JSON.stringify([state.selectionRevision, browseRepos])}

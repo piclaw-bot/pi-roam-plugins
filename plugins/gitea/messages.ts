@@ -169,29 +169,6 @@ export const messages = giteaPlugin.messages({
 		emptyDiff: "Gitea returned an empty diff.",
 		diffFailed: (kib: number, lines: number) =>
 			`Diff unavailable in the pane. Open it on Gitea. The pane accepts text diffs up to ${kib} KiB and ${lines} lines.`,
-		privateReads: "Private agent reads",
-		privateReadUnavailable:
-			"Private reads are unavailable. Check the device policy, Pi’s people list, session sharing and tracked repositories.",
-		privateReadNote:
-			"Requires a single-person Pi, a private session with just you and its agent, and a locked device policy that disables agent-to-agent delivery.",
-		privateReadOff: "Private reads are off for this session.",
-		privateReadActive: "Private reads are active for this session.",
-		privateReview: "Review private read grant",
-		privateGrant: "Grant private reads",
-		privateRevoke: "Revoke private reads",
-		privateMetadata: "Repository metadata",
-		privateList: "Pages of issues and pull requests",
-		privateInspect: "Inspect descriptions of listed items",
-		privateOperations: "Allowed reads",
-		privateAccount: (name: string, id: number) => `${name} (account ${id})`,
-		privateRepo: (name: string, id: number) => `${name} (repository ${id})`,
-		privateSession: "Session",
-		privateSessionName: (name: string, id: string) => `${name} (${id})`,
-		privateGeneration: "Connection generation",
-		privateGrantDuration: "10 minutes after approval",
-		privateReadConsequence:
-			"This grant covers this session’s agent and its verified subagents. Results enter the session’s transcript and can reach its model provider. Revoking the grant stops future reads but cannot recall earlier results.",
-
 		commentReviews: "Comment proposals",
 		commentPendingNote: "Review the exact comment before posting it from the connected Gitea account.",
 		commentFrom: (requester: string, expiry: string) => `Session agent: ${requester} · Expires ${expiry}`,

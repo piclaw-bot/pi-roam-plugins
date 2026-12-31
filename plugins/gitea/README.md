@@ -80,25 +80,11 @@ An agent can propose exact text for an issue or pull request in a tracked reposi
 
 The tracker keeps up to four proposals per session for ten minutes. It drops proposals on restart, reconnect, changes to tracked repositories or loss of the relevant access. It rechecks the account, repository visibility and item before posting. If any of these changes, request a new proposal. The item must be unlocked and its repository and item type must accept comments. Gitea checks the token’s `write:issue` scope when the owner posts. If the result is uncertain, check the item on Gitea before requesting another comment. The tracker never retries the post automatically.
 
-## Grant private reads in one session
-
-Private agent reads are off by default. In a supported private session, a Pi owner with Read and Send can open **Gitea Tracker → Private agent reads**, choose up to eight tracked repositories and select the operations to allow. **Review private read grant** shows the exact session, the connected account and the Gitea ID of each repository. **Grant private reads** admits that session’s agent and its verified subagents for ten minutes. Inspecting an item requires first listing it under the same grant. The list returns up to 25 items per page, to page 100. Inspection returns item metadata and up to 4,000 characters of its description. It does not retrieve comments, files or diffs.
-
-Use **Revoke private reads** in the same pane to stop new reads and discard late results. Changing the connection, tracking, live session access, Pi’s people list or device policy invalidates the grant. Before delivering a result, the tracker checks the Gitea account and repository ID and name again, including whether the relevant issue or pull request unit is still enabled. Confirmed access loss retires the grant; restoring access requires a new owner review. A temporary network or server error refuses the request without retiring an otherwise valid grant. Grants live in server memory and do not survive restart or move with the pane. Results enter the session transcript and can reach its model provider. Revocation cannot recall earlier results from either. The server audit at `gitea/private-read-audit.jsonl` in the Pi data directory records times, operation types and outcomes. It omits identities, request arguments and returned content.
-
-### Supported deployment
-
-This guard was verified on Pi Roam 1.12. It requires a single-person Pi. The live **All people** list must contain only the granting owner, who must be the device owner. An unrelated person on the Pi blocks grants even if they have no session access. The operator must also isolate the Pi host, its service account, data and audited plugin source from other users. Pi’s sharing checks cannot attest to OS-level access or account logins outside Pi.
-
-A device administrator must to install one audited Gitea plugin source using an absolute local path. Keep the catalogue layout, with `plugins/gitea/` and `shared/` together, and keep the source and its dependencies under administrator control. In the root-admin device policy described in Pi Roam’s configuration documentation, set `plugins.ownFolder` to `false`, `plugins.sources` to just that source, `plugins.allowSources` to `[]` and `plugins.deny` to `["pi.agent-to-agent"]`. The device policy takes effect at server start. Switching the broker off in the pane or the ordinary Pi plugin settings does not qualify. The server must see the broker locked off by device policy, absent from the applied server and worker plugins, and no other non-shipped plugins or pending changes. The worker's applied plugin set must be available to the server.
-
-The session must be Private. Only the granting Pi owner and that session’s own agent can have roles on the session or its agent Thing. The guard refuses additional owners, people, groups, other agents, role extras, elevations and open invite links in the session or its ancestors. The guard denies unsupported configurations, missing or incomplete people lists, and interrupted policy or sharing checks. Keep using the separate **Send to Agent** action for public URL-only sharing. Private read grants give no authority to post comments or write to Gitea.
-
 ## Share a public issue or pull request
 
 Hover over an issue or pull request, or move keyboard focus to its row, to find the **Send to Agent** bubble at the right. On touch screens it stays visible. Open it and review the URL. You need Send permission in the pane’s conversation. Sharing requires a public observation on this server run less than an hour ago. When you submit, the tracker checks the repository and item again without the token. If the check fails, it sends nothing. The snapshot contains only the reviewed URL.
 
-Agents can request that the pane open or close in their session or propose a comment for owner review. These tools do not read tracker data, refresh Gitea or post comments. An agent close request skips open comment and private-read grant confirmations and in-progress approval.
+Agents can request that the pane open or close in their session or propose a comment for owner review. These tools do not read tracker data, refresh Gitea or post comments. An agent close request skips an open comment review or an in-progress approval.
 
 ## API compatibility
 
@@ -108,7 +94,7 @@ Neither `tea` nor `gh` is required. [`tea` v0.16.0](https://gitea.com/gitea/tea/
 
 ## Connector parity
 
-The owner pane is the first step of the [connector parity plan](https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/gitea/docs/connector-parity.md). Owners can browse older items, grant bounded reads in a supported private session and review individual comment proposals. Git push proposals are still open.
+The owner pane is the first step of the [connector parity plan](https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/gitea/docs/connector-parity.md). Owners can browse older items and review individual comment proposals. Private agent reads and Git push proposals are still open.
 
 ## Credits
 

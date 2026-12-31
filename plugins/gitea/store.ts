@@ -64,7 +64,6 @@ type Client = Pick<
 	| "commentTarget"
 	| "postComment"
 	| "validateCommentText"
-	| keyof PrivateReader
 > & {
 	readonly rateUntil?: number;
 };
@@ -90,23 +89,6 @@ type PendingProposal = Readonly<{
 }>;
 const sameCommentTarget = (a: CommentTarget, b: CommentTarget) =>
 	(Object.keys(a) as (keyof CommentTarget)[]).every((key) => a[key] === b[key]);
-export type PrivateConnection = Readonly<{
-	binding: string;
-	generation: number;
-	origin: string;
-	account: string;
-	names: readonly string[];
-}>;
-export type PrivateReader = Pick<
-	GiteaApi,
-	| "privateAccount"
-	| "privateRepository"
-	| "privateMetadata"
-	| "privatePage"
-	| "privateInspection"
-	| "verifyPrivateRepository"
->;
-
 const hour = 3_600_000;
 const ACTIVITY_VERSION = 1;
 const defaults = (): Settings => ({ repos: [], enabled: true, start: 0, end: 0 });
@@ -782,59 +764,6 @@ export class Store {
 			(api, repo, active) => api.diff({ ...target, repo }, active),
 			"Could not read the selected Gitea item.",
 		);
-	}
-
-	privateReadConnection(repos: readonly string[]): PrivateConnection | undefined {
-		const connection = this.#disk.connection;
-		if (!connection || this.#active.signal.aborted) return undefined;
-		const names = repos.map((repo) => this.#disk.settings.repos.find((name) => keyFor(name) === keyFor(repo)));
-		if (names.some((name) => name === undefined) || new Set(names).size !== names.length) return undefined;
-		return Object.freeze({
-			binding: connection.binding,
-			generation: this.#selection,
-			origin: connection.origin,
-			account: connection.account,
-			names: Object.freeze(names.filter((name) => name !== undefined)),
-		});
-	}
-
-	privateReadCurrent(scope: PrivateConnection) {
-		return (
-			!this.#active.signal.aborted &&
-			this.#disk.connection?.binding === scope.binding &&
-			this.#selection === scope.generation &&
-			scope.names.every(
-				(name) =>
-					this.#disk.settings.repos.includes(name) &&
-					!this.#disk.failed.some((failed) => keyFor(failed) === keyFor(name)),
-			)
-		);
-	}
-
-	async withPrivateRead<T>(
-		scope: PrivateConnection,
-		vault: Vault,
-		current: () => boolean,
-		signal: AbortSignal,
-		read: (api: PrivateReader, allowed: () => boolean, active: AbortSignal) => Promise<T>,
-	): Promise<T> {
-		const allowed = () => !signal.aborted && this.privateReadCurrent(scope) && current();
-		if (!allowed() || this.#reading >= 4 || this.#rateUntil > Date.now()) throw new ApiError("denied");
-		const connection = this.#connection(scope.binding);
-		const active = AbortSignal.any([signal, this.#active.signal, AbortSignal.timeout(35_000)]);
-		const guarded = () => !active.aborted && allowed();
-		this.#reading++;
-		try {
-			return await this.#withApi(connection, vault, (api) => {
-				if (!guarded()) throw new ApiError("denied");
-				return read(api, guarded, active);
-			});
-		} catch (error) {
-			this.#rate(error, scope.binding);
-			throw error;
-		} finally {
-			this.#reading--;
-		}
 	}
 
 	// Called before the worker's live authority is resolved. Never consult

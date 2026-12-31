@@ -64,24 +64,6 @@ function fixture() {
 			description: "Fixture",
 		}),
 		diff: async () => "diff --git a/a b/a\n",
-		privateAccount: async () => {
-			throw new Error("Unconfigured private read fixture");
-		},
-		privateRepository: async () => {
-			throw new Error("Unconfigured private read fixture");
-		},
-		verifyPrivateRepository: async () => {
-			throw new Error("Unconfigured private read fixture");
-		},
-		privateMetadata: async () => {
-			throw new Error("Unconfigured private read fixture");
-		},
-		privatePage: async () => {
-			throw new Error("Unconfigured private read fixture");
-		},
-		privateInspection: async () => {
-			throw new Error("Unconfigured private read fixture");
-		},
 		validateCommentText: () => undefined,
 		commentTarget: async (): Promise<import("../api.ts").CommentTarget> => {
 			throw new Error("Unconfigured comment fixture");
