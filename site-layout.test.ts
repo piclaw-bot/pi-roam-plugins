@@ -100,14 +100,15 @@ describe("static catalog site layout & copy hygiene", () => {
 		}
 	});
 
-	test("links the map building blocks and distinguishes the decision specimen from plugin use", () => {
+	test("links the map building blocks and lists only Plan as a decision form consumer", () => {
 		const { window } = new JSDOM(readFileSync(join(DOCS, "components/index.html"), "utf8"));
 		try {
 			const doc = window.document;
 			const links = [...doc.querySelectorAll(".gallery-start a")].map((link) => link.getAttribute("href"));
 			expect(links).toEqual(["#viewport", "#canvas-gestures", "#navigation-controls", "#guided-navigation", "#decision-form"]);
 			for (const link of links) expect(doc.querySelector(link!)?.hasAttribute("data-component")).toBe(true);
-			expect(doc.querySelector("#decision-form .consumers")?.textContent).toBe("No catalogue plugin uses it yet.");
+			const consumers = [...doc.querySelectorAll<HTMLAnchorElement>("#decision-form .consumers a")];
+			expect(consumers.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Plan", "../plugins/plan/"]]);
 			const diagrams = [...doc.querySelectorAll("#viewport .viewport-panel svg")];
 			expect(diagrams.map((diagram) => diagram.getAttribute("viewBox"))).toEqual(["0 0 220 170", "0 0 220 170"]);
 			const bounds = diagrams.map((diagram) => diagram.querySelector("[data-camera-window]")!);

@@ -37,6 +37,7 @@ import { WorkspaceSearchPool } from "../../shared/workspace-finder/file-search.t
 import {
 	EDITOR_MAX_BYTES,
 	EDITOR_MAX_IMAGE_BYTES,
+	EditorCopilotPreference,
 	EditorFontSizePreference,
 	EditorLineWrapPreference,
 	EditorPanePreference,
@@ -47,6 +48,7 @@ import {
 	EditorWhitespacePreference,
 	inferMarkdownImageMime,
 } from "./contract.ts";
+import { serveCopilot } from "./copilot.server.ts";
 import { canWriteEditorFile, computeContentSha256, decodeEditableUtf8, readEditorSnapshot } from "./file-ops.ts";
 
 async function valueOnce<T>(member: Watchable<T>, ctx: Context): Promise<T> {
@@ -125,6 +127,7 @@ export default defineFacet((host, self) => {
 	self.contribute(Preferences, [
 		EditorPanePreference,
 		EditorVimPreference,
+		EditorCopilotPreference,
 		EditorFontSizePreference,
 		EditorProseFontPreference,
 		EditorTabSizePreference,
@@ -132,6 +135,7 @@ export default defineFacet((host, self) => {
 		EditorLineWrapPreference,
 	]);
 
+	serveCopilot(host);
 	const searchPool = new WorkspaceSearchPool();
 	// One guard across clients of this service, keyed by canonical machine and path.
 	const saving = new Set<string>();

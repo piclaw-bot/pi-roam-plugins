@@ -14,10 +14,12 @@ import {
 	bool,
 	type Context,
 	type Ctx,
+	callerKeyOf,
 	constant,
 	contribute,
 	defineFacet,
 	deny,
+	forbidden,
 	invalid,
 	nul,
 	obj,
@@ -30,7 +32,7 @@ import {
 	union,
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
-import { ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { OwnerAccess, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { serveCredentialCleanup } from "../../shared/saved-connection/credential-cleanup.server.ts";
@@ -65,6 +67,7 @@ import {
 	type SetProxmoxConnection,
 	validateProxmoxTokenId,
 } from "./contract.ts";
+import { checkGuestReadinessAuthority, readGuestReadinessRegistration } from "./guest-readiness.server.ts";
 import { createMachineLinkReviews, MachineLinkSchema, machineLinkMethods } from "./machine-links.server.ts";
 import { retainOverview } from "./overview-cache.ts";
 import { proxmoxPlugin } from "./plugin.ts";
@@ -316,7 +319,7 @@ export default defineFacet((host, self) => {
 	// 2. Workspace-inheritable `rcarmo.proxmox.cluster` Thing server.
 	thingServer(host, ClusterKind, {
 		policy: { restrict: {} },
-		accepts: { 1: {} },
+		accepts: { 1: {}, 2: {} },
 		values: [ClusterRecord],
 		making: async ({ thing, input, by }, ctx) => {
 			let baseUrl: string;
@@ -376,6 +379,30 @@ export default defineFacet((host, self) => {
 			const runtime = objSelf.registry(ServerRuntime);
 			const secrets = objSelf.get(Secrets, {});
 			const person = caller.kind === "person" ? caller.person : undefined;
+			const things = objSelf.get(Things, {});
+
+			const guestReadinessAuthority = (ctx: Ctx<PiRoamPrincipal>, context: Context = ctx) =>
+				checkGuestReadinessAuthority(context, async (bounded) => {
+					const refused = () =>
+						forbidden("Proxmox guest readiness requires a Pi owner with cluster Edit", {
+							message: messages.message("guestReadinessAuthority"),
+						});
+					if (caller.kind !== "person") throw refused();
+					const callerKey = callerKeyOf(caller);
+					const owner = await ctx.get(OwnerAccess, { callerKey });
+					bounded.abortSignal?.throwIfAborted();
+					const cluster = await things.answerOf({ workspace, thing, callerKey }, bounded);
+					bounded.abortSignal?.throwIfAborted();
+					if (
+						owner.state.value.kind !== "live" ||
+						!owner.owner.value ||
+						cluster?.kind !== ClusterKind.name ||
+						cluster.version !== ClusterKind.contract.version ||
+						!cluster.ticks.includes("edit")
+					)
+						throw refused();
+					return cluster.name;
+				});
 
 			const store = objSelf.get(ClusterRecord["~owner"].Store, {});
 			const readCurrent = async (ctx: Context) =>
@@ -445,12 +472,18 @@ export default defineFacet((host, self) => {
 
 			const withClusterAuth = async <T>(
 				ctx: Ctx<PiRoamPrincipal>,
-				run: (auth: ProxmoxAuthConfig, stored: StoredClusterRecord, signal: AbortSignal) => Promise<T>,
+				run: (
+					auth: ProxmoxAuthConfig,
+					stored: StoredClusterRecord,
+					signal: AbortSignal,
+					guard: SavedConnectionGuard<StoredClusterRecord>,
+				) => Promise<T>,
 				publish?: (
 					result: T,
 					stored: StoredClusterRecord,
 					guard: SavedConnectionGuard<StoredClusterRecord>,
 				) => void | Promise<void>,
+				validate?: (stored: StoredClusterRecord) => void,
 			): Promise<T> => {
 				try {
 					return await gate.run(
@@ -461,6 +494,7 @@ export default defineFacet((host, self) => {
 							if (!stored?.baseUrl || !stored.tokenId || stored.secretToken === null) {
 								throw invalid("args", "Proxmox cluster has no bound API token. Add one in cluster Settings.");
 							}
+							validate?.(stored);
 							return stored;
 						},
 						() => readCurrent(ctx),
@@ -482,6 +516,7 @@ export default defineFacet((host, self) => {
 										},
 										stored,
 										guard.signal,
+										guard,
 									),
 								withAbortSignal(guard.signal, ctx),
 							);
@@ -579,11 +614,49 @@ export default defineFacet((host, self) => {
 				});
 
 			return {
+				guestReadinessSource: () => {
+					if (caller.kind !== "person") return constant(null);
+					const owner = objSelf.get(OwnerAccess, { callerKey: callerKeyOf(caller) }).owner;
+					return objSelf.derive([record.value, owner], ([stored, isOwner]) =>
+						isOwner ? stored.connectionRevision : null,
+					);
+				},
+				reviewGuestReadiness: async ({ guest, sourceRevision }, ctx) => {
+					await guestReadinessAuthority(ctx);
+					return withClusterAuth(
+						ctx,
+						async (auth, _stored, signal, guard) => {
+							const registration = await readGuestReadinessRegistration(
+								auth,
+								guard.dispatch,
+								guest,
+								signal,
+								() => guestReadinessAuthority(ctx, withAbortSignal(signal, ctx)),
+							);
+							return { cluster: thing, guest, ...registration, route: "unavailable" as const };
+						},
+						async (_result, _stored, guard) => {
+							await guestReadinessAuthority(ctx, withAbortSignal(guard.signal, ctx));
+						},
+						(stored) => {
+							if (stored.connectionRevision !== sourceRevision) {
+								throw invalid("args", "Proxmox: guestReadinessSourceChanged", {
+									message: messages.message("guestReadinessSourceChanged"),
+								});
+							}
+							if (!stored.baseUrl.startsWith("https://") || stored.allowInsecureTls !== false) {
+								throw invalid("args", "Proxmox: guestReadinessVerifiedHttps", {
+									message: messages.message("guestReadinessVerifiedHttps"),
+								});
+							}
+						},
+					);
+				},
 				...machineLinkMethods({
 					thing,
 					workspace,
 					caller,
-					things: objSelf.get(Things, {}),
+					things,
 					reviews: machineReviews,
 					readCurrent,
 					update: record.update,

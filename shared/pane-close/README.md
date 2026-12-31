@@ -16,7 +16,7 @@ For editors with local drafts, set `keepMounted: true` on the side part. Call `u
 
 - Draw.io, Editor, Kanban, Mindmap, Office and Viewer support targeted close requests.
 - Dream, Gitea Tracker, GitHub Tracker, Goals, Hydra, Notify, Plan, Portainer, Proxmox, Subscriptions, Usage and Webterm use untargeted close events.
-- Scheduler watches close events from its tab name reporter, even when the body has not mounted. PowerToys Timing uses it with its own close command and sequence counter.
+- Scheduler and Telemetry watch close events from their tab name reporters, even when the body has not mounted. PowerToys Timing uses it with its own close command and sequence counter.
 
 ## Thing tabs
 

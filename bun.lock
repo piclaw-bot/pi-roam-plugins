@@ -44,7 +44,7 @@
     },
     "plugins/daisy": {
       "name": "@rcarmo/pi-roam-plugin-daisy",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -79,7 +79,7 @@
     },
     "plugins/editor": {
       "name": "@rcarmo/pi-roam-plugin-editor",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "dependencies": {
         "@codemirror/commands": "^6.11.2",
         "@codemirror/lang-markdown": "^6.5.3",
@@ -89,6 +89,7 @@
         "@codemirror/view": "^6.44.3",
         "@lezer/highlight": "^1.2.5",
         "@replit/codemirror-vim": "^6.4.0",
+        "vscode-jsonrpc": "10.0.2",
       },
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
@@ -97,9 +98,33 @@
         "@earendil-works/pi-roam": "^1.10.0",
       },
     },
+    "plugins/flint": {
+      "name": "@rcarmo/pi-roam-plugin-flint",
+      "version": "0.1.1",
+      "dependencies": {
+        "@codemirror/autocomplete": "^6.20.4",
+        "@codemirror/commands": "^6.11.2",
+        "@codemirror/lang-markdown": "^6.5.3",
+        "@codemirror/language": "^6.13.1",
+        "@codemirror/search": "^6.6.0",
+        "@codemirror/state": "^6.7.6",
+        "@codemirror/view": "^6.44.3",
+        "@lezer/highlight": "^1.2.5",
+        "@lezer/markdown": "^1.8.3",
+        "@replit/codemirror-vim": "^6.4.0",
+        "katex": "^0.19.1",
+        "pele": "1.13.0",
+      },
+      "devDependencies": {
+        "@earendil-works/pi-roam": "^1.12.0",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-roam": "^1.10.0",
+      },
+    },
     "plugins/gitea": {
       "name": "@rcarmo/pi-roam-plugin-gitea",
-      "version": "1.0.0",
+      "version": "1.3.0",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.12.0",
       },
@@ -119,7 +144,7 @@
     },
     "plugins/goals": {
       "name": "@rcarmo/pi-roam-plugin-goals",
-      "version": "0.2.8",
+      "version": "0.2.9",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -129,7 +154,7 @@
     },
     "plugins/hydra": {
       "name": "pi-roam-hydra",
-      "version": "1.0.0",
+      "version": "1.1.1",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -166,7 +191,7 @@
     },
     "plugins/mindmap": {
       "name": "@rcarmo/pi-roam-plugin-mindmap",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "dependencies": {
         "yaml": "2.9.1",
       },
@@ -208,7 +233,7 @@
     },
     "plugins/plan": {
       "name": "@rcarmo/pi-roam-plugin-plan",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "dependencies": {
         "@codemirror/commands": "^6.11.2",
         "@codemirror/lang-markdown": "^6.5.3",
@@ -237,7 +262,7 @@
     },
     "plugins/powertoys": {
       "name": "@rcarmo/pi-roam-plugin-powertoys",
-      "version": "1.1.0",
+      "version": "1.2.1",
       "dependencies": {
         "@earendil-works/pi-images": "0.1.1",
         "htmlparser2": "12.0.0",
@@ -253,7 +278,7 @@
     },
     "plugins/proxmox": {
       "name": "@rcarmo/pi-roam-plugin-proxmox",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -293,7 +318,7 @@
     },
     "plugins/steward": {
       "name": "@rcarmo/pi-roam-plugin-steward",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -303,7 +328,7 @@
     },
     "plugins/subscriptions": {
       "name": "@rcarmo/pi-roam-plugin-subscriptions",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -323,7 +348,7 @@
     },
     "plugins/systemmap": {
       "name": "@rcarmo/pi-roam-plugin-systemmap",
-      "version": "0.1.10",
+      "version": "0.1.11",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -333,7 +358,7 @@
     },
     "plugins/telemetry": {
       "name": "@rcarmo/pi-roam-plugin-telemetry",
-      "version": "0.3.7",
+      "version": "0.4.0",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -343,7 +368,7 @@
     },
     "plugins/themes": {
       "name": "@rcarmo/pi-roam-plugin-themes",
-      "version": "0.1.8",
+      "version": "0.2.1",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -410,7 +435,7 @@
     },
     "plugins/webterm": {
       "name": "@rcarmo/pi-roam-plugin-webterm",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "dependencies": {
         "bidi-js": "^1.0.3",
         "ghostty-web": "github:rcarmo/ghostty-web#4e13ee951fa2415d2c95a934e55384818950156b",
@@ -710,6 +735,8 @@
     "@rcarmo/pi-roam-plugin-dream": ["@rcarmo/pi-roam-plugin-dream@workspace:plugins/dream"],
 
     "@rcarmo/pi-roam-plugin-editor": ["@rcarmo/pi-roam-plugin-editor@workspace:plugins/editor"],
+
+    "@rcarmo/pi-roam-plugin-flint": ["@rcarmo/pi-roam-plugin-flint@workspace:plugins/flint"],
 
     "@rcarmo/pi-roam-plugin-gitea": ["@rcarmo/pi-roam-plugin-gitea@workspace:plugins/gitea"],
 
@@ -1230,6 +1257,8 @@
     "vfile": ["vfile@6.0.3", "", { "dependencies": { "@types/unist": "^3.0.0", "vfile-message": "^4.0.0" } }, "sha512-KzIbH/9tXat2u30jf+smMwFCsno4wHVdNmzFyL+T/L3UGqqk6JKfVqOFOZEpZSHADH1k40ab6NUIXZq422ov3Q=="],
 
     "vfile-message": ["vfile-message@4.0.4", "", { "dependencies": { "@types/unist": "^3.0.0", "unist-util-stringify-position": "^4.0.0" } }, "sha512-66ycRswIkNmHH9PHku7ADtv5RVwgIrOcuv3J8Svz6h4qgGRrKVa+9/neuKyJZUXyOpYwLTvS+whZ4R2urHHgQg=="],
+
+    "vscode-jsonrpc": ["vscode-jsonrpc@10.0.2", "", {}, "sha512-U6K7wa1t8jTZf7eoHJLKSNdHE0oi9r/+/4TSXWPSLQ2FSQVMYLR5TvzQHrYjwW/lLjq0eTm+pi8vWz4jSV7o4w=="],
 
     "w3c-keyname": ["w3c-keyname@2.2.8", "", {}, "sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ=="],
 

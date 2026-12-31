@@ -8,7 +8,7 @@ import { type ShownPart, ShownThings } from "@earendil-works/pi-roam/v1/harness"
 import { person, TEST_MODEL_PROVIDER, TEST_PLACES, testHarness, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { CODEMODE_TOOL_NAME, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
-import { GiteaPaneClose, Tracker } from "../contract.ts";
+import { GiteaPaneClose, Tracker, TrackerV2 } from "../contract.ts";
 
 it("runs both pane tools in Code Mode without granting viewers or workers tracker access", async (test) => {
 	const dir = await mkdtemp(join(tmpdir(), "gitea-pane-tools-"));
@@ -28,14 +28,16 @@ it("runs both pane tools in Code Mode without granting viewers or workers tracke
 				outsider.root((call) => call.get(GiteaPaneClose, { session }), context),
 				/access/i,
 			);
-			await assert.rejects(
-				viewer.root((call) => call.get(Tracker, {}), context),
-				/owner/i,
-			);
-			await assert.rejects(
-				server.host.root((call) => call.get(Tracker, {}), context, { principal: { kind: "worker", session } }),
-				/owner/i,
-			);
+			for (const contract of [Tracker, TrackerV2] as const) {
+				await assert.rejects(
+					viewer.root((call) => call.get(contract, {}), context),
+					/owner/i,
+				);
+				await assert.rejects(
+					server.host.root((call) => call.get(contract, {}), context, { principal: { kind: "worker", session } }),
+					/owner/i,
+				);
+			}
 			await viewer.root(async (call) => {
 				const close = await call.get(GiteaPaneClose, { session });
 				assert.ok(close.requested, "session viewers can subscribe to layout requests");
@@ -56,7 +58,10 @@ it("runs both pane tools in Code Mode without granting viewers or workers tracke
 								fauxToolCall(CODEMODE_TOOL_NAME, {
 									code: `return {
 										open: await tools.rcarmo__gitea__pane__open({}),
-										close: await tools.rcarmo__gitea__pane__close({})
+										close: await tools.rcarmo__gitea__pane__close({}),
+										metadata: await tools.rcarmo__gitea__private__metadata({repo:"fixture/secret"}),
+										list: await tools.rcarmo__gitea__private__list({repo:"fixture/secret",kind:"all",state:"all",page:1}),
+										inspect: await tools.rcarmo__gitea__private__inspect({repo:"fixture/secret",number:7,pr:false})
 									};`,
 								}),
 								{ stopReason: "toolUse" },
@@ -68,6 +73,11 @@ it("runs both pane tools in Code Mode without granting viewers or workers tracke
 					assert.ok(result && !result.isError, result?.text);
 					assert.match(result.text, /"opened":\s*true/);
 					assert.match(result.text, /"requested":\s*true/);
+					for (const key of ["metadata", "list", "inspect"]) {
+						const answer = JSON.parse(result.text.split("\nOutput:\n")[1]);
+						assert.deepEqual(answer[key], { ok: false });
+					}
+
 					let deadline: ReturnType<typeof setTimeout> | undefined;
 					try {
 						const events = await Promise.race([

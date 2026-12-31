@@ -1,6 +1,27 @@
-// Personal appearance preferences and shared theme catalogue exports for `rcarmo.themes`.
+// Personal appearance preferences, the editable theme Thing kind, and shared
+// theme catalogue exports for `rcarmo.themes`.
+//
+// Stored identity: plugin `rcarmo.themes`, kind `theme`
+// (`rcarmo.themes.theme`), preference names and the theme state shape below
+// are keys in stored rows. Renaming any of them orphans existing themes
+// instead of moving them; see README/SECURITY.
 
-import { bool, oneOf, str } from "@earendil-works/pi-roam/v1";
+import {
+	bool,
+	editor,
+	type IdOf,
+	int,
+	method,
+	nul,
+	obj,
+	oneOf,
+	opt,
+	type Schema,
+	str,
+	union,
+	viewer,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import {
 	DEFAULT_TINT_OPTIONS,
 	normaliseHexTint,
@@ -13,7 +34,16 @@ import {
 	type ThemePreset,
 	WEB_THEME_PRESETS,
 } from "./catalogue.ts";
+import { messages } from "./messages.ts";
 import { themesPlugin } from "./plugin.ts";
+import {
+	type EditablePalette,
+	PALETTE_TOKENS,
+	SYNTAX_ROLES,
+	TERMINAL_ROLES,
+	type ThemeSummary,
+	type ThemeThingState,
+} from "./theme-state.ts";
 
 export {
 	DEFAULT_TINT_OPTIONS,
@@ -28,6 +58,7 @@ export {
 	WEB_THEME_PRESETS,
 };
 export { messages } from "./messages.ts";
+export type { EditablePalette, ThemeSummary, ThemeThingState };
 
 /** The person's chosen colour palette across Pi Roam pages (`default` keeps Pi Roam's native tokens). */
 export const PalettePreference = themesPlugin.preference<ThemeId>("palette", {
@@ -49,3 +80,99 @@ export const TintPreference = themesPlugin.preference<string>("tint", {
 	schema: str({ max: 7, pattern: "^(|#[0-9a-fA-F]{6})$" }),
 	default: "",
 });
+
+/**
+ * Personal escape hatch: ignore folder theme Things and always use the
+ * palette chosen above. Default off — a folder theme is a place property and
+ * wins over the personal palette until a person opts out here.
+ */
+export const IgnoreFolderThemesPreference = themesPlugin.preference<boolean>("ignore-folder-themes", {
+	version: 1,
+	schema: bool(),
+	default: false,
+});
+
+// --- Theme Thing ---------------------------------------------------------------
+
+/** Every stored colour: `#rrggbb` only, so a theme can never inject CSS. */
+const HexColour = str({ max: 7, pattern: "^#[0-9a-f]{6}$" });
+
+function colourMap(roles: readonly string[]): Schema<Record<string, string>> {
+	return obj(Object.fromEntries(roles.map((role) => [role, HexColour]))) as Schema<Record<string, string>>;
+}
+
+/** A complete editable palette; syntax/terminal keys are fixed vocabularies. */
+export const EditablePaletteSchema = obj({
+	...Object.fromEntries(PALETTE_TOKENS.map((token) => [token, HexColour])),
+	syntax: colourMap(SYNTAX_ROLES),
+	terminal: colourMap(TERMINAL_ROLES),
+	monochrome: bool(),
+}) as Schema<EditablePalette>;
+
+/** Stored theme state, version 1 (see `theme-state.ts` for semantics). */
+export const ThemeStateSchema = obj({
+	base: str({ max: 64 }),
+	mode: oneOf("light", "dark", "auto"),
+	light: union([EditablePaletteSchema, nul()]),
+	dark: union([EditablePaletteSchema, nul()]),
+	glow: bool(),
+	stripedTables: union([bool(), nul()]),
+	active: bool(),
+	revision: int({ min: 0 }),
+	updatedAt: int({ min: 0 }),
+}) as Schema<ThemeThingState>;
+
+/** Name/mode/active only: the whole of what an agent may learn about a folder theme. */
+export const ThemeSummarySchema = obj({
+	mode: oneOf("light", "dark", "auto"),
+	active: bool(),
+}) as Schema<ThemeSummary>;
+
+/** The theme editor view (`rcarmo.themes.editor`). */
+export const ThemeEditorView = themesPlugin.view("editor");
+
+/**
+ * An editable theme living in a folder. Making one is a person's (Editor of
+ * the place); agents can neither make, configure nor activate one. Read is
+ * people-only at Viewer — appearance is public to everyone present in the
+ * folder, so the theme applies to them — while the catalogue tick (Viewer,
+ * agents included) gives only the summary. Configure is people-only at
+ * Editor and carries save/activate. The folder owns its selection, so a
+ * moved Thing cannot replace the destination choice. Disable here opts a subtree out.
+ */
+export const ThemeKindV1 = themesPlugin.thing("theme", {
+	version: 1,
+	make: { atLeast: editor, for: "people" },
+	state: { theme: ThemeStateSchema, summary: ThemeSummarySchema },
+	methods: {
+		/** Replaces the whole theme state (revision-fenced); activation is not changed by save. */
+		save: method(obj({ theme: ThemeStateSchema, expectedRevision: int({ min: 0 }) }), ThemeStateSchema),
+		/** Selects this theme or clears its selection in its home folder. */
+		setActive: method(obj({ active: bool(), expectedRevision: int({ min: 0 }) }), ThemeStateSchema),
+	},
+	ticks: {
+		read: { label: messages.message("tickRead"), for: "people", atLeast: viewer, gives: ["theme"] },
+		catalog: { label: messages.message("tickCatalog"), atLeast: viewer, gives: ["summary"] },
+		configure: {
+			label: messages.message("tickConfigure"),
+			for: "people",
+			atLeast: editor,
+			gives: ["read", "catalog", "save", "setActive"],
+		},
+	},
+	input: obj({
+		/** Built-in palette id to duplicate from. */
+		base: opt(str({ max: 64 })),
+		/** A full theme to copy (duplicate/import); forced inactive on make. */
+		theme: opt(ThemeStateSchema),
+	}),
+});
+
+// Even an optional argument changes Chord's fingerprint. Keep the v1 wire
+// declaration above; old requests can only act in the reference's workspace.
+export const ThemeKind = ThemeKindV1.evolve((e) =>
+	e.args("setActive", obj({ active: bool(), expectedRevision: int({ min: 0 }), expectedHome: opt(WorkspaceId) })),
+);
+
+export type ThemeThingId = IdOf<typeof ThemeKind>;
+export const ThemeThingId = str<ThemeThingId>({ min: 1, max: 120 });

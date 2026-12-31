@@ -521,17 +521,21 @@ export const HardwareSnapshotSchema = obj({
 });
 export type HardwareSnapshot = Static<typeof HardwareSnapshotSchema>;
 
-/** Owner-only live hardware meters. Sampling runs only while a viewer holds this remote open. */
-export const TelemetryHardware = telemetryPlugin.remote("hardware", {
-	version: 1,
-	params: {},
-	hostAddress: () => Server(),
-	admission: obj({}),
-	state: {
-		snapshot: union([HardwareSnapshotSchema, nul()]),
+/** Owner-only live hardware meters. Releasing the last hold stops sampling without a linger window. */
+export const TelemetryHardware = telemetryPlugin.remote(
+	"hardware",
+	{
+		version: 1,
+		params: {},
+		hostAddress: () => Server(),
+		admission: obj({}),
+		state: {
+			snapshot: union([HardwareSnapshotSchema, nul()]),
+		},
+		methods: {},
 	},
-	methods: {},
-});
+	{ linger: false },
+);
 
 /** Owner-only remote contract for Graphite/VictoriaMetrics settings, 7-day queries, and live queue status. */
 export const TelemetryAdmin = telemetryPlugin.remote("admin", {

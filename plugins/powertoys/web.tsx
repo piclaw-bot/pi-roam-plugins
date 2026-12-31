@@ -61,10 +61,10 @@ import {
 	FocusTitlePreference,
 	HideInvitePreference,
 	HorizontalTerminalTabsPreference,
-	HydraLocationIconPreference,
 	IPadScribblePreference,
 	LinkPreviewsPreference,
 	LocalImagesPreference,
+	MachineLocationIconPreference,
 	PaneControlsPreference,
 	PowertoysSettingsKind,
 	PowertoysTerminalUpload,
@@ -173,8 +173,8 @@ function makeTimingSidePart(inMenu: boolean): SessionPart {
 export default defineFacet((host, self) => {
 	let setTimingMenuVisibility: ((inMenu: boolean) => void) | undefined;
 	contribute(host, powertoysPlugin.id("session-parts"), (contribSelf) => {
-		let curTiming = true;
-		const partsCell = contribSelf.writable<readonly SessionPart[]>([makeTimingSidePart(true)]);
+		let curTiming = false;
+		const partsCell = contribSelf.writable<readonly SessionPart[]>([makeTimingSidePart(false)]);
 		setTimingMenuVisibility = (inMenu) => {
 			if (curTiming === inMenu) return;
 			curTiming = inMenu;
@@ -248,33 +248,21 @@ export function PowertoysHold({ onTimingMenuChange }: { readonly onTimingMenuCha
 	}, [horizontalTabsEnabled]);
 
 	const timingPaneEnabled =
-		timingPaneHold.kind === "ready"
-			? readPreferenceValue(TimingPanePreference, timingPaneHold.held.data.current)
-			: TimingPanePreference.default;
+		timingPaneHold.kind === "ready" && readPreferenceValue(TimingPanePreference, timingPaneHold.held.data.current);
 	const systemMetersEnabled =
-		systemMetersHold.kind === "ready"
-			? readPreferenceValue(SystemMetersPreference, systemMetersHold.held.data.current)
-			: SystemMetersPreference.default;
+		systemMetersHold.kind === "ready" &&
+		readPreferenceValue(SystemMetersPreference, systemMetersHold.held.data.current);
 	const resizeEnabled =
-		resizeHold.kind === "ready"
-			? readPreferenceValue(ComposerResizePreference, resizeHold.held.data.current)
-			: ComposerResizePreference.default;
+		resizeHold.kind === "ready" && readPreferenceValue(ComposerResizePreference, resizeHold.held.data.current);
 	const hideInviteEnabled =
-		hideInviteHold.kind === "ready"
-			? readPreferenceValue(HideInvitePreference, hideInviteHold.held.data.current)
-			: HideInvitePreference.default;
+		hideInviteHold.kind === "ready" && readPreferenceValue(HideInvitePreference, hideInviteHold.held.data.current);
 	const focusTitleEnabled =
-		focusTitleHold.kind === "ready"
-			? readPreferenceValue(FocusTitlePreference, focusTitleHold.held.data.current)
-			: FocusTitlePreference.default;
+		focusTitleHold.kind === "ready" && readPreferenceValue(FocusTitlePreference, focusTitleHold.held.data.current);
 	const paneControlsEnabled =
-		paneControlsHold.kind === "ready"
-			? readPreferenceValue(PaneControlsPreference, paneControlsHold.held.data.current)
-			: PaneControlsPreference.default;
+		paneControlsHold.kind === "ready" &&
+		readPreferenceValue(PaneControlsPreference, paneControlsHold.held.data.current);
 	const termDropEnabled =
-		termDropHold.kind === "ready"
-			? readPreferenceValue(TerminalDropPastePreference, termDropHold.held.data.current)
-			: TerminalDropPastePreference.default;
+		termDropHold.kind === "ready" && readPreferenceValue(TerminalDropPastePreference, termDropHold.held.data.current);
 
 	const metersReady = isOwner && systemMetersHold.kind === "ready";
 	const metersAction = useAction(systemMetersHold.kind === "ready" ? systemMetersHold.held : undefined);
@@ -441,6 +429,8 @@ function FocusTitleFollower() {
 	const originalTitle = useRef<string | null>(null);
 	const [sessionId, setSessionId] = useState<string | undefined>(undefined);
 	const factsRef = useRef<SessionTitleFacts | undefined>(undefined);
+	const frameRef = useRef(0);
+	const timerRef = useRef<number | undefined>(undefined);
 	const labelsRef = useRef({
 		defaultPane: t("defaultPaneTitle"),
 		inbox: t("inboxScreenTitle"),
@@ -460,7 +450,24 @@ function FocusTitleFollower() {
 		const nextTitle = formatFocusDocumentTitle(document, foundSession !== undefined ? factsRef.current : undefined, {
 			appTitle: originalTitle.current,
 			...labelsRef.current,
+			workingFrame: frameRef.current,
 		});
+		const domStatus = document
+			.querySelector<HTMLElement>("[data-coding-title-mark]")
+			?.dataset.codingTitleMark?.trim();
+		const status = (foundSession !== undefined ? factsRef.current?.status : undefined) ?? domStatus;
+		const working = status === "working" && /[\u2800-\u28ff]/u.test(nextTitle);
+		if (working && timerRef.current === undefined) {
+			timerRef.current = window.setTimeout(() => {
+				timerRef.current = undefined;
+				frameRef.current++;
+				syncNow();
+			}, 500);
+		} else if (!working && timerRef.current !== undefined) {
+			window.clearTimeout(timerRef.current);
+			timerRef.current = undefined;
+			frameRef.current = 0;
+		}
 		if (document.title !== nextTitle) {
 			document.title = nextTitle;
 		}
@@ -504,6 +511,9 @@ function FocusTitleFollower() {
 				return () => {
 					observer.disconnect();
 					abort.abort();
+					window.clearTimeout(timerRef.current);
+					timerRef.current = undefined;
+					frameRef.current = 0;
 					originalTitle.current = null;
 				};
 			}),
@@ -571,7 +581,7 @@ function PowertoysPreferenceSection() {
 	const [focusTitleEnabled, setFocusTitleEnabled] = usePreference(FocusTitlePreference);
 	const [paneControlsEnabled, setPaneControlsEnabled] = usePreference(PaneControlsPreference);
 	const [termDropEnabled, setTermDropEnabled] = usePreference(TerminalDropPastePreference);
-	const [hydraLocationIconEnabled, setHydraLocationIconEnabled] = usePreference(HydraLocationIconPreference);
+	const [machineLocationIconEnabled, setMachineLocationIconEnabled] = usePreference(MachineLocationIconPreference);
 
 	const [horizontalTabs, setHorizontalTabs] = usePreference(HorizontalTerminalTabsPreference);
 	const horizontalTabsAction = useAction();
@@ -585,7 +595,7 @@ function PowertoysPreferenceSection() {
 	const focusTitleAction = useAction();
 	const paneControlsAction = useAction();
 	const termDropAction = useAction();
-	const hydraLocationIconAction = useAction();
+	const machineLocationIconAction = useAction();
 
 	const activeError =
 		linkPreviewsAction.error ??
@@ -601,7 +611,7 @@ function PowertoysPreferenceSection() {
 		focusTitleAction.error ??
 		paneControlsAction.error ??
 		termDropAction.error ??
-		hydraLocationIconAction.error ??
+		machineLocationIconAction.error ??
 		horizontalTabsAction.error;
 	return (
 		<Stack
@@ -716,12 +726,14 @@ function PowertoysPreferenceSection() {
 					onChange={(next) => void termDropAction.run((ctx) => setTermDropEnabled(next, ctx))}
 				/>
 				<CheckRow
-					checked={hydraLocationIconEnabled}
-					data={{ "data-powertoys-hydra-icon-checkbox": "" }}
-					description={t("hydraLocationIconDescription")}
-					disabled={hydraLocationIconAction.pending}
-					label={t("hydraLocationIconLabel")}
-					onChange={(next) => void hydraLocationIconAction.run((ctx) => setHydraLocationIconEnabled(next, ctx))}
+					checked={machineLocationIconEnabled}
+					data={{ "data-powertoys-machine-icon-checkbox": "" }}
+					description={t("machineLocationIconDescription")}
+					disabled={machineLocationIconAction.pending}
+					label={t("machineLocationIconLabel")}
+					onChange={(next) =>
+						void machineLocationIconAction.run((ctx) => setMachineLocationIconEnabled(next, ctx))
+					}
 				/>
 				<CheckRow
 					checked={horizontalTabs}

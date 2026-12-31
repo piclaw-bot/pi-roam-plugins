@@ -32,3 +32,9 @@ Run `bun test shared/navigation-controls/overview-projection.test.ts`. The pure 
 ## Source
 
 Projection, pointer capture and box rendering adapt [Kurowire's minimap at 8699742](https://github.com/pasevin/kurowire/blob/869974225e197ad592db5c8f6eea120a32da1650/controls/minimap.tsx). We use props, freeze the projection during drag, and add keyboard access. The strip combines the control order in Kurowire's `controls/zoom.tsx` with the catalogue's Elanor controls. See the [MIT notice](../kurowire-MIT.txt).
+
+## Floating grid controls
+
+Mindmap uses `grid={{actions, keys: {in: "=", out: "−", reset: "0", fit: "⇧ 1"}}}` on `ZoomStrip` and `grid` on `OverviewMap`. Pass local actions as elements. Size and position the enclosing dock in the consumer. `NavigationHint` uses an Elanor tooltip on the original trigger. System Map and Office use the same triggers without the grid layout or Mindmap shortcuts. Test all three with `SELECTED_PLUGINS=mindmap,systemmap,office bun run test:plugins`.
+
+The floating layout, dot grid and control treatments follow [Kurowire 0.17.0](https://github.com/pasevin/kurowire), `controls/zoom.tsx`, `controls/dock.tsx` and `controls/controls.module.css`, under the [MIT notice](../kurowire-MIT.txt). No runtime import is needed.

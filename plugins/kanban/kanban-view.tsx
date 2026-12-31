@@ -62,6 +62,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { keepDraft } from "../../shared/draft-keys/draft-keys.ts";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { closableSidePaneIds } from "../../shared/pane-close/pane-close.ts";
 import { usePaneCloseProtection } from "../../shared/pane-close/protection.ts";
@@ -550,8 +551,8 @@ function KanbanCardItem({
 								data-kanban-card-textarea={card.id}
 								disabled={!canEdit}
 								onKeyDown={(event) => {
-									if (!canEdit) return;
-									if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+									if (!canEdit || keepDraft(event.nativeEvent)) return;
+									if (event.key === "Enter" && !event.shiftKey) {
 										event.preventDefault();
 										onApplyEdit();
 									} else if (event.key === "Escape") {
@@ -866,7 +867,7 @@ function KanbanLaneColumn({
 								aria-label={t("renameLaneAria", lane.title)}
 								disabled={!canEdit}
 								onKeyDown={(event) => {
-									if (!canEdit) return;
+									if (!canEdit || keepDraft(event.nativeEvent)) return;
 									if (event.key === "Escape") {
 										event.preventDefault();
 										event.stopPropagation();
@@ -1051,8 +1052,8 @@ function KanbanLaneColumn({
 								data-kanban-new-card-input={lane.id}
 								disabled={!canEdit}
 								onKeyDown={(event) => {
-									if (!canEdit) return;
-									if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+									if (!canEdit || keepDraft(event.nativeEvent)) return;
+									if (event.key === "Enter" && !event.shiftKey) {
 										event.preventDefault();
 										onConfirmAddCard();
 									} else if (event.key === "Escape") {
@@ -2196,7 +2197,7 @@ export function KanbanBoardEditor({
 											data-kanban-new-lane-input=""
 											disabled={!canEdit}
 											onKeyDown={(event) => {
-												if (!canEdit) return;
+												if (!canEdit || keepDraft(event.nativeEvent)) return;
 												if (event.key === "Escape") {
 													event.preventDefault();
 													event.stopPropagation();

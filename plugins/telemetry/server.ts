@@ -1,9 +1,18 @@
 // Server facet for `rcarmo.telemetry`: serves the owner-only `TelemetryAdmin` configuration/status
 // contract and `TelemetryHardware` demand-driven meters, and contributes the Graphite /
 // VictoriaMetrics remote exporter into `rcarmo.usage.exporters`. Hardware readings are pane-only:
-// sampled while a viewer holds the pane open, never exported.
+// sampled only on demand, never exported.
 
-import { allow, constant, contribute, defineFacet, deny, plugin, type TableItem } from "@earendil-works/pi-roam/v1";
+import {
+	allow,
+	constant,
+	contribute,
+	defineFacet,
+	deny,
+	plugin,
+	type TableItem,
+	untilAborted,
+} from "@earendil-works/pi-roam/v1";
 import { admitOwner, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import type { UsageExporter } from "../usage/contract.server.ts";
 import {
@@ -231,16 +240,12 @@ export default defineFacet((host) => {
 			const snapshotWatchable = self.writable<HardwareSnapshot | null>(null);
 
 			self.onLive(async (ctx) => {
+				if (ctx.abortSignal?.aborted) return;
 				const { meters } = ensureBundle(runtime.value);
+				snapshotWatchable.set(null);
 				const unsubscribe = meters.subscribe((snapshot) => snapshotWatchable.set(snapshot));
 				try {
-					await new Promise<void>((resolve) => {
-						if (ctx.abortSignal?.aborted) {
-							resolve();
-							return;
-						}
-						ctx.abortSignal?.addEventListener("abort", () => resolve(), { once: true });
-					});
+					await untilAborted(ctx);
 				} finally {
 					unsubscribe();
 				}

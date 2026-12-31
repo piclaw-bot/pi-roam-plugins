@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.9] - 2026-12-30
+
+- Pause only active goals. A checkpoint cannot restart a finished or blocked goal. Resume starts the clock if it has never run and keeps the original start time otherwise.
+
 ## [0.2.8] - 2026-12-26
 
 - Add an agent guide for `rcarmo.goals:agent-guide` in Pi Roam’s built-in Docs.

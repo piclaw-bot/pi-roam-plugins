@@ -464,23 +464,27 @@ it("uses live session grants for Mindmap multiplayer and attributes watcher chan
 					});
 					assert.equal((await until(shared.activity, () => true, scoped(call))).length, 1);
 
-					const trivia = `${committed.replace("title: Edited by agent", "title: 'External label'")}\n`;
+					const trivia = `${committed.replace("title: Edited by agent", "title:    External label")}\n`;
 					await writeFile(path, trivia);
 					const [, fileChange] = await until(shared.activity, (list) => list.length === 2, scoped(call));
 					assert.equal(fileChange?.actor.kind, "external");
 					await worker(async (agent) => {
 						const svc = await agent.get(MindmapService, {});
-						await assert.rejects(
-							svc.changeMap({ ...change, expectedRevision: fileChange!.revision }, agent),
-							/formatting.*Edit it in Files/,
+						const request = { ...change, expectedRevision: fileChange!.revision };
+						const unchanged = await svc.changeMap(
+							{ ...request, operations: [{ op: "updateNode", id: "leaf", text: "External label" }] },
+							agent,
 						);
+						assert.ok(unchanged.ok && unchanged.revision === fileChange!.revision);
+						assert.equal(await readFile(path, "utf8"), trivia);
+						const result = await svc.changeMap(request, agent);
+						assert.ok(result.ok);
 					});
-					assert.equal(await readFile(path, "utf8"), trivia);
-					await writeFile(path, committed);
+					assert.equal(await readFile(path, "utf8"), committed);
 					const restored = await until(shared.activity, (list) => list.length === 3, scoped(call));
 					assert.deepEqual(
 						restored.map(({ actor }) => actor.kind),
-						["agent", "external", "external"],
+						["agent", "external", "agent"],
 					);
 					assert.equal(restored.at(-1)?.revision, own?.revision);
 					await worker(async (agent) => {

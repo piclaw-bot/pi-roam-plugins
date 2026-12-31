@@ -395,6 +395,32 @@ it("uses inline Codex details without supplementary reads and skips unsafe accou
 	assert.equal(calls, 2);
 });
 
+it("requires a fresh Steward grant for each supplementary billing request", async () => {
+	let queries = 0;
+	let granted = true;
+	const service = createSubscriptionService({
+		billingDetails: true,
+		listAccounts: async () => [
+			{
+				providerId: "fixture" as ProviderId,
+				provider: "openai-codex",
+				accountName: "Fixture",
+				accountId: "account-123",
+				token: "fixture",
+				verifyDelegation: async () => granted,
+			},
+		],
+		fetcher: async () => {
+			queries++;
+			granted = false;
+			return jsonResponse(CODEX_BILLING);
+		},
+	});
+	const result = await service();
+	assert.equal(queries, 1);
+	assert.equal(result.length, 0);
+});
+
 it("discards all optional Codex readings if the credential changes before publication", async () => {
 	let account = "account-123";
 	const started = Promise.withResolvers<void>();

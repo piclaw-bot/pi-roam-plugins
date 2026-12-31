@@ -1,7 +1,7 @@
 {
 	"name": "@rcarmo/pi-roam-plugin-mindmap",
-	"version": "0.5.1",
-	"description": "Open .mindmap.yaml and .mindmap.yml files in a visual mind map editor with cross-references, four layouts, keyboard and drag editing, and SVG/PNG export.",
+	"version": "0.6.0",
+	"description": "Open .mindmap.yaml, .mindmap.yml and .myaml files in a visual mind map editor with cross-references, four layouts, keyboard and drag editing, and SVG/PNG export.",
 	"type": "module",
 	"license": "MIT",
 	"keywords": [

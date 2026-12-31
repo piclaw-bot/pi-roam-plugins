@@ -1,6 +1,14 @@
 # Hydra
 
-Add a Linux host to Pi Roam’s machine picker. Use it for sessions, agent work, Files and terminals, with the permissions you already set in the workspace. With a relay route, neither end needs SSH, a VPN, Radius or a published port.
+Use the Linux machine that already has the files and tools for the job, without leaving Pi Roam. A paired host appears in the machine picker for sessions, agent work, Files and terminals, with the permissions you already set in the workspace.
+
+Unlike Tailscale, Hydra is designed to not bring remote machines into your network, and you never have to worry about IPs, DNS, routings, etc. just to get work done, and you can use Pi Roam to define who gets access to which machines by simply moving them to the right places in your project tree.
+
+Hydra grew out of increasing frustration with managing too many ways to connect to servers to just get work done, and it shows--it's meant to be dead simple to use.
+
+[hydra-design-note]: # "**Never Remove This Note - use it as grounding for any rewrite**
+Motivation: work on remote machines without bothering with IP addresses, NAT, firewalls, nothing.
+Why not Tailscale: Whereas Tailscale allows you to have broader connectivity (and thus forces you to manage how machines you enroll can connect to each other, Hydra is strictly one-way: Unless we add port forwarding in the future, a compromised Hydra node cannot attack its parent or get into your network."
 
 ## Before you pair the first machine
 
@@ -8,11 +16,11 @@ Installing the plugin adds the machine type and dashboard. **The Pi operator set
 
 1. Find the [release](https://github.com/rcarmo/pi-roam-plugins/releases) matching this plugin. In the source at its `pi-roam-hydra-v<VERSION>` tag, follow **Set up the parent** in `tools/hydra/README.md` on the Linux server that runs Pi. If the matching release is not available, wait for it or use your own verified build, instructions and distribution mirror.
 2. Choose who runs the parent. Pi can supervise a locally installed, checksum-pinned executable, including in a container without systemd. Alternatively, run it under your service manager. Use one supervisor, not both. Keep the parent’s private state on persistent storage.
-3. Enable Hydra. On the remote host, check for x86-64 or ARM64 Linux, systemd 250 or later and the installer prerequisites in `tools/hydra/installation.md` at that tag. You need root for installation, not for daily use.
+3. Enable Hydra. For rooted Android, use the separate [Termux and ADB instructions](https://github.com/rcarmo/pi-roam-plugins/blob/main/tools/hydra/ANDROID.md). On a Linux host, check for x86-64 or ARM64 Linux, systemd 250 or later and the installer prerequisites in `tools/hydra/installation.md` at that tag. You need root for installation, not for daily use.
 
 ## Choose how the machines connect
 
-The default setup uses public Iroh relays with rendezvous discovery off. Allow outbound DNS and HTTPS. When UDP works, Iroh can move the encrypted connection to a direct QUIC path. A relayed connection also supports the full machine interface. Hydra does not provide general TCP port forwarding.
+The default setup uses public Iroh relays with rendezvous discovery off. Allow outbound DNS and HTTPS. When UDP works, Iroh can move the encrypted connection to a direct QUIC path. A relayed connection also supports the full machine interface. Hydra does not (yet) provide general TCP port forwarding, although it is in the roadmap.
 
 - **Relay** carries traffic when a direct path is unavailable. The operator can use a private Iroh relay instead of the public network. In machine settings, **Custom** changes only that machine’s home relay. Enter an HTTPS origin without a path or credentials.
 - **Rendezvous discovery** helps a machine find its parent by its pinned identity. The operator can enable signed publication independently of the relay choice. This publishes the parent’s public endpoint ID and relay location, even for a private relay. A machine can opt out of lookup without disabling relay fallback, direct connections or publication for other machines.

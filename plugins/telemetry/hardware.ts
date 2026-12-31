@@ -1,5 +1,5 @@
 // Demand-driven hardware meters for `rcarmo.telemetry` (issue #6): CPU, memory, disk capacity,
-// I/O pressure, network rates, temperatures, and accelerator utilisation for This device.
+// I/O pressure, network rates, temperatures, GPU utilisation and NPU presence for This device.
 //
 // Sampling is strictly demand-driven: `DemandMeters` runs its 2s interval only while at least one
 // viewer is active — zero idle polling.
@@ -82,9 +82,9 @@ export function parseProcStat(text: string): { idle: number; total: number; core
 		const fields = match[2]!.trim().split(/\s+/).map(Number);
 		if (fields.length < 5 || fields.some((n) => !Number.isFinite(n))) continue;
 		if (match[1] === "cpu") {
-			// user nice system idle iowait irq softirq steal ...
+			// user nice system idle iowait irq softirq steal. Guest and guest_nice are already in user/nice.
 			const idle = (fields[3] ?? 0) + (fields[4] ?? 0);
-			aggregate = { idle, total: fields.reduce((sum, n) => sum + n, 0) };
+			aggregate = { idle, total: fields.slice(0, 8).reduce((sum, n) => sum + n, 0) };
 		} else {
 			cores += 1;
 		}
@@ -164,18 +164,20 @@ function sensorLabel(raw: string, fallback: string): string {
 
 interface PreviousCounters {
 	readonly atMs: number;
-	readonly cpu: { idle: number; total: number } | null;
+	readonly cpu: { idle: number; total: number; cores: number } | null;
+	readonly cpuFromProc: boolean;
 	readonly net: ReadonlyMap<string, { rxBytes: number; txBytes: number }>;
 }
 
 /**
  * One-shot sampler. Rates (CPU %, network B/s) need two readings, so the first sample after
- * construction reports them as null rather than inventing a value.
+ * construction or a baseline reset reports them as null rather than inventing a value.
  */
 export class HardwareSampler {
 	readonly #io: HardwareIo;
 	readonly #now: () => number;
 	#previous: PreviousCounters | null = null;
+	#baselineGeneration = 0;
 	sampleCount = 0;
 
 	constructor(io: HardwareIo = nodeHardwareIo(), now: () => number = Date.now) {
@@ -183,8 +185,15 @@ export class HardwareSampler {
 		this.#now = now;
 	}
 
+	resetBaseline(): void {
+		this.#baselineGeneration += 1;
+		this.#previous = null;
+	}
+
 	async sample(): Promise<HardwareSnapshot> {
 		this.sampleCount += 1;
+		const generation = this.#baselineGeneration;
+		const previous = this.#previous;
 		const io = this.#io;
 		const atMs = this.#now();
 		const unavailable: string[] = [];
@@ -196,14 +205,17 @@ export class HardwareSampler {
 			const text = await io.readText("/proc/stat");
 			cpu = text === null ? null : parseProcStat(text);
 		}
+		const cpuFromProc = cpu !== null;
 		cpu ??= io.cpuTimes();
 		let cpuPercent: number | null = null;
 		if (cpu === null) {
 			unavailable.push("cpu");
-		} else if (this.#previous?.cpu) {
-			const totalDelta = cpu.total - this.#previous.cpu.total;
-			const idleDelta = cpu.idle - this.#previous.cpu.idle;
-			if (totalDelta > 0) cpuPercent = clampPercent((1 - idleDelta / totalDelta) * 100);
+		} else if (previous?.cpu && previous.cpuFromProc === cpuFromProc && previous.cpu.cores === cpu.cores) {
+			const totalDelta = cpu.total - previous.cpu.total;
+			const idleDelta = cpu.idle - previous.cpu.idle;
+			if (totalDelta > 0 && idleDelta >= 0 && idleDelta <= totalDelta) {
+				cpuPercent = (1 - idleDelta / totalDelta) * 100;
+			}
 		}
 
 		// Memory: MemAvailable on Linux (honest usable figure), os totals elsewhere.
@@ -275,13 +287,13 @@ export class HardwareSampler {
 			]).catch(
 				(): [null, null] => [null, null], // Unreadable /proc: fail silently, unavailable below.
 			);
-			const elapsedSec = this.#previous ? (atMs - this.#previous.atMs) / 1000 : 0;
+			const elapsedSec = previous ? (atMs - previous.atMs) / 1000 : 0;
 			const rows = text === null ? [] : parseNetDev(text);
 			for (const row of rows) netCounters.set(row.name, row);
 			const primaryName = routeText === null ? null : parseDefaultRouteInterface(routeText);
 			const row = primaryName === null ? rows[0] : rows.find((entry) => entry.name === primaryName);
 			if (row) {
-				const before = this.#previous?.net.get(row.name);
+				const before = previous?.net.get(row.name);
 				const rate = (current: number, previous: number | undefined): number | null =>
 					before && previous !== undefined && elapsedSec > 0 && current >= previous
 						? (current - previous) / elapsedSec
@@ -348,7 +360,7 @@ export class HardwareSampler {
 		}
 		if (accelerators.length === 0) unavailable.push("accelerator");
 
-		this.#previous = { atMs, cpu: cpu ? { idle: cpu.idle, total: cpu.total } : null, net: netCounters };
+		if (generation === this.#baselineGeneration) this.#previous = { atMs, cpu, cpuFromProc, net: netCounters };
 
 		return {
 			sampledAt: new Date(atMs).toISOString(),
@@ -388,6 +400,7 @@ export class DemandMeters {
 	#timer: { unref?: () => void } | undefined;
 	#history: HardwareSnapshot["history"][number][] = [];
 	#inFlight = false;
+	#generation = 0;
 	latest: HardwareSnapshot | null = null;
 	errorCount = 0;
 
@@ -410,8 +423,9 @@ export class DemandMeters {
 	subscribe(listener: (snapshot: HardwareSnapshot) => void): () => void {
 		this.#listeners.add(listener);
 		if (this.#listeners.size === 1) {
-			void this.#tick();
-			this.#timer = this.#setIntervalFn(() => void this.#tick(), this.#intervalMs);
+			const generation = this.#generation;
+			void this.#tick(generation);
+			this.#timer = this.#setIntervalFn(() => void this.#tick(generation), this.#intervalMs);
 			this.#timer.unref?.();
 		} else if (this.latest) {
 			listener(this.latest);
@@ -433,16 +447,18 @@ export class DemandMeters {
 	#stop(): void {
 		if (this.#timer !== undefined) this.#clearIntervalFn(this.#timer);
 		this.#timer = undefined;
+		this.#generation += 1;
+		this.#sampler.resetBaseline();
 		this.#history = [];
 		this.latest = null;
 	}
 
-	async #tick(): Promise<void> {
-		if (this.#inFlight || this.#listeners.size === 0) return;
+	async #tick(generation: number): Promise<void> {
+		if (this.#inFlight || this.#listeners.size === 0 || generation !== this.#generation) return;
 		this.#inFlight = true;
 		try {
 			const snapshot = await this.#sampler.sample();
-			if (this.#listeners.size === 0) return;
+			if (generation !== this.#generation) return;
 			this.#history = [
 				...this.#history,
 				{
@@ -453,11 +469,16 @@ export class DemandMeters {
 				},
 			].slice(-HARDWARE_HISTORY_MAX);
 			this.latest = { ...snapshot, history: this.#history };
-			for (const listener of this.#listeners) listener(this.latest);
+			for (const listener of this.#listeners) {
+				if (generation !== this.#generation) break;
+				listener(this.latest);
+			}
 		} catch {
-			this.errorCount += 1;
+			if (generation === this.#generation) this.errorCount += 1;
 		} finally {
 			this.#inFlight = false;
+			// Reopen may have skipped its immediate tick while the old read was still finishing.
+			if (generation !== this.#generation) void this.#tick(this.#generation);
 		}
 	}
 }

@@ -1,6 +1,8 @@
 # Steward
 
-Wrap an upstream model provider in a place, hide the upstream there, and expose selected models. An optional Auto model routes among a separate set of models, including ones hidden from direct selection.
+Let sessions in one workspace use only the models you approve from a provider, instead of the provider’s full list. An optional Auto model picks among a separate set, including models hidden from direct selection.
+
+**Experimental.** Marked experimental on 2026-12-29. It changes which models a place can reach and how their cost is recorded. Try it in one workspace before rolling it out, and keep an eye on usage.
 
 ![Steward Settings showing the upstream provider, the direct whitelist, a separate routed model picker, the classifier, the fallback and the model order](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/steward-settings.png)
 
@@ -32,7 +34,7 @@ Auto advertises the input types, context size and thinking levels supported by e
 
 ## Masking hook
 
-Other plugins can read what each Steward masks from direct selection through the shared `rcarmo.steward.masking` contract: steward, place, upstream, exposed, masked and unavailable model ids, config revision and state, live as configuration changes. Admission is server-facet code only — never worker/session code, people or agents — so consumers must read it from their server facet and subagents cannot enumerate masked models. Subscriptions can use it to show usage via a steward masking an upstream.
+Other plugins can read what each Steward masks from direct selection through the shared `rcarmo.steward.masking` contract: steward, place, upstream, exposed, masked and unavailable model ids, config revision and state, live as configuration changes. Admission is server-facet code only — never worker/session code, people or agents — so consumers must read it from their server facet and subagents cannot enumerate masked models. Subscriptions also checks the current delegation through the server-only `rcarmo.steward.account-access` contract before showing a hidden account. The masking list alone grants no access.
 
 ```mermaid
 ---

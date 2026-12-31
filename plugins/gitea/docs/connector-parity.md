@@ -4,24 +4,26 @@ The Tracker now brings recent private code changes into the owner pane. The phas
 
 | Original capability | Owner pane work | Follow-up |
 | --- | --- | --- |
-| `summary`: repository identity, privacy, default branch, archived status and open issue count | Tracker already reads repository identity, visibility and metadata. The commit section names the default branch where available. | Phase 2: a full repository summary in the browser and the scoped read surface. |
-| `issues` and `pull-requests`: paginated lists and a single item | Repository-grouped recent rows, state and comment count, and selected item details. Refresh pages through the recent window; it does not offer older pages for browsing. | Phase 2: explicit paginated browsing and a direct selected-item read. |
-| `comments`, `reviews` and `pull-files` | On-demand conversation comments, review state and code comment counts, and changed filenames, status and line counts. Add pull request base, head and merge base when supplied. Excerpts are bounded. | Phase 2: paginated inspection where the Gitea route supports it. Keep a response cap for unpaged comments. |
-| `comment`: request a conversation comment | No comment write. | Phase 3: a separate owner-reviewed, single-use comment proposal. |
-| Session access to selected operations | No private agent reads. The existing public URL-only sharing check is unchanged. | Phase 2: owner opt-in for read operations for chosen repositories in a particular session. |
+| `summary`: repository identity, privacy, default branch, archived status and open issue count | **Browse older items** shows the tracked repository's visibility, archived status, default branch, open issue count, stars and description with each page. | The scoped metadata tool requires an explicit grant in a supported private session. |
+| `issues` and `pull-requests`: paginated lists and a single item | Repository-grouped recent rows plus explicit owner browsing of older items in bounded pages (25 per page, up to page 100, filtered by kind and state), with details and pull request diffs for items just browsed. Refresh never polls older pages. | Grants can admit paginated lists and descriptions of listed items. |
+| `comments`, `reviews` and `pull-files` | On-demand conversation comments, review state and code comment counts, and changed filenames, status and line counts. Add pull request base, head and merge base when supplied. Excerpts are bounded. | Agent reads exclude comments, reviews, and changed files. |
+| `comment`: request a conversation comment | A session agent can propose a comment. A Pi owner with Read and Send access in that session reviews the literal text and approves one post. | Standing comment permissions remain out of scope. |
+| Session access to selected operations | The owner can opt in to bounded private reads in a supported session. The public URL-only sharing check is unchanged. | Shared or public agent contexts remain denied. |
 | `push` through the optional Connector access plugin | No push route. Recorded branch pushes are read-only activity. | Phase 4: a separately reviewed Git push workflow. |
 
 Tracker additions beyond the original connector include the refresh schedule, 30-day charts, default-branch commits, published releases, on-demand text diffs, and the existing reviewed create, fork and metadata edit actions.
 
 ## Phase 2: browse and scope private reads
 
-Add owner UI browsing for past issues and pull requests without making the tracker poll older pages. A future read-only agent service needs an explicit owner grant that identifies the Gitea connection, tracked repositories, allowed reads and exact session. Default to no grant. Recheck session admission, owner consent, connection binding and repository selection before reading and before returning a result. Use bounded pages, a short expiry and owner revocation. A grant must neither travel with a pane nor survive a connection change. Describe which session participants can prompt the agent and read its transcript; refuse access in shared or public contexts until the owner can review a separate private sharing rule.
+Owners can browse bounded historical pages separately from agent grants. [Issue #369](https://github.com/rcarmo/pi-roam-plugins/issues/369) adds an expiring grant for metadata, one bounded list page at a time, and descriptions of items the agent listed. The grant names the connected account, connection generation, exact session and agent Thing, and selected immutable repository IDs. Results never enter the tracker cache. They enter the agent’s transcript and model context.
 
-The original connector also supports shared service accounts, saved personal accounts, policy narrowing and an owner activity log. Keep account binding and least privilege; do not make a secondary account or inherited workspace grant a substitute for session consent. Record grant changes and requests without their inputs or returned content. Widening a policy requires another owner review. Keep the public **Send to Agent** action separate from any private read grant.
+Pi Roam provides live access and sharing checks. It does not provide a complete disclosure verdict for transcripts and bridge replies. The grant therefore requires the restricted device-policy profile in the README, including the denied agent-to-agent broker, a live people list with only the granting device owner, and a Private session with only that owner and its agent. The operator must isolate the host; Pi sharing checks cannot prove who can log into the OS. The guard rechecks policy, sharing, connection, account and repository binding before returning a result. The service drops new and late results on expiry, revocation or loss of scope. Restoring access alone does not revive a grant. The service cannot recall delivered entries.
+
+The grant does not confer write authority, and does not change public **Send to Agent**. Standing or inherited private grants, shared accounts and reads in shared or public contexts remain out of scope.
 
 ## Phase 3: review each comment
 
-Preview the exact comment, requester, connection account, repository and item before an owner approves. Expire proposals and make them single use. Recheck the item and write permission at execution; never retry an uncertain POST. A read grant cannot create a comment authority. Do not copy the original connector’s optional standing permission to post comments without per-comment review.
+The owner pane previews the exact comment, requesting session agent, connection account, repository and item. Each proposal is a separate, single-use request that expires after ten minutes. Approval rechecks the connection, target, item and session access; Gitea's POST enforces the token’s issue write permission. The tracker does not retry an uncertain POST. Private read grants and standing comment permissions cannot authorise posting.
 
 ## Phase 4: review each Git push separately
 

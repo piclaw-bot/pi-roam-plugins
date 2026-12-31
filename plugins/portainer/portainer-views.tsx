@@ -28,6 +28,7 @@ import {
 	useThing,
 	useThings,
 	useWatch,
+	useWorkspace,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
@@ -67,6 +68,8 @@ import {
 } from "./contract.ts";
 import { HostCards, HostResources } from "./host-resources.tsx";
 import { PortainerIcon } from "./icon.tsx";
+import { type MachineStart, PortainerMachineAdd } from "./machine.web.tsx";
+import { ContainerMachine, PORTAINER_MACHINE_RELEASED } from "./machine-contract.ts";
 import styles from "./portainer.module.css";
 
 export const SUMMARY_READ = ["summary"] as const;
@@ -658,6 +661,27 @@ export function PortainerEndpointDashboard({
 	const { summary } = held.data;
 	const access = held.can.use;
 	const canEdit = held.can.edit !== undefined;
+	const destination = useWorkspace(workspace, EMPTY_READ);
+	const can = destination.kind === "ready" ? destination.held.can : undefined;
+	const makes = useWatch(can?.present?.makes);
+	const canOpenMachine =
+		PORTAINER_MACHINE_RELEASED &&
+		canEdit &&
+		can?.make !== undefined &&
+		makes?.includes(ContainerMachine.name) === true &&
+		summary.keyConfigured &&
+		!summary.readOnly &&
+		summary.allowDestructive &&
+		!summary.allowInsecureTls;
+	const [machineStart, setMachineStart] = useState<MachineStart>();
+	const showMachine = canOpenMachine && machineStart?.workspace === workspace && machineStart.source === thing;
+	useEffect(() => {
+		if (!showMachine) setMachineStart(undefined);
+	}, [showMachine]);
+	const openMachine = (environment: number, container?: string) => {
+		if (canOpenMachine)
+			setMachineStart({ workspace, source: thing, environment, ...(container ? { container } : {}) });
+	};
 	const layout = useDashboardLayout(
 		PortainerDashboardPreference,
 		thing,
@@ -871,6 +895,7 @@ export function PortainerEndpointDashboard({
 							loading={loading}
 							onSelect={selectHost}
 							detailId={detailsId}
+							onCreateSandbox={canOpenMachine ? openMachine : undefined}
 						/>
 					)}
 					<section
@@ -906,6 +931,7 @@ export function PortainerEndpointDashboard({
 										host={host}
 										access={access}
 										refresh={refresh}
+										onEnrol={canOpenMachine ? (container) => openMachine(host.id, container) : undefined}
 									/>
 								) : busy ? (
 									<LoadingStatus className={styles.emptyText} label={t("loadingHost")} />
@@ -918,6 +944,9 @@ export function PortainerEndpointDashboard({
 				</div>
 			) : (
 				<RowNote>{t("unavailable")}</RowNote>
+			)}
+			{showMachine && machineStart && (
+				<PortainerMachineAdd start={machineStart} onClose={() => setMachineStart(undefined)} />
 			)}
 		</section>
 	);

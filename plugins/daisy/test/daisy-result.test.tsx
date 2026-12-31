@@ -113,7 +113,7 @@ it("names the zoom and scan denominators and warns about incomplete sizes", asyn
 	assert.deepEqual(errors, []);
 });
 
-it("opens native Files at the current folder or a leaf’s real parent, without a second file list", async (t) => {
+it("opens native Files at the current folder or a leaf’s real parent, without a persistent file list", async (t) => {
 	const { behavior, screen, user, opened, terminalTargets, errors } = await openResult(t, sample);
 	const open = (path: string) => screen.findByRole("button", { name: `Open in Files: ${path}` });
 	const segment = (name: string) => {
@@ -148,7 +148,7 @@ it("opens native Files at the current folder or a leaf’s real parent, without 
 	await goUp();
 	await waitFor(() => assert.equal(currentZoom(), longName));
 	await goUp();
-	await waitFor(() => assert.equal(currentZoom(), root));
+	await waitFor(() => assert.equal(currentZoom(), "Scan root"));
 	assert.ok(!document.querySelector("[data-sunburst-up]"));
 	fireEvent.click(segment("(other)"));
 	await user.click(await open(root));
@@ -168,5 +168,31 @@ it("opens native Files at the current folder or a leaf’s real parent, without 
 			assert.ok(pane.scrollWidth <= pane.clientWidth + 1);
 		}
 	}
+	assert.deepEqual(errors, []);
+});
+
+it("keeps long names inside the picker and explains the reporting depth instead of claiming a folder is empty", async (t) => {
+	const { screen, user, behavior, errors } = await openResult(t, {
+		...sample,
+		depth: 1,
+		nodes: [sample.nodes[0]!, sample.nodes[1]!, sample.nodes[3]!],
+		truncated: false,
+	});
+	const trigger = await screen.findByRole("button", { name: "Files and folders" });
+	await behavior.setViewport({ width: 320, height: 780, phone: true }, "dark");
+	document.querySelector<HTMLElement>("[data-result-test-pane]")!.style.width = "304px";
+	await user.click(trigger);
+	const folder = await screen.findByRole("button", { name: `Folder: ${longName}, 600 B` });
+	const dialog = screen.getByRole("dialog", { name: "Files and folders" });
+	assert.ok(dialog.scrollWidth <= dialog.clientWidth + 1);
+	assert.ok(folder.scrollWidth <= folder.clientWidth + 1);
+	assert.ok(!dialog.textContent?.includes("(other)"));
+	await user.click(folder);
+	await waitFor(() => assert.equal(document.querySelector("[data-daisy-current-path] bdi")?.textContent, longPath));
+	await user.click(trigger);
+	await screen.findByText(/Scan depth 1 reached/);
+	assert.ok(!screen.queryByText(/No individual entries/));
+	await user.keyboard("{Escape}");
+	await waitFor(() => assert.ok(document.activeElement === trigger));
 	assert.deepEqual(errors, []);
 });

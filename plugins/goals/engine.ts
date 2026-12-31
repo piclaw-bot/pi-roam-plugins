@@ -395,6 +395,29 @@ export function applyAgentResumeMutation(
 	doc.revision += 1;
 }
 
+/** `pause`: only an active goal pauses; terminal states must not become agent-resumable. */
+export function applyPauseMutation(doc: StoredGoalState, nowMs = Date.now()): void {
+	if (doc.status !== "active") return;
+	doc.status = "paused";
+	doc.updatedAtMs = nowMs;
+	doc.revision += 1;
+}
+
+/** Pane `resume` can reactivate a stopped goal, but only editing starts a new allocation. */
+export function applyPaneResumeMutation(
+	doc: StoredGoalState,
+	plan: LinkedPlanProgress | null,
+	nowMs = Date.now(),
+): void {
+	if (!doc.objective.trim() || doc.status === "active") return;
+	doc.status = "active";
+	doc.stopReason = null;
+	doc.consecutiveNoProgress = 0;
+	startGoalClock(doc, plan, nowMs);
+	doc.updatedAtMs = nowMs;
+	doc.revision += 1;
+}
+
 export function applyCheckpointMutation(
 	doc: StoredGoalState,
 	input: CheckpointGoalInput,
@@ -404,7 +427,9 @@ export function applyCheckpointMutation(
 ): void {
 	const progressMade = input.progressMade === true;
 	// A checkpoint is a note, not proof of progress or authority to clear a stop condition.
-	if (input.status !== undefined && (authority === "operator" || !AGENT_TERMINAL_STATUSES.has(doc.status))) {
+	const canChangeStatus =
+		!AGENT_TERMINAL_STATUSES.has(doc.status) || (authority === "operator" && input.status !== "active");
+	if (input.status !== undefined && canChangeStatus) {
 		if (input.status !== "active" || doc.objective.trim()) {
 			doc.status = input.status;
 			doc.stopReason = input.status === "active" ? null : input.note.trim();

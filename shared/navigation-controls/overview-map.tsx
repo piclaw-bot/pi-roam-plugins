@@ -10,6 +10,7 @@ const MAX_PEERS = 8;
 
 /** A local view of the visible map. Callers may pass already admitted, view-scoped peer rectangles. */
 export function OverviewMap({
+	grid,
 	marks,
 	visible,
 	peers = [],
@@ -17,6 +18,7 @@ export function OverviewMap({
 	instructions,
 	onCentre,
 }: {
+	readonly grid?: boolean;
 	readonly marks: readonly OverviewMark[];
 	readonly visible: Box;
 	readonly peers?: readonly PeerOutline[];
@@ -57,6 +59,7 @@ export function OverviewMap({
 			aria-description={instructions}
 			aria-label={label}
 			className={styles.overview}
+			data-grid={grid || undefined}
 			data-canvas-navigation=""
 			onBlur={(event) => {
 				if (pointer.current) finish(event.currentTarget, pointer.current.id);
@@ -115,7 +118,7 @@ export function OverviewMap({
 						className={styles.mark}
 						data-selected={mark.selected || undefined}
 						key={mark.id}
-						rx="1"
+						rx={grid ? 1.5 : 1}
 					/>
 				))}
 				{shownPeers.map((peer) => (
@@ -123,7 +126,7 @@ export function OverviewMap({
 						<title>{peer.label}</title>
 					</rect>
 				))}
-				<rect {...rect(visible)} className={styles.visible} />
+				<rect {...rect(visible)} rx={grid ? 2 : undefined} className={styles.visible} />
 			</svg>
 		</button>
 	);

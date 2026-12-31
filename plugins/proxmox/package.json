@@ -1,6 +1,6 @@
 {
 	"name": "@rcarmo/pi-roam-plugin-proxmox",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "Workspace-inheritable Proxmox VE cluster things with pi.secrets API tokens, live cluster inspection, and VM, LXC, snapshot, backup, guest-agent, and RRD metrics workflows.",
 	"type": "module",
 	"license": "MIT",

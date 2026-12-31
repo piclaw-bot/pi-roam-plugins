@@ -7,9 +7,8 @@
 import { indentWithTab } from "@codemirror/commands";
 import { bracketMatching, ensureSyntaxTree, indentOnInput, indentUnit } from "@codemirror/language";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorSelection, EditorState, type Extension, type Text } from "@codemirror/state";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import {
-	Decoration,
 	EditorView,
 	highlightActiveLine,
 	highlightActiveLineGutter,
@@ -21,19 +20,10 @@ import {
 import { type ShownLines, useCodeColors, useMessages, useWarmCodeColors } from "@earendil-works/pi-roam/v1/web";
 import { CodeMirror, Vim, vim } from "@replit/codemirror-vim";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { bodyStart, propertyPrefix, replaceDocument } from "../../shared/markdown-properties/property-prefix.ts";
 import { CodeMirrorSource } from "../../shared/markdown-source/code-mirror-source.tsx";
 import { markdownSource } from "../../shared/markdown-source/markdown-source.ts";
-import {
-	type EditorFontSize,
-	type EditorProseFont,
-	type EditorTabSize,
-	isMarkdownLanguage,
-	parseMarkdownFrontmatter,
-	slugifyMarkdownHeading,
-} from "./contract.ts";
-import { createMarkdownLivePreviewExtension, type LoadImage } from "./live-preview.ts";
-import { messages } from "./messages.ts";
-import { selectedExcerpt } from "./share-context.ts";
+import { selectedExcerpt } from "../../shared/markdown-source/share-context.ts";
 import {
 	askedLineField,
 	ELANOR_SHADOW_EDITOR_THEME,
@@ -43,8 +33,19 @@ import {
 	setFrontmatterYamlColors,
 	setShikiDecorations,
 	shikiDecorationsField,
-} from "./shiki-decorations.ts";
-import { editableTables } from "./table-editor.ts";
+} from "../../shared/markdown-source/shiki-decorations.ts";
+import { editableTables } from "../../shared/markdown-source/table-editor.ts";
+import {
+	type EditorFontSize,
+	type EditorProseFont,
+	type EditorTabSize,
+	isMarkdownLanguage,
+	parseMarkdownFrontmatter,
+	slugifyMarkdownHeading,
+} from "./contract.ts";
+import { createMarkdownLivePreviewExtension, type LoadImage } from "./live-preview.ts";
+import { classifyLivePreviewLinkHref } from "./markdown-links.ts";
+import { messages } from "./messages.ts";
 
 export interface CodeMirrorHandle {
 	openFind(): void;
@@ -56,6 +57,7 @@ export interface CodeMirrorHandle {
 }
 
 export interface CodeMirrorSurfaceProps {
+	readonly copilot: Extension;
 	readonly initialValue: string;
 	readonly valueRevision: number;
 	readonly language: string | undefined;
@@ -129,50 +131,8 @@ function livePreviewCompartmentExtension(
 	return [createMarkdownLivePreviewExtension(proseFont, loadImage), tables];
 }
 
-// Keep the full document, line numbers and undo history in one CodeMirror instance.
-// Live preview edits the body; only the property form may change the hidden prefix.
-function bodyStart(doc: Text, lines: number) {
-	return lines === 0 ? 0 : lines < doc.lines ? doc.line(lines + 1).from : doc.length;
-}
-
-function propertyPrefix(lines: number): Extension {
-	if (!lines) return [];
-	return [
-		EditorView.decorations.compute(["doc"], (state) => {
-			const end = bodyStart(state.doc, lines);
-			return end
-				? Decoration.set([Decoration.replace({ block: true, inclusive: false }).range(0, end)])
-				: Decoration.none;
-		}),
-		EditorState.transactionFilter.of((tr) => {
-			const start = bodyStart(tr.startState.doc, lines);
-			let protectedEdit = false;
-			tr.changes.iterChangedRanges((from) => {
-				if (from < start) protectedEdit = true;
-			});
-			if (protectedEdit) return [];
-			// A file ending at the closing fence has no line break for the first body text.
-			if (tr.docChanged && tr.startState.doc.lines === lines && tr.newDoc.line(lines).to > start) {
-				return [tr, { changes: { from: start, insert: "\n" }, sequential: true }];
-			}
-			if (!tr.selection?.ranges.some((r) => r.from < start)) return tr;
-			return [
-				tr,
-				{
-					selection: EditorSelection.create(
-						tr.selection.ranges.map((r) =>
-							EditorSelection.range(Math.max(start, r.anchor), Math.max(start, r.head)),
-						),
-						tr.selection.mainIndex,
-					),
-					sequential: true,
-				},
-			];
-		}),
-	];
-}
-
 export function CodeMirrorShikiSurface({
+	copilot,
 	initialValue,
 	valueRevision,
 	language,
@@ -196,7 +156,16 @@ export function CodeMirrorShikiSurface({
 }: CodeMirrorSurfaceProps) {
 	useWarmCodeColors();
 	const { t } = useMessages(messages);
-	const tables = useMemo(() => editableTables(t), [t]);
+	const tables = useMemo(
+		() =>
+			editableTables({
+				t,
+				allowLink: classifyLivePreviewLinkHref,
+				linkEvent: "rcarmo-editor-link",
+				serialization: "normalized",
+			}),
+		[t],
+	);
 
 	const isMarkdown = isMarkdownLanguage(language);
 	const viewRef = useRef<EditorView | null>(null);
@@ -206,6 +175,7 @@ export function CodeMirrorShikiSurface({
 	onSaveRef.current = onSaveShortcut;
 
 	const compartments = useRef({
+		copilot: new Compartment(),
 		vim: new Compartment(),
 		tabSize: new Compartment(),
 		fontSize: new Compartment(),
@@ -275,25 +245,7 @@ export function CodeMirrorShikiSurface({
 				const { from, to } = state.selection.main;
 				return selectedExcerpt(state.doc, from, to);
 			},
-			replaceDocument: (nextText: string) => {
-				const v = viewRef.current;
-				if (!v) return;
-				const current = v.state.doc.toString();
-				if (current === nextText) return;
-				// Retain the selection and scroll anchor in the untouched body.
-				let from = 0;
-				while (from < current.length && current[from] === nextText[from]) from++;
-				let tail = 0;
-				while (
-					tail < Math.min(current.length, nextText.length) - from &&
-					current.at(-tail - 1) === nextText.at(-tail - 1)
-				)
-					tail++;
-				v.dispatch({
-					changes: { from, to: current.length - tail, insert: nextText.slice(from, nextText.length - tail) },
-					filter: false,
-				});
-			},
+			replaceDocument: (text) => replaceDocument(viewRef.current, text),
 			focus: () => {
 				viewRef.current?.focus();
 			},
@@ -316,6 +268,7 @@ export function CodeMirrorShikiSurface({
 		ensureVimWriteEx();
 		const c = compartments.current;
 		return [
+			c.copilot.of(copilot),
 			c.vim.of(vimMode ? vim() : []),
 			c.tabSize.of(tabSizeExtension(tabSize)),
 			c.fontSize.of(fontSizeExtension(fontSize)),
@@ -368,6 +321,9 @@ export function CodeMirrorShikiSurface({
 		};
 	}
 
+	useLayoutEffect(() => {
+		viewRef.current?.dispatch({ effects: compartments.current.copilot.reconfigure(copilot) });
+	}, [copilot]);
 	useLayoutEffect(() => {
 		viewRef.current?.dispatch({
 			effects: compartments.current.vim.reconfigure(vimMode ? vim() : []),

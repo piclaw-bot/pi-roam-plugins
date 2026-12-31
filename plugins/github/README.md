@@ -1,6 +1,6 @@
 # GitHub Tracker
 
-Choose **+ → GitHub Tracker** in a session to see open issues and pull requests updated in the last 24 hours. Repositories appear in order of latest activity. Each shows up to five changes. Use the button below the list to see the rest. Follow a repository name or an item title to open it on GitHub.
+Keep up with the issues and pull requests that changed across your GitHub repositories, without visiting each one. The tracker is for Pi owners and only reads from GitHub.
 
 [![Open issues and pull requests with daily stars and activity grouped by repository.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/github-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/github-pane.png)
 
@@ -11,6 +11,8 @@ Sign in to GitHub.com with `gh auth login` on the Pi, as the account that runs P
 Open **Your preferences → GitHub Tracker**. Search **Available repositories** by owner or name. The list includes repositories you own, collaborate on or can access through an organisation. You can track up to 30.
 
 Double-click a repository to move it to **Tracked repositories**. To move several, select them or choose **Select visible**, then use the arrow. Moving a repository back stops tracking it and deletes its cached data.
+
+Choose **+ → GitHub Tracker** in a session to see open issues and pull requests updated in the last 24 hours. Repositories appear in order of latest activity. Each shows up to five changes. Use the button below the list to see the rest. Follow a repository name or an item title to open it on GitHub.
 
 ## Use the tracker with an agent
 

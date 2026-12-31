@@ -6,5 +6,5 @@
 	"name": "rcarmo.steward",
 	"requires": ["pi.harness", "pi.providers", "pi.sessions", "pi.transcript"],
 	"title": "Steward",
-	"version": "0.2.1"
+	"version": "0.2.2"
 }

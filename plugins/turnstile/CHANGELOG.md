@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.3] - 2026-12-29
+
+- Mark the plugin experimental and say so at the top of its README. No behaviour change.
+
 ## [0.1.2] - 2026-12-29
 
 - Harden stored credentials across upgrades. A legacy passkey that has not yet signed in at its host no longer counts as the last usable sign-in method, so it cannot be the reason codes or another passkey may be removed. It still signs in at the `PI_TURNSTILE_ORIGIN` host and counts from then on.

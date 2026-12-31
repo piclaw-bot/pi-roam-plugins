@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.1] - 2026-12-29
+
+- Mark the plugin experimental and say so at the top of its README. No behaviour change.
+
 ## [0.1.0] - 2026-12-29
 
 - Add incoming webhooks as things that live in a session and deliver to it, at `/x/rcarmo.webhooks/<webhook id>` on every admitted host name.

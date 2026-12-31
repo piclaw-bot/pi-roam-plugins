@@ -73,6 +73,7 @@ import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { useRailSlots } from "../../shared/rail-slot/rail-slot.ts";
 import { type SendTarget, SendToAgent } from "../../shared/send-to-agent/send-to-agent.tsx";
 import {
+	accountServesProvider,
 	estimatedTimeToHitLimitSeconds,
 	MISTRAL_VIBE_FEATURE,
 	RailPanelPreference,
@@ -733,10 +734,16 @@ export function selectFeaturedAccount(
 	activeProviderId: ProviderId | undefined,
 	pickerProviderLabel: string | undefined,
 ): SubscriptionAccount | undefined {
-	if (activeProviderId !== undefined) return accounts.find((a) => a.providerId === activeProviderId);
+	if (activeProviderId !== undefined) return accounts.find((a) => accountServesProvider(a, activeProviderId));
 	if (!pickerProviderLabel) return accounts[0];
 	// The start screen shows the provider row name, not a generic provider type.
-	const matches = accounts.filter((account) => account.accountName === pickerProviderLabel);
+	// A Steward row shows the steward's name; its account row is the upstream's.
+	const matches = accounts.filter(
+		(account) =>
+			account.accountName === pickerProviderLabel ||
+			(account.viaSteward?.some((label) => label.stewardName === pickerProviderLabel) ?? false) ||
+			account.additionalStewards?.some((steward) => steward.stewardName === pickerProviderLabel),
+	);
 	return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -745,9 +752,9 @@ function orderAccountsByActive(
 	activeAccountId: ProviderId | undefined,
 ): readonly SubscriptionAccount[] {
 	if (!activeAccountId) return accounts;
-	const match = accounts.find((a) => a.providerId === activeAccountId);
+	const match = accounts.find((a) => accountServesProvider(a, activeAccountId));
 	if (!match) return accounts;
-	return [match, ...accounts.filter((a) => a.providerId !== activeAccountId)];
+	return [match, ...accounts.filter((a) => a.providerId !== match.providerId)];
 }
 
 function SubscriptionsBottomDockController({
@@ -893,6 +900,35 @@ function ChatGPTUsageLink() {
 	);
 }
 
+/**
+ * Count-only Steward masking labels: which Steward reaches this upstream
+ * account and how many of its models are exposed, masked or unavailable.
+ * Model ids are never part of the account payload, so none can render here.
+ */
+function ViaStewardLines({ account }: { readonly account: SubscriptionAccount }) {
+	const { t } = useMessages(messages);
+	if (!account.viaSteward?.length) return null;
+	return (
+		<>
+			{account.viaSteward.map((label) => (
+				<small
+					className="subscription-via-steward"
+					data-subscription-via-steward={label.stewardId}
+					key={label.stewardId}
+				>
+					{t(
+						"viaStewardLabel",
+						label.stewardName,
+						label.exposedModels,
+						label.maskedModels,
+						label.unavailableModels,
+					)}
+				</small>
+			))}
+		</>
+	);
+}
+
 /** Rich Context/Cache-style figure section inside the permanent Inbox-side gauge Popover (`figures.tsx` parity). */
 function AccountPopoverSection({
 	account,
@@ -969,6 +1005,7 @@ function AccountPopoverSection({
 					</span>
 				</header>
 				<QuotaMeter view={view} />
+				<ViaStewardLines account={account} />
 				<dl className="subscriptions-pop-rows">
 					<div>
 						<dt>{t("allowanceLabel")}</dt>
@@ -1014,6 +1051,7 @@ function AccountPopoverSection({
 				</span>
 			</header>
 			{account.provider === "openai" && !account.error ? <ChatGPTUsageLink /> : null}
+			<ViaStewardLines account={account} />
 
 			<dl className="subscriptions-pop-rows">
 				{staleReading}
@@ -1252,7 +1290,7 @@ function SubscriptionsSessionReadout({
 	readonly providers: ReadonlySet<ProviderId>;
 }) {
 	const choice = useSessionConversationModel(session, conversation);
-	const activeAccount = state.accounts.find((a) => a.providerId === choice?.provider);
+	const activeAccount = choice ? state.accounts.find((a) => accountServesProvider(a, choice.provider)) : undefined;
 	const [pane, setPane] = useState<HTMLDivElement | null>(null);
 	const elements = useMemo(() => (pane ? [pane] : []), [pane]);
 	const paneVisible = useModelUsageVisible(elements);
@@ -1637,6 +1675,7 @@ function SubscriptionAccountCard({
 					</small>
 				) : null}
 				{account.provider === "openai" && !account.error ? <ChatGPTUsageLink /> : null}
+				<ViaStewardLines account={account} />
 				{account.error ? <p className="subscription-error">{account.error}</p> : null}
 				{shown.map((w, idx) => (
 					<WindowDetailView

@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import type { HardwareSnapshot } from "../contract.ts";
 import {
 	DemandMeters,
 	type HardwareIo,
@@ -15,9 +16,9 @@ import {
 
 it("parses /proc/stat, meminfo, pressure, and net/dev fixtures", () => {
 	const stat = parseProcStat(
-		"cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 50 0 50 400 0 0 0 0 0 0\ncpu1 50 0 50 400 0 0 0 0 0 0\n",
+		"cpu  100 20 100 760 10 5 3 2 50 10\ncpu0 50 10 50 380 5 2 2 1 25 5\ncpu1 50 10 50 380 5 3 1 1 25 5\n",
 	);
-	assert.deepEqual(stat, { idle: 800, total: 1000, cores: 2 });
+	assert.deepEqual(stat, { idle: 770, total: 1000, cores: 2 }, "guest times are included in user and nice");
 	assert.equal(parseProcStat("intr 123\n"), null);
 
 	assert.deepEqual(parseMeminfo("MemTotal:       16384000 kB\nMemAvailable:    8192000 kB\n"), {
@@ -305,4 +306,83 @@ it("fails silently on non-Linux platforms and unreadable /proc (network unavaila
 	assert.ok(snapshot.unavailable.includes("network"));
 	assert.equal(snapshot.cpuCores, 0);
 	assert.equal(snapshot.disks.length, 1, "other meters still sample");
+});
+
+it("discards a late sample across stop and reopen, then measures rates only within the new hold", async () => {
+	const files = {
+		"/proc/stat": "cpu 100 0 100 800 0 0 0 0\n",
+		"/proc/net/dev": "eth0: 1000 0 0 0 0 0 0 0 500 0 0 0 0 0 0 0\n",
+	};
+	const io = linuxIo(files);
+	const lastReadStarted = Promise.withResolvers<void>();
+	const finishOld = Promise.withResolvers<void>();
+	let block = false;
+	let now = 1_700_000_000_000;
+	const sampler = new HardwareSampler(
+		{
+			...io,
+			async listDir(path) {
+				if (block && path === "/sys/class/accel") {
+					lastReadStarted.resolve();
+					await finishOld.promise;
+				}
+				return [];
+			},
+		},
+		() => now,
+	);
+	const timers: { fn: () => void; unref: () => void }[] = [];
+	const meters = new DemandMeters(sampler, {
+		setIntervalFn: (fn) => {
+			const timer = { fn, unref() {} };
+			timers.push(timer);
+			return timer;
+		},
+		clearIntervalFn() {},
+	});
+	const first = Promise.withResolvers<void>();
+	let oldUpdates = 0;
+	const stop = meters.subscribe(() => {
+		oldUpdates += 1;
+		first.resolve();
+	});
+	try {
+		await first.promise;
+		now += 2000;
+		block = true;
+		timers[0]!.fn();
+		await lastReadStarted.promise;
+		stop();
+		assert.equal(meters.polling, false);
+		assert.equal(meters.latest, null);
+		now += 20_000;
+		files["/proc/stat"] = "cpu 5000 0 100 6000 0 0 0 0\n";
+		files["/proc/net/dev"] = "eth0: 42000 0 0 0 0 0 0 0 22000 0 0 0 0 0 0 0\n";
+		const resumed = Promise.withResolvers<HardwareSnapshot>();
+		const next = Promise.withResolvers<HardwareSnapshot>();
+		let updates = 0;
+		meters.subscribe((snapshot) => (++updates === 1 ? resumed : next).resolve(snapshot));
+		assert.equal(sampler.sampleCount, 2, "reads do not overlap across generations");
+		assert.equal(updates, 0);
+		block = false;
+		finishOld.resolve();
+		const baseline = await resumed.promise;
+		assert.equal(oldUpdates, 1);
+		assert.equal(baseline.sampledAt, new Date(now).toISOString());
+		assert.equal(baseline.history.length, 1);
+		assert.equal(baseline.cpuPercent, null);
+		assert.deepEqual(baseline.network, [{ name: "eth0", rxBytesPerSec: null, txBytesPerSec: null }]);
+		now += 2000;
+		files["/proc/stat"] = "cpu 5050 0 100 6050 0 0 0 0\n";
+		files["/proc/net/dev"] = "eth0: 42000 0 0 0 0 0 0 0 24000 0 0 0 0 0 0 0\n";
+		timers[0]!.fn(); // A queued callback from the previous interval cannot start a poll.
+		assert.equal(sampler.sampleCount, 3);
+		timers[1]!.fn();
+		const measured = await next.promise;
+		assert.equal(measured.cpuPercent, 50);
+		assert.deepEqual(measured.network, [{ name: "eth0", rxBytesPerSec: 0, txBytesPerSec: 1000 }]);
+	} finally {
+		finishOld.resolve();
+		meters.close();
+	}
 });

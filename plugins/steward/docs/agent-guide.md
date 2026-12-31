@@ -2,7 +2,7 @@
 
 A Steward makes selected chat models from an existing provider available in one place. Auto can choose from a separate model list when enabled.
 
-Select a Steward model the same way you select any other model. Steward supplies no agent tools. Non-whitelisted models have no definition through Steward and direct requests for them are refused. The `rcarmo.steward.masking` contract is for other plugins’ server facets; agents cannot use it to inspect what a Steward masks.
+Select a Steward model the same way you select any other model. Steward supplies no agent tools. Non-whitelisted models have no definition through Steward and direct requests for them are refused. Only server facets can read `rcarmo.steward.masking` and check a delegation with `rcarmo.steward.account-access`. Agents cannot inspect masked models or grant access.
 
 A person chooses an upstream in Steward Settings. They need Configure on the Steward, Manage on the provider, and Share in the provider’s home. The person also uses **Disable here** on the upstream provider in each folder where direct access is unwanted. Agents cannot perform either step through Steward. In Settings, a person uses **Whitelisted models** for direct selection and **Routed models** for Auto. The routed list follows the direct whitelist until first edited, after which the lists are independent. An empty direct whitelist can still leave Auto available. Auto is unavailable when its routed list is empty or no routed model is offered by the upstream.
 

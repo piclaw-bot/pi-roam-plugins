@@ -28,6 +28,7 @@ import {
 } from "../../../shared/pane-close/test/tabs.tsx";
 import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
 import { fixturePage, type StandIn, standIn, standInValue } from "../../../shared/test/component.ts";
+import { handledKey } from "../../../shared/test/handled-key.ts";
 import {
 	encodeKanbanShowSpot,
 	KanbanBoardFeed,
@@ -1151,6 +1152,8 @@ it("verifies canonical route formatting, folder-change immunity, form contention
 		return el;
 	});
 	await page.user.type(cardATextarea, " — unsaved form text");
+	handledKey(cardATextarea);
+	assert.ok(document.activeElement === cardATextarea && cardATextarea.isConnected);
 
 	locationCell.set({ machine, folder: "/workspace/other-folder" as FolderPath });
 	await waitFor(() => {

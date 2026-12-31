@@ -86,6 +86,32 @@ export const messages = proxmoxPlugin.messages({
 		showGuest: (name: string) => `Show details for ${name}`,
 		hideGuest: (name: string) => `Hide details for ${name}`,
 		guestDetails: "Details",
+		guestReadinessReview: "Review guest readiness",
+		guestReadinessLead:
+			"Check the guest’s current registration. This read-only review does not create a Machine or start a session.",
+		guestReadinessVerified: "Guest registration verified",
+		guestReadinessCluster: "Cluster",
+		guestReadinessClusterThing: "Cluster Thing ID",
+		guestReadinessGuest: "Guest",
+		guestReadinessNode: "Node",
+		guestReadinessVmid: "VMID",
+		guestReadinessType: "Guest type",
+		guestReadinessQemu: "QEMU VM",
+		guestReadinessLxc: "LXC container",
+		guestReadinessUid: "Registration UID",
+		guestReadinessRegistration: "Registration time (rtime)",
+		guestReadinessRoute:
+			"Native Work, Files and console are unavailable here. This review does not verify a guest account or a connection route.",
+		guestReadinessAuthority: "This review requires a Pi owner with cluster Edit in this workspace.",
+		guestReadinessSourceChanged: "The cluster connection changed. Review the guest again.",
+		guestReadinessVerifiedHttps:
+			"Guest readiness requires HTTPS with certificate verification. Check the URL and TLS setting in cluster Settings.",
+		guestReadinessUnavailable:
+			"Pi could not read the live guest inventory. Check the cluster connection and token access.",
+		guestReadinessChanged:
+			"The selected guest changed or is no longer visible. Refresh the dashboard and review again.",
+		guestReadinessMissing:
+			"Pi could not verify a unique guest registration. The guest may be locked, or its registration UID and time may be missing or conflicting.",
 		machineLinkHeading: "SSH Machine association",
 		machineLinkLead:
 			"To associate an SSH Machine, Proxmox must report the guest’s registration UID and time. Verify that the Machine points to this guest and uses the approved account (prefer a non-root account). Pi does not check the SSH destination or account here.",

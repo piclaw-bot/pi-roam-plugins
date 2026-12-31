@@ -1,3 +1,9 @@
+# Changelog
+
+## [0.3.1] - 2026-12-29
+
+- Mark the plugin experimental and say so at the top of its README. No behaviour change.
+
 ## [0.3.0] - 2026-12-29
 
 - Add opt-in scheduled backups to the repository Thing’s Settings. Choose a cron expression and time zone, see the next firing, and pause the schedule. Runs recheck access in the repository’s home workspace and do not replay missed firings. Run history identifies manual and scheduled runs; editors can see who authorized each scheduled attempt. Pruning remains manual and requires the exact snapshot review.

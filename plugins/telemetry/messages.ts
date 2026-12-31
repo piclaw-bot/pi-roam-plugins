@@ -16,6 +16,8 @@ export const messages = telemetryPlugin.messages({
 		diskLabel: "Disk",
 		pressureLabel: "Pressure (avg10)",
 		networkLabel: "Network",
+		networkReadout: (receive: string, send: string) => `Receive ${receive} · Send ${send}`,
+		npuDetected: "Detected",
 		temperatureLabel: "Temperature",
 		acceleratorLabel: "Accelerators",
 		unavailableLabel: "Unavailable on this device",

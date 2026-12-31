@@ -22,6 +22,7 @@
 		"contributors": [],
 		"owner": "rcarmo",
 		"tags": [
+			"experimental",
 			"models",
 			"provider",
 			"whitelist",
@@ -30,5 +31,5 @@
 		]
 	},
 	"type": "module",
-	"version": "0.2.1"
+	"version": "0.2.2"
 }

@@ -1,19 +1,12 @@
 # Proxmox
 
-Compare resource use across Proxmox VE nodes, guests and storage pools in the **Proxmox** session pane. The dashboard reads Proxmox without changing it. Agents need permission to change the cluster through Code Mode.
+See how busy your Proxmox VE nodes and guests have been over the last hour, day or week, and how full each storage pool is, without leaving Pi Roam. The dashboard only reads; agents can change the cluster only when its settings allow it.
 
 [![Proxmox pane comparing one hour of resource usage on two nodes, with a running VM, an LXC container and storage usage for ZFS and NFS.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/proxmox-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/proxmox-pane.png)
 
-## Connect a cluster
-
-1. In **This Pi**, a project or a session, open **Settings → Things → + New → Proxmox cluster**. Sessions below that workspace can inherit the connection.
-2. Enter a hostname, IP address or full API URL. A bare hostname uses HTTPS on port 8006. Use a Proxmox API token with access only to the resources and actions you want to share.
-3. Enter the **Token ID** (for example, `monitor@pve!piroam`) and **Token secret**. Pasting `PVEAPIToken=user@realm!id=secret` or `user@realm!id=secret` into **Token secret** fills in the ID too.
-4. Select **Test connection**. Pi Roam checks the Proxmox VE version and reads available cluster details. Draft tests only dial public addresses. For a LAN or tailnet server, select **Save anyway** when the draft test is refused, then run **Test connection** from the saved connection’s settings. The saved test requires **Edit**.
-
-Pi Roam verifies TLS certificates by default. Use **Allow self-signed TLS** only on a trusted network. Prefer HTTPS: an `http://` proxy URL sends the token to the proxy in clear text. If you change the API URL, enter the secret again.
-
 ## Find a node, guest or storage pool
+
+If no cluster is available yet, start with [Connect a cluster](#connect-a-cluster).
 
 Choose **+ → Proxmox** in a session and select a cluster. Each section has its own filter. Enter several terms to match them together, such as a guest tag and a node name. **Escape** clears the active search. Collapsing a section keeps its filter.
 
@@ -24,6 +17,30 @@ Choose **+ → Proxmox** in a session and select a cluster. Each section has its
 Use the pin button on a node, QEMU VM or LXC card to move it to the top of its matching list. Use **Unpin** to return it to its original order. Pi Roam saves your pins and which of **Nodes**, **Guests** and **Storage** are collapsed for each cluster, including on read-only dashboards. Closing the pane or reloading keeps these choices. Search text, page number and open guest details are not saved.
 
 Pi Roam keeps the most recent 24 pins per list and 64 changed sections across your clusters. These choices do not affect other people. If you edit the layout from two browser tabs, the last saved Proxmox layout wins.
+
+## Connect a cluster
+
+1. In **This Pi**, a project or a session, open **Settings → Things → + New → Proxmox cluster**. Sessions below that workspace can inherit the connection.
+2. Enter a hostname, IP address or full API URL. A bare hostname uses HTTPS on port 8006. Use a Proxmox API token with access only to the resources and actions you want to share.
+3. Enter the **Token ID** (for example, `monitor@pve!piroam`) and **Token secret**. Pasting `PVEAPIToken=user@realm!id=secret` or `user@realm!id=secret` into **Token secret** fills in the ID too.
+4. Select **Test connection**. Pi Roam checks the Proxmox VE version and reads available cluster details. Draft tests only dial public addresses. For a LAN or tailnet server, select **Save anyway** when the draft test is refused, then run **Test connection** from the saved connection’s settings. The saved test requires **Edit**.
+
+Pi Roam verifies TLS certificates by default. Use **Allow self-signed TLS** only on a trusted network. Prefer HTTPS: an `http://` proxy URL sends the token to the proxy in clear text. If you change the API URL, enter the secret again.
+
+## Review guest readiness
+
+A Pi owner with cluster **Edit** can open a QEMU VM or LXC guest’s **Details** and select **Review guest readiness**. Pi reads the live inventory through the saved cluster connection over HTTPS with certificate verification. HTTP and connections with **Allow self-signed TLS** enabled cannot run this review. A successful review shows the cluster Thing, guest type, current node, VMID and unique registration (`uid` and `rtime`). The cluster token must have `VM.Audit` access to the guest. Pi refuses missing or conflicting registration data, templates, locked guests and a selection that no longer matches the inventory. Refresh the dashboard and review again after a move or restore, even if a restore preserves the registration.
+
+This review verifies identity only. It adds no Machine, starts no session and does not ask for a guest account. It is separate from SSH Machine association. The review stays in Guest Details and is cleared when the cluster connection changes or inventory refreshes. Send to Agent does not include it.
+
+| Route | What this review verifies |
+| --- | --- |
+| Proxmox inventory | A fresh guest registration through the authorised cluster connection. |
+| QEMU Guest Agent | No execution or account check. Existing workflows and their guardrails are unchanged. |
+| QEMU serial or LXC console | No console access or login test. |
+| Native Work and Files | Unavailable. Pi has no verified Proxmox transport for this route. |
+
+[Issue #384](https://github.com/rcarmo/pi-roam-plugins/issues/384) tracks the remaining work: a supported authenticated duplex transport for guest `pi-env`, approved account verification and workspace-scoped operation checks. A successful identity review establishes none of these.
 
 ## Use an SSH Machine with a guest
 

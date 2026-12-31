@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.0] - 2026-12-31
+
+- On a single-person Pi with the required device policy, the device owner can grant one private session ten minutes of read access to selected tracked repositories. Choose metadata, bounded issue and pull request pages, or descriptions of items listed under the grant. Revoke the grant from the pane. Existing transcript entries remain.
+
+## [1.2.0] - 2026-12-31
+
+- Review and post an individual issue or pull request comment proposed by an agent in the same session. Only an owner with session Read and Send access can post, after checking the exact text. Proposals expire after ten minutes and can be used once.
+
+## [1.1.0] - 2026-12-30
+
+- Browse older issues and pull requests in a tracked repository one bounded page at a time, with repository metadata, and inspect a browsed item's details or pull request diff. Browsing is explicit and owner-only: it is not polled, cached or shared with the agent.
+
 ## [1.0.0] - 2026-12-29
 
 - Mark the self-hosted repository tracker and reviewed repository actions as the 1.0 release.

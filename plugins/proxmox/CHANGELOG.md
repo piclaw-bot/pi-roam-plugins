@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.0] - 2026-12-31
+
+- Pi owners with cluster **Edit** can review a guest’s current registration in **Details** over verified HTTPS. This read-only check does not enrol a Machine, verify a guest account or offer a console. SSH Machine association is unchanged.
+
 ## [1.0.0] - 2026-12-29
 
 - Mark the cluster dashboard and permission-checked management tools as the 1.0 release.

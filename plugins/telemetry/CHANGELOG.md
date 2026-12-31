@@ -2,7 +2,7 @@
 
 ## [0.4.0] - 2026-12-30
 
-- Add the owner-only **Hardware** session pane with demand-driven meters for This device: CPU, memory, disk capacity, Linux `/proc/pressure`, primary-interface (default-route) network receive/transmit rate sparkline in a compact two-per-row grid, thermal-zone temperatures, and GPU/NPU utilisation where sysfs exposes them. Sampling runs every 2 seconds only while a viewer holds the pane open; unavailable sensors are labelled, never estimated.
+- Add the owner-only **Hardware** pane for This device: CPU, memory, disk capacity and available Linux pressure, primary-interface network rates, temperatures, GPU utilisation and NPU presence. Visible owner panes share one two-second poller. Sampling stops and clears its history when the last visible owner leaves.
 - Add `rcarmo__telemetry__pane__open` and `rcarmo__telemetry__pane__close` for the Hardware pane. Hardware readings stay owner-only in the pane.
 
 ## [0.3.7] - 2026-12-26

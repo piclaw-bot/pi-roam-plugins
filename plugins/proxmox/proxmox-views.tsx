@@ -67,6 +67,7 @@ import {
 	tryNormalizeProxmoxBaseUrl,
 	validateProxmoxTokenId,
 } from "./contract.ts";
+import { GuestReadinessReview } from "./guest-readiness.web.tsx";
 import { ProxmoxIcon } from "./icon.tsx";
 import { GuestMachineLink } from "./machine-link.web.tsx";
 import styles from "./proxmox.module.css";
@@ -739,6 +740,8 @@ export function ProxmoxClusterDashboard({
 	const canEdit = held.can.edit !== undefined;
 	const me = useMe();
 	const machineLinkEdit = me?.kind === "person" ? held.can.edit : undefined;
+	const readinessEdit = me?.kind === "person" && me.owner ? held.can.edit : undefined;
+	const readinessSource = useWatch(readinessEdit?.guestReadinessSource);
 
 	const layout = useDashboardLayout(
 		ProxmoxDashboardPreference,
@@ -752,8 +755,18 @@ export function ProxmoxClusterDashboard({
 	const interval = refreshInterval(timeframe, refreshMinutes);
 	const panel = useRef<HTMLElement>(null);
 	const request = useRef<AbortController | null>(null);
-	const [overview, setOverview] = useState<ProxmoxClusterOverview | null>(null);
+	const [inventory, setInventory] = useState<{
+		access: NonNullable<typeof useAccess>;
+		overview: ProxmoxClusterOverview;
+		sourceRevision: typeof readinessSource;
+	} | null>(null);
+	// Never render inventory from a superseded source, even before effect cleanup runs.
+	const overview =
+		inventory && inventory.access === useAccess && inventory.sourceRevision === readinessSource
+			? inventory.overview
+			: null;
 	const [historyRefresh, setHistoryRefresh] = useState(0);
+	const [readinessRefresh, setReadinessRefresh] = useState(0);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | undefined>(undefined);
 
@@ -762,18 +775,19 @@ export function ProxmoxClusterDashboard({
 			if (!useAccess || !summary.tokenConfigured || request.current) return;
 			const running = new AbortController();
 			request.current = running;
+			setReadinessRefresh((r) => r + 1);
 			setBusy(true);
 			setError(undefined);
 			try {
 				const next = await overviewReads.consume(
 					useAccess,
-					JSON.stringify([thing, refresh]),
+					JSON.stringify([thing, refresh, readinessSource !== undefined, readinessSource]),
 					(signal) => useAccess.overview({ refresh }, withAbortSignal(signal, BACKGROUND_CONTEXT)),
 					pendingOnly,
 					running.signal,
 				);
-				if (running.signal.aborted) return;
-				setOverview(next);
+				if (running.signal.aborted || request.current !== running) return;
+				setInventory({ access: useAccess, overview: next, sourceRevision: readinessSource });
 				if (refresh) setHistoryRefresh((r) => r + 1);
 			} catch (err) {
 				if (!running.signal.aborted) setError(err instanceof Error ? err.message : String(err));
@@ -784,11 +798,11 @@ export function ProxmoxClusterDashboard({
 				}
 			}
 		},
-		[useAccess, summary.tokenConfigured, thing],
+		[useAccess, summary.tokenConfigured, thing, readinessSource],
 	);
 
 	useEffect(() => {
-		setOverview(null);
+		setInventory(null);
 		setBusy(false);
 		setError(undefined);
 		void loadOverview(false);
@@ -949,6 +963,30 @@ export function ProxmoxClusterDashboard({
 							busy={busy}
 							access={useAccess}
 							refresh={historyRefresh}
+							guestReadiness={
+								readinessEdit && readinessSource !== undefined && overview
+									? (guest) => (
+											<GuestReadinessReview
+												access={readinessEdit}
+												busy={busy}
+												refresh={readinessRefresh}
+												sourceRevision={readinessSource}
+												guest={{ type: guest.type, vmid: guest.vmid, name: guest.name, node: guest.node }}
+												key={JSON.stringify([
+													"readiness",
+													readinessSource,
+													me?.kind === "person" ? me.person : "",
+													workspace,
+													thing,
+													guest.type,
+													guest.vmid,
+													guest.node,
+													guest.name,
+												])}
+											/>
+										)
+									: undefined
+							}
 							machineLink={
 								machineLinkEdit &&
 								((guest) => (

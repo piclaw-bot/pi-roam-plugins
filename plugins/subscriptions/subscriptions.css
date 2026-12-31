@@ -508,7 +508,8 @@
 	overflow-wrap: anywhere;
 }
 
-.subscription-checked {
+.subscription-checked,
+.subscription-via-steward {
 	display: block;
 	margin-block-end: 2px;
 	color: var(--semantic-color-text-secondary);

@@ -1,10 +1,12 @@
 # CRM
 
-Keep contacts, organisations and job, review or consulting pipelines alongside a searchable archive of original email. Add a **CRM archive** to a restricted Pi Roam workspace to give its people and agents access to that dataset.
+Before you write to someone, see what you last discussed and who owes a reply, from your own email instead of memory. An agent answers from the archive, which also tracks contacts, organisations and job, review or consulting pipelines.
+
+**Experimental.** Marked experimental on 2026-12-29. It writes to its own restricted workspace and never to your mailbox. Import a copy of an archive first, and check the Graph sync against a small folder before pointing it at a full mailbox.
 
 ## Set up an archive
 
-Enable `rcarmo.crm` in **Settings → This Pi → Plugins**. A workspace editor can add **CRM archive** using **+ New**. Sharing the workspace can give access to its archive, including message bodies and attachments embedded in MIME. Use a private workspace for a private mailbox.
+Enable `rcarmo.crm` in **Settings → This Pi → Plugins**. A workspace editor can add **CRM archive** using **+ New**. Sharing the workspace can give access to its archive, including message bodies and attachments embedded in MIME. Use a private workspace for a private mailbox. People and agents in that workspace can reach the archive. You read and update records by asking such an agent; the archive’s Settings shows only its ID and sharing notes.
 
 [![Synthetic CRM archive settings showing native rows and privacy guidance.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/crm-archive-desktop.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/crm-archive-desktop.png)
 
@@ -35,3 +37,10 @@ Agents read three workflow topics through Pi Roam’s docs tools, with no instal
 - `rcarmo.crm:crm-interaction-timeline` — rendering an interaction timeline widget.
 
 Ask an agent to read them by id (`pi__docs__tools__read({ doc: "rcarmo.crm:crm-mbox-import" })`), or find them under the plugin in `pi__docs__tools__list`. The timeline renderer (`plugins/crm/timeline-render.ts`) runs with the Pi’s Node.js runtime and produces local, read-only HTML.
+
+## Installation
+
+```sh
+pi-roam plugin install git:github.com/rcarmo/pi-roam-plugins --yes
+pi-roam plugin on rcarmo.crm
+```

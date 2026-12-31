@@ -787,6 +787,43 @@ it("matches the start-screen picker by unique account name, never a generic prov
 	assert.equal(selectFeaturedAccount([work], undefined, "Work"), work);
 });
 
+it("labels a Steward-masked account by counts and features it via the steward", async (t) => {
+	const stewardId = ids.thing("careful-steward", ModelProvider);
+	const viaSteward = [
+		{ stewardId, stewardName: "Careful Steward", exposedModels: 1, maskedModels: 2, unavailableModels: 1 },
+	];
+	// Upstream also directly visible: the row is keyed by the upstream, but a
+	// model chosen through the steward still features it, as does the picker.
+	const merged: SubscriptionAccount = { ...COPILOT_ACCOUNT, viaSteward };
+	assert.equal(selectFeaturedAccount([merged], stewardId, undefined), merged);
+	assert.equal(selectFeaturedAccount([merged], undefined, "Careful Steward"), merged);
+
+	// Hidden upstream: the row is keyed by the steward the session can Use.
+	const hidden: SubscriptionAccount = { ...COPILOT_ACCOUNT, providerId: stewardId, viaSteward };
+	await startPage(t, [hidden]);
+	await waitFor(() => {
+		const rail = document.querySelector<HTMLElement>("[data-subscriptions-rail]");
+		assert.ok(rail !== null);
+		assert.ok(within(rail).getByText("Via Steward Careful Steward · 1 exposed · 2 masked · 1 unavailable"));
+	});
+});
+
+it("features a Steward beyond the displayed labels by provider id or unique picker name", () => {
+	const stewardId = ids.thing("steward-33", ModelProvider);
+	const extra = { stewardId, stewardName: "Steward 33" };
+	const account = { ...COPILOT_ACCOUNT, additionalStewards: [extra] };
+	assert.equal(selectFeaturedAccount([account], stewardId, undefined), account);
+	assert.equal(selectFeaturedAccount([account], undefined, extra.stewardName), account);
+	assert.equal(
+		selectFeaturedAccount(
+			[account, { ...RADIUS_ACCOUNT, accountName: extra.stewardName }],
+			undefined,
+			extra.stewardName,
+		),
+		undefined,
+	);
+});
+
 it("drops a newly unmetered account on targeted refresh and keeps a neutral footer", async (t) => {
 	const activePage = await startPage(t, [RADIUS_ACCOUNT, COPILOT_ACCOUNT]);
 	await waitFor(() => {

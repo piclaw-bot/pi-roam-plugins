@@ -1,9 +1,11 @@
-// Web facet for `rcarmo.themes`: applies the person's chosen palette and Default accent tint
-// across UI, Shiki code tokens, and Ghostty terminals, and exposes the Themes preference section and ⌘K commands.
+// Web facet for `rcarmo.themes`: applies the nearest active folder theme Thing,
+// or the person's chosen palette and Default accent tint, across UI, Shiki code
+// tokens, and Ghostty terminals; exposes the Themes preference section, the
+// theme editor view, and ⌘K commands.
 
 import "./effects.css";
 import { Button, SegmentedControl } from "@earendil-works/elanor-react";
-import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import { defineFacet, mayMake, PI_WORKSPACE, Translations, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { rankLabel } from "@earendil-works/pi-roam/v1/mentions";
 import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
 import {
@@ -15,11 +17,17 @@ import {
 	pageHold,
 	RowList,
 	SearchField,
+	thingPage,
 	useAction,
 	useCommand,
 	useHeld,
+	useHeldEach,
+	useLinks,
+	useMakeIn,
 	useMe,
 	useMessages,
+	useThings,
+	useWorkspace,
 	VisibilityIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import {
@@ -28,29 +36,45 @@ import {
 	rememberedTheme as rememberedChromeTheme,
 } from "@earendil-works/pi-roam/v1/web/chrome";
 import { CommandGroup, CommandItem, useCommandMenuQuery } from "@earendil-works/pi-roam/v1/web/commands";
-import { openModalRoute } from "@earendil-works/pi-roam/v1/web/kit";
+import { openModalRoute, useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { preferenceSection, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
 	DEFAULT_TINT_OPTIONS,
+	IgnoreFolderThemesPreference,
 	normaliseHexTint,
 	PalettePreference,
 	resolveThemePreset,
 	StripedTablesPreference,
+	ThemeEditorView,
 	type ThemeId,
+	ThemeKind,
 	type ThemeMode,
 	type ThemePreset,
 	TintPreference,
 	WEB_THEME_PRESETS,
 } from "./contract.ts";
 import { deriveSemanticVariables, deriveTintVariables } from "./derive.ts";
+import { ThemeEditor } from "./editor.tsx";
 import styles from "./gallery.module.css";
 import { ThemesIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { themesPlugin } from "./plugin.ts";
-import { readRememberedTheme, THEMES_META_ATTR, writeRememberedTheme } from "./remembered.ts";
+import { previewTheme, subscribePreview } from "./preview.ts";
+import {
+	type RememberedFolderTheme,
+	type RememberedThemeState,
+	readRememberedFolderTheme,
+	readRememberedTheme,
+	THEMES_META_ATTR,
+	writeRememberedTheme,
+} from "./remembered.ts";
+import { effectiveMode, paletteForMode, resolveFolderTheme, type ThemeThingState } from "./theme-state.ts";
 
 const CURRENT = ["current"] as const;
+const THEME_READ = ["theme"] as const;
+const SUMMARY_READ = ["summary"] as const;
+const MAKES = ["makes"] as const;
 
 export const ChoosePaletteCommand: Command = {
 	id: themesPlugin.id("choose-palette"),
@@ -64,11 +88,32 @@ export const OpenGalleryCommand: Command = {
 	icon: ThemesIcon,
 };
 
+export const OpenFolderThemeCommand: Command = {
+	id: themesPlugin.id("open-folder-theme"),
+	title: messages.message("commandOpenFolderTheme"),
+	icon: ThemesIcon,
+};
+
 export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
 	pageHold(self, ThemeAppearanceHold);
 	command(self, ChoosePaletteCommand);
 	command(self, OpenGalleryCommand);
+	command(self, OpenFolderThemeCommand);
+	thingPage(self, ThemeKind, {
+		title: messages.message("kindTitle"),
+		icon: ThemesIcon,
+		views: [
+			{
+				id: ThemeEditorView,
+				title: messages.message("viewEditor"),
+				area: "main",
+				component: ThemeEditor,
+				read: THEME_READ,
+				keepMounted: true,
+			},
+		],
+	});
 	preferenceSection(self, {
 		name: "themes",
 		title: messages.message("sectionTitle"),
@@ -100,20 +145,79 @@ function setBrowserThemeColor(hex: string | null): void {
 	}
 }
 
-/** Page-lifetime follower syncing personal appearance preferences onto `:root`. */
+/** The folder being viewed, from the page route. Home is Pi; unknown has none. */
+function useRouteWorkspace(): WorkspaceId | null {
+	const route = useRoute();
+	// PI_WORKSPACE is an empty hold alias, not a valid link or storage key.
+	const root = useWorkspace(route.kind === "home" ? PI_WORKSPACE : undefined, ["info"]);
+	if (route.kind === "target" || route.kind === "at") return route.target.workspace;
+	if (route.kind === "home" && root.kind === "ready") return root.held.data.info.workspace;
+	return null;
+}
+
+interface LiveFolder {
+	readonly thing: string;
+	readonly name: string;
+	readonly state: ThemeThingState;
+}
+
+type FolderSnapshot = {
+	readonly workspace: WorkspaceId;
+	readonly folder: LiveFolder | null;
+};
+
+function folderColors(state: ThemeThingState, baseMode: ThemeMode, personalStripes: boolean) {
+	const renderedScheme = effectiveMode(state, baseMode);
+	const palette = paletteForMode(state, renderedScheme);
+	return {
+		mode: state.mode,
+		renderedScheme,
+		vars: palette ? deriveSemanticVariables(palette, renderedScheme) : {},
+		themeColor: palette?.bgPrimary ?? null,
+		stripedTables: state.stripedTables ?? personalStripes,
+		glow: state.glow,
+	};
+}
+
+type FolderColors = Pick<
+	RememberedFolderTheme,
+	"mode" | "renderedScheme" | "vars" | "themeColor" | "stripedTables" | "glow"
+>;
+type PersonalColors = Pick<RememberedThemeState, "explicitScheme" | "renderedScheme" | "themeColor" | "vars">;
+
+/** Page-lifetime follower syncing folder/personal appearance onto `:root`. */
 export function ThemeAppearanceHold() {
 	const me = useMe();
+	const links = useLinks();
+	const workspace = useRouteWorkspace();
 	const paletteHold = useHeld(MyPreferences, { key: PalettePreference.name }, CURRENT);
 	const tintHold = useHeld(MyPreferences, { key: TintPreference.name }, CURRENT);
 	const stripesHold = useHeld(MyPreferences, { key: StripedTablesPreference.name }, CURRENT);
+	const ignoreHold = useHeld(MyPreferences, { key: IgnoreFolderThemesPreference.name }, CURRENT);
 	const chromeHold = useHeld(MyPreferences, { key: ChromeTheme.name }, CURRENT);
+	const requested = useSyncExternalStore(subscribePreview, previewTheme);
+	const preview = requested?.workspace === workspace ? requested.state : null;
+
+	const list = useThings(workspace ?? PI_WORKSPACE, { kind: ThemeKind });
+	const rows = useMemo(
+		() => (list.kind === "ready" && workspace !== null ? list.rows.filter((row) => row.letIn && !row.hidden) : []),
+		[list, workspace],
+	);
+	const holdParams = useMemo(
+		() => rows.map((row) => ({ workspace: workspace ?? PI_WORKSPACE, thing: row.thing })),
+		[rows, workspace],
+	);
+	const holds = useHeldEach(ThemeKind.contract, holdParams, THEME_READ);
 
 	const initialRemembered = useMemo(readRememberedTheme, []);
 	const [knownPalette, setKnownPalette] = useState<ThemeId>(initialRemembered.palette);
 	const [knownTint, setKnownTint] = useState<string>(initialRemembered.tint);
 	const [knownStripes, setKnownStripes] = useState(initialRemembered.stripedTables);
+	const [knownIgnore, setKnownIgnore] = useState(initialRemembered.ignoreFolderThemes === true);
 	const [systemDark, setSystemDark] = useState<boolean>(systemPrefersDark);
 	const appliedInlineKeys = useRef<Set<string>>(new Set(Object.keys(initialRemembered.vars)));
+	const lastFolder = useRef<FolderSnapshot | null>(null);
+	const personalColors = useRef<PersonalColors>(initialRemembered);
 
 	const livePalette =
 		paletteHold.kind === "ready" ? readPreferenceValue(PalettePreference, paletteHold.held.data.current) : undefined;
@@ -123,6 +227,10 @@ export function ThemeAppearanceHold() {
 		stripesHold.kind === "ready"
 			? readPreferenceValue(StripedTablesPreference, stripesHold.held.data.current)
 			: undefined;
+	const liveIgnore =
+		ignoreHold.kind === "ready"
+			? readPreferenceValue(IgnoreFolderThemesPreference, ignoreHold.held.data.current)
+			: undefined;
 	const chromeTheme =
 		chromeHold.kind === "ready"
 			? readPreferenceValue(ChromeTheme, chromeHold.held.data.current)
@@ -131,10 +239,81 @@ export function ThemeAppearanceHold() {
 	if (livePalette !== undefined && livePalette !== knownPalette) setKnownPalette(livePalette);
 	if (liveTint !== undefined && liveTint !== knownTint) setKnownTint(liveTint);
 	if (liveStripes !== undefined && liveStripes !== knownStripes) setKnownStripes(liveStripes);
+	if (liveIgnore !== undefined && liveIgnore !== knownIgnore) setKnownIgnore(liveIgnore);
 
 	const activePalette = livePalette ?? knownPalette;
 	const activeTint = normaliseHexTint(liveTint ?? knownTint);
-	const stripedTables = liveStripes ?? knownStripes;
+	const personalStripes = liveStripes ?? knownStripes;
+	const ignoreFolder = liveIgnore ?? knownIgnore;
+
+	const baseMode: ThemeMode = chromeTheme === "system" ? (systemDark ? "dark" : "light") : chromeTheme;
+	const settled = list.kind !== "loading" && holds.every((hold) => hold.kind !== "loading");
+	const live = useMemo<LiveFolder | null>(() => {
+		if (workspace === null || !settled) return null;
+		const resolved = resolveFolderTheme(
+			rows.map((row, index) => {
+				const hold = holds[index];
+				return { ...row, state: hold?.kind === "ready" ? hold.held.data.theme : null };
+			}),
+		);
+		return resolved?.state ? { thing: resolved.thing, name: resolved.name, state: resolved.state } : null;
+	}, [workspace, settled, rows, holds]);
+	const liveColors = useMemo(
+		() => (live === null ? null : folderColors(live.state, baseMode, personalStripes)),
+		[live, baseMode, personalStripes],
+	);
+	const remembered = useMemo(
+		() => (workspace === null ? null : readRememberedFolderTheme(workspace, baseMode)),
+		[workspace, baseMode],
+	);
+	const last = lastFolder.current;
+	const sameWorkspace = last !== null && last.workspace === workspace;
+	// Keep the full live answer while holds are pending, including a settled "none".
+	// It can render either scheme; the persisted cache can only use its stored Auto scheme.
+	const heldFolder = sameWorkspace ? last.folder : null;
+	const cached = sameWorkspace ? null : remembered;
+	const pendingThing = heldFolder?.thing ?? cached?.thing;
+	const pendingIndex = rows.findIndex((row) => row.thing === pendingThing);
+	const pendingHold = holds[pendingIndex];
+	const invalidated =
+		!settled &&
+		pendingThing !== undefined &&
+		list.kind !== "loading" &&
+		(pendingIndex < 0 ||
+			(pendingHold !== undefined &&
+				pendingHold.kind !== "loading" &&
+				(pendingHold.kind !== "ready" || !pendingHold.held.data.theme.active)));
+	const fallbackAllowed = !ignoreFolder && !settled && !invalidated;
+	const paintState = preview ?? (!ignoreFolder && settled ? live?.state : fallbackAllowed ? heldFolder?.state : null);
+	const folder = useMemo<FolderColors | null>(
+		() =>
+			paintState
+				? paintState === live?.state
+					? liveColors
+					: folderColors(paintState, baseMode, personalStripes)
+				: fallbackAllowed
+					? cached
+					: null,
+		[paintState, live, liveColors, baseMode, personalStripes, fallbackAllowed, cached],
+	);
+	const synthwave =
+		paintState?.glow && (paintState.base === "synthwave-84" || paintState.base === "synthwave-84-full")
+			? paintState.base
+			: null;
+	const folderKey =
+		folder === null
+			? ""
+			: JSON.stringify([
+					folder.mode,
+					folder.renderedScheme,
+					folder.vars,
+					folder.themeColor,
+					folder.stripedTables,
+					folder.glow,
+					synthwave,
+				]);
+	const paintedStripes = folder?.stripedTables ?? personalStripes;
+	const personalTint = activePalette === "default" ? activeTint : "";
 
 	useEffect(() => {
 		if (typeof matchMedia !== "function") return;
@@ -144,9 +323,10 @@ export function ThemeAppearanceHold() {
 		return () => mq.removeEventListener("change", onChange);
 	}, []);
 
-	// Pause SynthWave '84 Full keyframe animations when the tab is hidden.
+	const synthwaveMotion =
+		synthwave === "synthwave-84-full" || (folder === null && activePalette === "synthwave-84-full");
 	useEffect(() => {
-		if (activePalette !== "synthwave-84-full") {
+		if (!synthwaveMotion) {
 			delete document.documentElement.dataset.themeMotion;
 			return;
 		}
@@ -160,96 +340,137 @@ export function ThemeAppearanceHold() {
 			document.removeEventListener("visibilitychange", syncVisibility);
 			delete document.documentElement.dataset.themeMotion;
 		};
-	}, [activePalette]);
+	}, [synthwaveMotion]);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: folderKey captures the rendered folder colours and scheme, not its revision or hold state.
 	useLayoutEffect(() => {
 		const root = document.documentElement;
-		root.toggleAttribute("data-rcarmo-striped-tables", stripedTables);
 		const preset = resolveThemePreset(activePalette);
-		const baseMode: ThemeMode = chromeTheme === "system" ? (systemDark ? "dark" : "light") : chromeTheme;
-		const effectiveMode: ThemeMode = preset.mode === "auto" ? baseMode : preset.mode;
-
-		for (const key of appliedInlineKeys.current) {
-			root.style.removeProperty(key);
-		}
+		for (const key of appliedInlineKeys.current) root.style.removeProperty(key);
 		appliedInlineKeys.current.clear();
-
-		if (preset.id === "default") {
-			delete root.dataset.piTheme;
-			if (activeTint === "") delete root.dataset.piTint;
-			else root.dataset.piTint = activeTint;
+		const personalMode = preset.mode === "auto" ? baseMode : preset.mode;
+		const surface = personalMode === "light" ? preset.light : preset.dark;
+		let vars: Readonly<Record<string, string>> = {};
+		if (preset.id !== "default") {
+			vars = surface ? deriveSemanticVariables(surface, personalMode) : {};
+		} else if (personalTint !== "") {
+			// Use the host's own canvas and text colours for tint contrast, not the folder colours.
 			if (chromeTheme === "system") delete root.dataset.colorScheme;
-			else root.setAttribute("data-color-scheme", chromeTheme);
-			// Leave `<meta name="theme-color">` to `pi.chrome` when using the host's default brand surfaces.
-			setBrowserThemeColor(null);
-
+			else if (root.dataset.colorScheme !== chromeTheme) root.dataset.colorScheme = chromeTheme;
 			const computed = getComputedStyle(root);
-			const tintVars = deriveTintVariables(activeTint, effectiveMode, {
+			vars = deriveTintVariables(personalTint, personalMode, {
 				canvas: computed.getPropertyValue("--semantic-color-background-canvas").trim(),
 				textPrimary: computed.getPropertyValue("--semantic-color-text-primary").trim(),
 			});
-			for (const [key, val] of Object.entries(tintVars)) {
-				root.style.setProperty(key, val);
-				appliedInlineKeys.current.add(key);
-			}
-			writeRememberedTheme({
-				palette: "default",
-				tint: activeTint,
-				stripedTables,
-				explicitScheme: null,
-				themeColor: null,
-				vars: tintVars,
-			});
-		} else {
-			delete root.dataset.piTint;
-			root.dataset.piTheme = preset.id;
-			root.style.setProperty("color-scheme", effectiveMode);
-			appliedInlineKeys.current.add("color-scheme");
-			if (preset.mode === "auto") {
-				if (chromeTheme === "system") delete root.dataset.colorScheme;
-				else root.setAttribute("data-color-scheme", chromeTheme);
-			} else {
-				// setAttribute always emits a MutationRecord so open Ghostty terminals repaint immediately.
-				root.setAttribute("data-color-scheme", preset.mode);
-			}
-			const chosenSurface = effectiveMode === "light" ? preset.light : preset.dark;
-			const bgHex = chosenSurface?.bgPrimary ?? null;
-			setBrowserThemeColor(preset.mode === "auto" && chromeTheme === "system" ? null : bgHex);
-
-			const derivedVars = chosenSurface ? deriveSemanticVariables(chosenSurface, effectiveMode) : {};
-			for (const [key, val] of Object.entries(derivedVars)) {
-				root.style.setProperty(key, val);
-				appliedInlineKeys.current.add(key);
-			}
-			writeRememberedTheme({
-				palette: preset.id,
-				tint: activeTint,
-				stripedTables,
-				explicitScheme: preset.mode === "auto" ? null : preset.mode,
-				themeColor: preset.mode === "auto" && chromeTheme === "system" ? null : bgHex,
-				vars: derivedVars,
-			});
 		}
+		const explicitScheme = preset.mode === "auto" ? null : preset.mode;
+		const themeColor =
+			preset.id === "default" || (explicitScheme === null && chromeTheme === "system")
+				? null
+				: (surface?.bgPrimary ?? null);
+		personalColors.current = { vars, explicitScheme, renderedScheme: personalMode, themeColor };
 
+		root.toggleAttribute("data-rcarmo-striped-tables", paintedStripes);
+		root.toggleAttribute("data-rcarmo-theme-glow", folder?.glow === true);
+		const theme = folder !== null ? (synthwave ?? "custom") : preset.id;
+		if (theme === "default") delete root.dataset.piTheme;
+		else root.dataset.piTheme = theme;
+		if (folder !== null || personalTint === "") delete root.dataset.piTint;
+		else root.dataset.piTint = personalTint;
+		const inlineScheme = folder ? (folder.renderedScheme ?? baseMode) : preset.id === "default" ? null : personalMode;
+		if (inlineScheme) {
+			root.style.setProperty("color-scheme", inlineScheme);
+			appliedInlineKeys.current.add("color-scheme");
+		}
+		for (const [key, val] of Object.entries(folder?.vars ?? vars)) {
+			root.style.setProperty(key, val);
+			appliedInlineKeys.current.add(key);
+		}
+		const scheme = folder ? inlineScheme : (explicitScheme ?? (chromeTheme === "system" ? null : chromeTheme));
+		if (scheme === null) delete root.dataset.colorScheme;
+		// The host's terminal watcher uses this record even for a palette change within one scheme.
+		else root.setAttribute("data-color-scheme", scheme);
+		setBrowserThemeColor(
+			folder ? (folder.mode === "auto" && chromeTheme === "system" ? null : folder.themeColor) : themeColor,
+		);
+	}, [activePalette, personalTint, chromeTheme, baseMode, paintedStripes, folderKey]);
+
+	useLayoutEffect(() => {
 		return () => {
+			const root = document.documentElement;
 			root.removeAttribute("data-rcarmo-striped-tables");
 			delete root.dataset.piTheme;
 			delete root.dataset.piTint;
 			delete root.dataset.themeMotion;
-			for (const key of appliedInlineKeys.current) {
-				root.style.removeProperty(key);
-			}
+			delete root.dataset.rcarmoThemeGlow;
+			for (const key of appliedInlineKeys.current) root.style.removeProperty(key);
 			appliedInlineKeys.current.clear();
 			const restored = rememberedChromeTheme();
 			if (restored === "system") delete root.dataset.colorScheme;
 			else root.dataset.colorScheme = restored;
 			setBrowserThemeColor(null);
 		};
-	}, [activePalette, activeTint, chromeTheme, stripedTables, systemDark]);
+	}, []);
+
+	// Persistence follows the live answer, not the appearance painted over it by a preview.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: chromeTheme can change the browser colour in personalColors without changing baseMode.
+	useLayoutEffect(() => {
+		let update: { workspace: WorkspaceId; entry: RememberedFolderTheme | null } | undefined;
+		if (workspace !== null && (settled || invalidated)) {
+			lastFolder.current = { workspace, folder: live };
+			update = {
+				workspace,
+				entry:
+					live && liveColors
+						? {
+								...liveColors,
+								thing: live.thing,
+								name: live.name,
+								explicitScheme: liveColors.mode === "auto" ? null : liveColors.mode,
+								updatedAt: Date.now(),
+							}
+						: null,
+			};
+		} else if (lastFolder.current?.workspace !== workspace) {
+			lastFolder.current = null;
+		}
+		writeRememberedTheme(
+			{
+				...personalColors.current,
+				palette: activePalette,
+				tint: activeTint,
+				stripedTables: personalStripes,
+				ignoreFolderThemes: ignoreFolder,
+			},
+			update,
+		);
+	}, [
+		workspace,
+		baseMode,
+		settled,
+		invalidated,
+		live,
+		liveColors,
+		activePalette,
+		activeTint,
+		personalStripes,
+		ignoreFolder,
+		chromeTheme,
+	]);
 
 	const signedIn = me?.kind === "person";
 	useCommand(ChoosePaletteCommand, signedIn ? () => ({ page: <PaletteCommandPage /> }) : undefined);
 	useCommand(OpenGalleryCommand, signedIn ? () => openModalRoute(MeModalRoute, ["themes"]) : undefined);
+	useCommand(
+		OpenFolderThemeCommand,
+		signedIn && !ignoreFolder && live !== null && workspace !== null
+			? () =>
+					links.open(
+						{ kind: "thing", workspace, thing: live.thing as never },
+						{ kind: "view", view: ThemeEditorView },
+					)
+			: undefined,
+	);
 
 	return null;
 }
@@ -293,14 +514,36 @@ function swatchColors(preset: ThemePreset): readonly string[] {
 
 function ThemeGallerySection() {
 	const { t } = useMessages(messages);
+	const workspace = useRouteWorkspace() ?? PI_WORKSPACE;
+	const links = useLinks();
+	const makeIn = useMakeIn();
+	const workspaceHold = useWorkspace(workspace, MAKES);
+	const canMake =
+		workspace !== PI_WORKSPACE && workspaceHold.kind === "ready" && mayMake(workspaceHold.held.data.makes, ThemeKind);
+	const folderList = useThings(workspace, { kind: ThemeKind });
+	const folderRows = useMemo(
+		() =>
+			folderList.kind === "ready" && workspace !== PI_WORKSPACE
+				? folderList.rows.filter((row) => row.letIn && !row.hidden)
+				: [],
+		[folderList, workspace],
+	);
+	const summaryParams = useMemo(
+		() => folderRows.map((row) => ({ workspace, thing: row.thing })),
+		[folderRows, workspace],
+	);
+	const summaries = useHeldEach(ThemeKind.contract, summaryParams, SUMMARY_READ);
+
 	const [palette, setPalette] = usePreference(PalettePreference);
 	const [tint, setTint] = usePreference(TintPreference);
 	const [stripedTables, setStripedTables] = usePreference(StripedTablesPreference);
+	const [ignoreFolder, setIgnoreFolder] = usePreference(IgnoreFolderThemesPreference);
 	const action = useAction();
 
 	const [query, setQuery] = useState("");
 	const [modeFilter, setModeFilter] = useState<ModeFilter>("all");
 	const [customHex, setCustomHex] = useState(() => normaliseHexTint(tint) || "#1d9bf0");
+	const [tintSwitchRefused, setTintSwitchRefused] = useState(false);
 
 	const visible = useMemo(() => {
 		const q = query.trim().toLowerCase();
@@ -312,6 +555,31 @@ function ThemeGallerySection() {
 	}, [query, modeFilter]);
 
 	const activeTint = normaliseHexTint(tint);
+	const applyTint = (value: string) => {
+		void action.run(async (ctx) => {
+			setTintSwitchRefused(false);
+			await setTint(value, ctx);
+			if (palette === "default") return;
+			try {
+				await setPalette("default", ctx);
+			} catch (error) {
+				setTintSwitchRefused(true);
+				throw error;
+			}
+		});
+	};
+
+	const duplicatePreset = (preset: ThemePreset) => {
+		void action.run(async (ctx) => {
+			const made = await makeIn(
+				workspace,
+				ThemeKind,
+				{ name: t("duplicateThemeName", preset.label), input: { base: preset.id } },
+				ctx,
+			);
+			links.open({ kind: "thing", workspace, thing: made.thing }, { kind: "view", view: ThemeEditorView });
+		});
+	};
 
 	return (
 		<div className={styles.section} data-themes-gallery="">
@@ -325,7 +593,53 @@ function ThemeGallerySection() {
 					label={t("stripedTablesLabel")}
 					onChange={(next) => void action.run((ctx) => setStripedTables(next, ctx))}
 				/>
+				<CheckRow
+					checked={ignoreFolder}
+					data={{ "data-themes-ignore-folder": "" }}
+					description={t("ignoreFolderDescription")}
+					disabled={action.pending}
+					label={t("ignoreFolderLabel")}
+					onChange={(next) => void action.run((ctx) => setIgnoreFolder(next, ctx))}
+				/>
 			</RowList>
+
+			<div className={styles.folderBox} data-themes-folder-themes="">
+				<span className={styles.cardTitle}>{t("folderThemesHeading")}</span>
+				<p className={styles.lead}>{t("folderThemesLead")}</p>
+				{folderRows.length === 0 ? (
+					<p className={styles.lead}>{t("folderThemesEmpty")}</p>
+				) : (
+					<ul className={styles.folderList}>
+						{folderRows.map((row, index) => {
+							const summary =
+								summaries[index]?.kind === "ready" ? summaries[index].held.data.summary : undefined;
+							return (
+								<li className={styles.folderRow} key={row.thing}>
+									<span className={styles.cardTitle}>{row.name}</span>
+									{row.from !== null ? <span className={styles.badge}>{t("inheritedBadge")}</span> : null}
+									{summary?.active ? <span className={styles.badge}>{t("activeBadge")}</span> : null}
+									{summary ? <span className={styles.badge}>{summary.mode}</span> : null}
+									<Button
+										density="compact"
+										hierarchy="tertiary"
+										aria-label={t("openThemeLabel", row.name)}
+										onClick={() =>
+											links.open(
+												{ kind: "thing", workspace, thing: row.thing },
+												{ kind: "view", view: ThemeEditorView },
+											)
+										}
+										type="button"
+									>
+										{t("openTheme")}
+									</Button>
+								</li>
+							);
+						})}
+					</ul>
+				)}
+			</div>
+
 			<div className={styles.tintBox} data-themes-tint-box="">
 				<div className={styles.tintRow}>
 					<span className={styles.cardTitle}>{t("customTintHeading")}</span>
@@ -339,10 +653,7 @@ function ThemeGallerySection() {
 								key={opt.value}
 								onClick={() => {
 									setCustomHex(opt.value);
-									void action.run(async (ctx) => {
-										if (palette !== "default") await setPalette("default", ctx);
-										await setTint(opt.value, ctx);
-									});
+									applyTint(opt.value);
 								}}
 								style={{ backgroundColor: opt.value }}
 								title={opt.label}
@@ -368,10 +679,7 @@ function ThemeGallerySection() {
 						onClick={() => {
 							const clean = normaliseHexTint(customHex);
 							if (clean === "") return;
-							void action.run(async (ctx) => {
-								if (palette !== "default") await setPalette("default", ctx);
-								await setTint(clean, ctx);
-							});
+							applyTint(clean);
 						}}
 					>
 						{t("customTintApply")}
@@ -416,6 +724,9 @@ function ThemeGallerySection() {
 				</SegmentedControl.Root>
 			</div>
 
+			{tintSwitchRefused && activeTint !== "" && palette !== "default" ? (
+				<output className={styles.lead}>{t("tintSwitchRefused")}</output>
+			) : null}
 			<ErrorLine text={action.error} />
 
 			<div className={styles.grid} data-themes-grid="">
@@ -425,33 +736,49 @@ function ThemeGallerySection() {
 					const modeBadge =
 						preset.mode === "auto" ? t("badgeAuto") : preset.mode === "light" ? t("badgeLight") : t("badgeDark");
 					return (
-						<button
-							aria-pressed={active}
+						<div
 							className={styles.card}
 							data-active={active ? "true" : "false"}
 							data-theme-card={preset.id}
 							key={preset.id}
-							onClick={() => void action.run((ctx) => setPalette(preset.id, ctx))}
-							type="button"
 						>
-							<div className={styles.cardHead}>
-								<span className={styles.cardTitle}>{preset.label}</span>
-								<span className={styles.badgeRow}>
-									{preset.glow ? <span className={styles.badge}>{t("badgeGlow")}</span> : null}
-									{preset.dark?.monochrome ? <span className={styles.badge}>{t("badgeMono")}</span> : null}
-									<span className={styles.badge}>{modeBadge}</span>
+							<button
+								aria-pressed={active}
+								className={styles.cardPick}
+								data-theme-pick={preset.id}
+								onClick={() => void action.run((ctx) => setPalette(preset.id, ctx))}
+								type="button"
+							>
+								<span className={styles.cardHead}>
+									<span className={styles.cardTitle}>{preset.label}</span>
+									<span className={styles.badgeRow}>
+										{preset.glow ? <span className={styles.badge}>{t("badgeGlow")}</span> : null}
+										{preset.dark?.monochrome ? <span className={styles.badge}>{t("badgeMono")}</span> : null}
+										<span className={styles.badge}>{modeBadge}</span>
+									</span>
 								</span>
-							</div>
-							<div className={styles.swatches}>
-								{swatchColors(preset).map((hex, idx) => (
-									<span
-										className={styles.swatch}
-										key={`${preset.id}-${idx}`}
-										style={{ backgroundColor: hex }}
-									/>
-								))}
-							</div>
-						</button>
+								<span className={styles.swatches}>
+									{swatchColors(preset).map((hex, idx) => (
+										<span
+											className={styles.swatch}
+											key={`${preset.id}-${idx}`}
+											style={{ backgroundColor: hex }}
+										/>
+									))}
+								</span>
+							</button>
+							<Button
+								aria-label={t("duplicateLabel", preset.label)}
+								data-theme-duplicate={preset.id}
+								density="compact"
+								disabled={!canMake || action.pending}
+								hierarchy="tertiary"
+								onClick={() => duplicatePreset(preset)}
+								type="button"
+							>
+								{t("duplicateAsTheme")}
+							</Button>
+						</div>
 					);
 				})}
 			</div>

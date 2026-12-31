@@ -70,3 +70,20 @@ export const StewardMasking = stewardPlugin.remote("masking", {
 		list: method(obj({ workspace: opt(WorkspaceId) }), obj({ entries: arr(MaskingEntry) })),
 	},
 });
+
+/** Server-only companion to the masking snapshot. A snapshot is not a grant.
+ * Consumers check scope Use independently and must omit an unverified binding.
+ * Keeping this separate lets existing masking consumers keep using version 1. */
+export const StewardAccountAccess = stewardPlugin.remote("account-access", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: {
+		verify: method(
+			obj({ meta: str(), workspace: WorkspaceId, upstream: str(), revision: int({ min: 0 }) }),
+			obj({ upstreamHome: opt(WorkspaceId) }),
+		),
+	},
+});

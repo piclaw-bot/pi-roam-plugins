@@ -19,6 +19,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { fileTypes } from "@earendil-works/pi-roam/v1/files";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { callerOfPrincipal, Things } from "@earendil-works/pi-roam/v1/server";
 import {
@@ -46,6 +47,7 @@ import { WorkspaceSearchPool } from "../../shared/workspace-finder/file-search.t
 import {
 	applyMindmapOperations,
 	isMindmapPath,
+	MINDMAP_FILE_TYPES,
 	MINDMAP_MAX_BYTES,
 	MINDMAP_TOOL_SWITCHES,
 	type MindmapActor,
@@ -139,15 +141,6 @@ async function resolveBoardPath(
 	const canonical = await reachablePath(host, { kind: "read", folders }, workspace, path, ctx);
 	if (!inFolders(folders, canonical)) throw outsideFolders(path);
 	return canonical;
-}
-
-function byteStable(content: string, parsed: ReturnType<typeof parseMindmapYaml>) {
-	if (!parsed.ok) return false;
-	try {
-		return serializeMindmapYaml(parsed.document) === content;
-	} catch {
-		return false;
-	}
 }
 
 async function authorizeCallerMachine(
@@ -279,7 +272,8 @@ async function recheckWrite(
 	ctx.abortSignal?.throwIfAborted();
 }
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
+	fileTypes(self, MINDMAP_FILE_TYPES);
 	// Single shared revision guard across ALL human `saveFile` and agent `changeMap` calls in this server process.
 	const saves = createFileRevisionGuard();
 	const searchPool = new WorkspaceSearchPool();
@@ -490,7 +484,7 @@ export default defineFacet((host) => {
 							: await resolveWorkspaceRootFolder(workspace, machine, folder, machineHost, callCtx);
 					const candidatePath = expandPathAgainstRoot(path, rootFolder, machineHost.home);
 					if (!isMindmapPath(candidatePath)) {
-						throw invalid("args", "Mindmap opens only .mindmap.yaml and .mindmap.yml files.");
+						throw invalid("args", "Mindmap opens only .mindmap.yaml, .mindmap.yml and .myaml files.");
 					}
 					const resolvedPath = await resolveBoardPath(
 						machineHost,
@@ -538,7 +532,7 @@ export default defineFacet((host) => {
 						size: snapshot.size,
 						mtimeMs: snapshot.mtimeMs,
 						revision: snapshot.revision,
-						writable: writable && byteStable(snapshot.content, parsed),
+						writable: writable && parsed.ok,
 						valid: parsed.ok,
 						diagnostics: parsed.ok ? [] : [...parsed.diagnostics],
 					};
@@ -555,7 +549,7 @@ export default defineFacet((host) => {
 						throw invalid("args", "Mindmap save requires a canonical full file path.");
 					}
 					if (!isMindmapPath(path)) {
-						throw invalid("args", "Mindmap saves only .mindmap.yaml and .mindmap.yml files.");
+						throw invalid("args", "Mindmap saves only .mindmap.yaml, .mindmap.yml and .myaml files.");
 					}
 
 					const { reach, host: machineHost } = await authorizeCallerMachine(
@@ -642,11 +636,6 @@ export default defineFacet((host) => {
 								);
 							}
 
-							if (!byteStable(currentText, currentParsed))
-								throw invalid(
-									"args",
-									"Mind map formatting cannot be preserved. Edit it in Files; no bytes were written.",
-								);
 							await recheckWrite(things, workspace, machine, liveAuth.caller, resolvedPath, callCtx);
 							const endWrite = coordinator.beginWrite(machine, resolvedPath);
 							try {
@@ -730,7 +719,7 @@ export default defineFacet((host) => {
 					let remoteValid = false;
 					try {
 						remoteContent = decodeStrictUtf8(guarded.current.bytes, MINDMAP_MAX_BYTES);
-						remoteValid = byteStable(remoteContent, parseMindmapYaml(remoteContent));
+						remoteValid = parseMindmapYaml(remoteContent).ok;
 					} catch {
 						remoteContent = undefined;
 						remoteValid = false;
@@ -752,7 +741,7 @@ export default defineFacet((host) => {
 						throw invalid("args", "Mindmap change requires a canonical full file path.");
 					}
 					if (!isMindmapPath(path)) {
-						throw invalid("args", "Mindmap changes only .mindmap.yaml and .mindmap.yml files.");
+						throw invalid("args", "Mindmap changes only .mindmap.yaml, .mindmap.yml and .myaml files.");
 					}
 
 					const { reach, host: machineHost } = await authorizeCallerMachine(
@@ -830,13 +819,6 @@ export default defineFacet((host) => {
 
 							let appliedResult: ReturnType<typeof applyMindmapOperations>;
 							try {
-								// Do not reformat untouched YAML. The semantic editor only accepts a source that
-								// is byte-stable through the codec before applying any operations.
-								if (serializeMindmapYaml(currentParsed.document) !== currentText) {
-									throw new Error(
-										"This mind map uses YAML formatting that structured changes cannot preserve. Edit it in Files; no bytes were written.",
-									);
-								}
 								appliedResult = applyMindmapOperations(currentParsed.document, operations);
 							} catch (opErr) {
 								throw invalid("args", opErr instanceof Error ? opErr.message : String(opErr));
@@ -848,7 +830,8 @@ export default defineFacet((host) => {
 							}
 
 							await recheckWrite(things, workspace, machine, liveAuth.caller, resolvedPath, callCtx);
-							if (appliedResult.yaml === currentText)
+							// A semantic no-op must not rewrite a differently formatted source.
+							if (appliedResult.yaml === serializeMindmapYaml(currentParsed.document))
 								return {
 									revision: current.revision,
 									createdIds: [],

@@ -1,10 +1,14 @@
 # Restic
 
-Browse and compare encrypted Restic snapshots, back up configured paths and restore selected files from Pi Roam. Each Restic repository is a Thing connected to a local path or cloud backend on a machine you choose. Run file backups on demand or on a schedule. It does not configure Pi Roam’s built-in Backup service or replace its recovery workflow.
+Keep encrypted backups of folders on your machines, and find or restore a file from an earlier snapshot without leaving Pi Roam. It does not configure Pi Roam’s built-in Backup service or replace its recovery workflow.
+
+**Experimental.** Marked experimental on 2026-12-29. Backups, pruning and restores touch data you may not have elsewhere. Verify a repository with a test folder, and keep a second copy of anything you cannot lose.
 
 ![The Restic Snapshots view with comparison controls, Browse files buttons and expanded snapshot details.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/restic-snapshots.png)
 
 ## Set up a repository
+
+Each Restic repository is a Thing connected to a local path or cloud backend on a machine you choose. Back up its paths on demand or on a schedule, and compare or browse its snapshots.
 
 Install Restic 0.17 or later on a POSIX target machine and make it available on `PATH`. Pi Roam does not install it. Windows runs are not supported. Creating or editing a repository needs **Use** on its target machine. In workspace **Settings → Things**, add a **Restic repository**. Enter an absolute repository path on the machine or a backend address (`s3:`, `b2:`, `azure:`, `gs:`, `sftp:`, `rest:` or `rclone:`), and list the absolute paths to back up. Enter repository addresses without URL credentials, query strings or fragments.
 
@@ -15,6 +19,8 @@ Enter the repository password and any needed cloud environment variables, then s
 If the repository does not exist yet, open the repository Thing’s **Settings** and choose **Initialise repository…**. Changing the repository address or target machine clears the sealed credential, cached snapshots and history. Add a new credential for the new target.
 
 ## Run and verify backups
+
+For a first try, use a new local repository and a disposable folder. Choose **Initialise repository…** in the Thing’s **Settings**. In **Snapshots**, choose **Run backup**, then **Refresh snapshots**. Choose **Browse files** on the new snapshot to check that it contains the expected files. You need repository **Run backups** to run the backup and **Inspect snapshots** to browse the result, as well as **Use** on the target machine.
 
 Open the Thing’s **Snapshots** pane. It shows the last 200 cached snapshots, when they were refreshed, and the most recent 20 runs. **Details** shows a snapshot’s full ID, timestamp, source host, paths and tags. Viewers can inspect the cache and history without starting a run.
 

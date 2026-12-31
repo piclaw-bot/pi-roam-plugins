@@ -5,13 +5,13 @@
 
 import { Button } from "@earendil-works/elanor-react";
 import { type ComponentProps, type FocusEvent, useEffect, useId, useRef, useState } from "react";
+import { keepDraft } from "../draft-keys/draft-keys.ts";
 import styles from "./decision-form.module.css";
 import {
 	type Decision,
 	type DecisionQuestion,
 	EMPTY_REPLY,
 	type FormStatus,
-	hasSuggestion,
 	isSaid,
 	MAX,
 	NOTHING,
@@ -23,6 +23,7 @@ import {
 	saidAt,
 	withSuggested,
 } from "./decisions.ts";
+import { InlineLabel } from "./inline-label.tsx";
 import { focusOn, onKey, questionActions } from "./upstream/forms.ts";
 import { Words as UpstreamWords } from "./upstream/words.tsx";
 
@@ -74,6 +75,10 @@ export interface DecisionFormProps {
 	readonly mode?: "compact" | "full";
 	/** Whether the first question takes the keys as it appears. Default false: never steals focus. */
 	readonly autoFocus?: boolean;
+	/** For decisions with predefined choices only. Never display or submit free text. */
+	readonly choicesOnly?: boolean;
+	/** Optional display only. Picks, validation and identity always use the exact original choice. */
+	readonly choiceMarkdown?: (id: string, choice: string) => { title: string; lines?: readonly string[] };
 	readonly labels: DecisionLabels;
 }
 
@@ -90,6 +95,8 @@ export function DecisionForm({
 	explanation,
 	mode = "full",
 	autoFocus = false,
+	choicesOnly = false,
+	choiceMarkdown,
 	labels,
 }: DecisionFormProps) {
 	const { questions } = decision;
@@ -99,7 +106,7 @@ export function DecisionForm({
 	const open = questions.flatMap((one, at) => (left.includes(one.id) ? [{ one, at }] : []));
 	const multiple = questions.length > 1;
 	const numbered = multiple && mode === "full";
-	const showGeneral = open.length > 1 && mode === "full";
+	const showGeneral = !choicesOnly && open.length > 1 && mode === "full";
 	// A reply that was accepted is final for this person: a quorum request may stay open, but nothing is sent twice.
 	const canWrite = status.kind === "open" || status.kind === "stale";
 	const disabled = !canWrite;
@@ -111,7 +118,15 @@ export function DecisionForm({
 	}, [autoFocus, canWrite, first]);
 	// What was typed here is private: a form that is read-only or settled shows the questions, never a draft.
 	const shown = status.kind === "read-only" || status.kind === "settled" ? EMPTY_REPLY : reply;
-	const answered = open.filter(({ one }) => isSaid(saidAt(shown.each, one.id))).length;
+	const answer = choicesOnly
+		? {
+				each: Object.fromEntries(
+					open.map(({ one }) => [one.id, { picks: saidAt(shown.each, one.id)?.picks ?? [], words: "" }]),
+				),
+				all: "",
+			}
+		: shown;
+	const answered = open.filter(({ one }) => isSaid(saidAt(answer.each, one.id))).length;
 	const say = (id: string, said: Said) => {
 		setIssue(undefined);
 		onReply({ ...reply, each: { ...reply.each, [id]: said } });
@@ -120,7 +135,7 @@ export function DecisionForm({
 		if (!canSend) {
 			return;
 		}
-		const checked = prepareSubmission(decision, reply, left, showGeneral);
+		const checked = prepareSubmission(decision, answer, left, showGeneral);
 		if (!checked.ok) {
 			setIssue(checked.issue);
 			if (checked.issue === "empty") {
@@ -130,7 +145,21 @@ export function DecisionForm({
 		}
 		onSubmit(checked.reply, checked.answered);
 	};
-	const suggestions = open.length > 1 && hasSuggestion(decision, reply, left);
+	const suggested = canSend && open.length > 1 ? withSuggested(decision, answer, left) : answer;
+	function applySuggestions() {
+		if (!choicesOnly) {
+			onReply(suggested);
+			return;
+		}
+		// Only copy the changed picks back. Hidden words remain in the private draft.
+		const updates = open.flatMap(({ one: { id } }) => {
+			const choice = saidAt(suggested.each, id);
+			return choice && choice !== saidAt(answer.each, id)
+				? [[id, { ...(saidAt(reply.each, id) ?? NOTHING), picks: choice.picks }] as const]
+				: [];
+		});
+		onReply({ ...reply, each: { ...reply.each, ...Object.fromEntries(updates) } });
+	}
 	const note = status.kind === "settled" ? labels.settled(status.mine, status.outcome) : statusNote(status, labels);
 	return (
 		<form
@@ -145,6 +174,7 @@ export function DecisionForm({
 				}
 			}}
 			onKeyDown={(event) => {
+				if (keepDraft(event.nativeEvent)) return;
 				onKey(event, send);
 				if (event.defaultPrevented) event.stopPropagation();
 			}}
@@ -161,6 +191,8 @@ export function DecisionForm({
 					{open.map(({ one, at }, n) => (
 						<Row
 							at={at}
+							choicesOnly={choicesOnly}
+							choiceMarkdown={choiceMarkdown}
 							disabled={disabled}
 							key={one.id}
 							labels={labels}
@@ -218,13 +250,8 @@ export function DecisionForm({
 						</Button>
 					)}
 					<output className={styles.gap}>{issue === undefined ? "" : labels.issue(issue)}</output>
-					{suggestions && canSend ? (
-						<Button
-							data-decision-suggested=""
-							hierarchy="tertiary"
-							onClick={() => onReply(withSuggested(decision, reply, left))}
-							type="button"
-						>
+					{suggested !== answer ? (
+						<Button data-decision-suggested="" hierarchy="tertiary" onClick={applySuggestions} type="button">
 							{answered === 0 ? labels.allAsSuggested : labels.restAsSuggested}
 						</Button>
 					) : null}
@@ -259,6 +286,8 @@ function statusNote(status: FormStatus, labels: DecisionLabels): string {
 
 function Row({
 	at,
+	choiceMarkdown,
+	choicesOnly,
 	one: { id: questionId, question, because, choices, several = false, suggested = [] },
 	said,
 	many,
@@ -268,6 +297,8 @@ function Row({
 	onNext,
 }: {
 	readonly at: number;
+	readonly choicesOnly: boolean;
+	readonly choiceMarkdown: DecisionFormProps["choiceMarkdown"];
 	readonly one: DecisionQuestion;
 	readonly said: Said;
 	readonly many: boolean;
@@ -278,10 +309,19 @@ function Row({
 }) {
 	const id = useId();
 	const [writing, setWriting] = useState(false);
-	const { pick, key } = questionActions(said, choices, several, onSay, onNext, () => setWriting(true));
+	const { pick, key } = questionActions(said, choices, several, onSay, onNext, () => setWriting(!choicesOnly));
 	return (
 		<li className={styles.question} data-question={at} data-question-id={questionId}>
-			<fieldset aria-labelledby={id} onKeyDown={disabled ? undefined : key}>
+			<fieldset
+				aria-labelledby={id}
+				onKeyDown={
+					disabled
+						? undefined
+						: (event) => {
+								if (!keepDraft(event.nativeEvent)) key(event);
+							}
+				}
+			>
 				<p className={styles.words} id={id}>
 					{many ? <span className={styles.number}>{at + 1}</span> : null}
 					<span>{question}</span>
@@ -289,30 +329,69 @@ function Row({
 				{because === undefined || because === "" ? null : <p className={styles.because}>{because}</p>}
 				{several ? <p className={styles.because}>{labels.pickSeveral}</p> : null}
 				<div className={styles.choices}>
-					{choices?.map((choice, n) => (
-						<label className={styles.choice} data-choice={choice} key={choice}>
-							<input
-								checked={said.picks.includes(choice)}
-								disabled={disabled}
-								name={id}
-								onChange={() => pick(choice)}
-								// A picked one can be let go again.
-								onClick={() => (!several && said.picks.includes(choice) ? pick(choice) : undefined)}
-								type={several ? "checkbox" : "radio"}
-							/>
-							<span aria-hidden="true" className={styles.mark}>
-								{n + 1}
-							</span>
-							<span>{choice}</span>
-							{suggested.includes(choice) ? (
-								<span className={styles.hint} data-decision-hint="" title={labels.suggested}>
-									<span aria-hidden="true">★</span>
-									<span className={styles.unseen}>, {labels.suggested}</span>
+					{choices?.map((choice, n) => {
+						const markdown = choiceMarkdown?.(questionId, choice);
+						const details = markdown?.lines;
+						const description = `${id}-option-${n}`;
+						return (
+							<label
+								className={styles.choice}
+								data-choice={choice}
+								data-rich={details ? "" : undefined}
+								key={choice}
+							>
+								<input
+									aria-labelledby={
+										details
+											? `${description}-title${suggested.includes(choice) ? ` ${description}-hint` : ""}`
+											: undefined
+									}
+									aria-describedby={details ? description : undefined}
+									checked={said.picks.includes(choice)}
+									disabled={disabled}
+									name={id}
+									onChange={() => pick(choice)}
+									// A picked one can be let go again.
+									onClick={() => (!several && said.picks.includes(choice) ? pick(choice) : undefined)}
+									type={several ? "checkbox" : "radio"}
+								/>
+								<span aria-hidden="true" className={styles.mark}>
+									{n + 1}
 								</span>
-							) : null}
-						</label>
-					))}
-					{writing || choices === undefined || !many || said.words !== "" ? (
+								<span>
+									{markdown ? (
+										<span id={`${description}-title`}>
+											<InlineLabel text={markdown.title} />
+										</span>
+									) : (
+										choice
+									)}
+									{details ? (
+										<span id={description} className={styles.detail}>
+											{details.slice(0, 6).map((text, line) => (
+												// biome-ignore lint/suspicious/noArrayIndexKey: fixed display slots, duplicate lines allowed; no interactive state.
+												<span key={`${description}-${line}`}>
+													<InlineLabel text={text} />
+												</span>
+											))}
+										</span>
+									) : null}
+								</span>
+								{suggested.includes(choice) ? (
+									<span
+										className={styles.hint}
+										id={details ? `${description}-hint` : undefined}
+										data-decision-hint=""
+										title={labels.suggested}
+									>
+										<span aria-hidden="true">★</span>
+										<span className={styles.unseen}>, {labels.suggested}</span>
+									</span>
+								) : null}
+							</label>
+						);
+					})}
+					{choicesOnly ? null : writing || choices === undefined || !many || said.words !== "" ? (
 						<Words
 							disabled={disabled}
 							focus={writing}

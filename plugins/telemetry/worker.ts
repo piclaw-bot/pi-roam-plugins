@@ -26,7 +26,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 		const openPaneTool = defineTool({
 			name: "rcarmo__telemetry__pane__open",
 			description:
-				"Open the Hardware meters side-pane beside the conversation. Readings are owner-only; sampling runs only while a viewer holds the pane open.",
+				"Open the Hardware meters side-pane beside the conversation. Readings are owner-only; sampling runs only while an owner has the pane visible.",
 			parameters: obj({}),
 			structuredOutputSchema: obj({ opened: lit(true) }),
 			replay: "safe",

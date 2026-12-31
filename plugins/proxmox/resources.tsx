@@ -306,6 +306,7 @@ export function Resources({
 	refresh,
 	busy,
 	machineLink,
+	guestReadiness,
 }: {
 	reference: ResourceReference;
 	layout: DashboardLayout<"nodes" | "guests" | "storage">;
@@ -314,6 +315,7 @@ export function Resources({
 	refresh: number;
 	busy: boolean;
 	machineLink?: ((guest: ProxmoxGuestSummary) => ReactNode) | undefined;
+	guestReadiness?: ((guest: ProxmoxGuestSummary) => ReactNode) | undefined;
 }) {
 	const { t } = useMessages(messages);
 	const [prefTimeframe, setPrefTimeframe] = usePreference(ProxmoxDefaultTimeframePreference);
@@ -507,6 +509,7 @@ export function Resources({
 										</span>
 										{windowPicker}
 									</div>
+									{!g.template ? guestReadiness?.(g) : null}
 									{!g.template ? machineLink?.(g) : null}
 									{history(g.node, g)}
 								</>

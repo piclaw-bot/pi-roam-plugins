@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { useState } from "react";
+import { handledKey } from "../test/handled-key.ts";
 import { DecisionForm } from "./decision-form.tsx";
 import type { Reply, SubmittedReply } from "./decisions.ts";
 import { CHECKLIST } from "./fixtures.ts";
@@ -29,6 +30,15 @@ it("uses Kurowire’s row keys and focus without sending hidden values or changi
 					Change review
 				</button>
 				<DecisionForm
+					choicesOnly={limited}
+					choiceMarkdown={(_id, choice) => ({
+						title: `**${choice}**`,
+						lines: [
+							"*Test* `inline` ~~label~~",
+							"[link](https://example.test/) ![alt](https://example.test/a)",
+							"<button>unsafe</button>",
+						],
+					})}
 					decision={CHECKLIST}
 					labels={labels}
 					{...(limited ? { left: ["first"] } : {})}
@@ -38,7 +48,17 @@ it("uses Kurowire’s row keys and focus without sending hidden values or changi
 						outgoing.push(reply);
 						setPending(true);
 					}}
-					reply={reply}
+					reply={
+						limited
+							? {
+									...reply,
+									each: {
+										...reply.each,
+										first: { picks: reply.each.first?.picks ?? [], words: "Hidden note" },
+									},
+								}
+							: reply
+					}
 					status={{ kind: pending ? "pending" : "open" }}
 				/>
 			</div>
@@ -51,6 +71,12 @@ it("uses Kurowire’s row keys and focus without sending hidden values or changi
 	const first = row("first").querySelector<HTMLInputElement>("input")!;
 	const press = (target: HTMLElement, key: string, extra: KeyboardEventInit = {}) =>
 		target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
+	assert.ok(page.screen.getByRole("radio", { name: /^Run the tests\s*, Suggested$/ }) === first);
+	const label = first.closest("label")!;
+	assert.equal(label.querySelector("strong")?.textContent, "Run the tests");
+	assert.equal(label.querySelector("code")?.textContent, "inline");
+	assert.ok(label.querySelector("em") && label.querySelector("s"));
+	assert.ok(!label.querySelector("a, img, button, [tabindex], [src], [href]"));
 	first.focus();
 	let preventScroll: boolean | undefined;
 	const nativeFocus = first.focus.bind(first);
@@ -67,13 +93,17 @@ it("uses Kurowire’s row keys and focus without sending hidden values or changi
 		name: labels.wordsFor(CHECKLIST.questions[0]!.question),
 	});
 	assert.equal(document.activeElement === words, true);
-	assert.deepEqual(parentKeys, []);
+	handledKey(words);
+	assert.equal(document.activeElement === words, true);
+	assert.deepEqual(parentKeys.splice(0), ["Escape"]);
 	assert.deepEqual(outgoing, []);
 
 	await page.user.click(change);
 	assert.equal(form.querySelector("[data-decision-general]") === null, true);
 	const remaining = row("first").querySelector<HTMLInputElement>("input")!;
 	remaining.focus();
+	press(remaining, "A");
+	assert.ok(!form.querySelector("textarea"), "choices-only rows cannot reveal a hidden note");
 	press(remaining, "Enter");
 	assert.equal(document.activeElement === form.querySelector("[data-kurowire-send]"), true);
 	assert.deepEqual(outgoing, [], "a partial multi-question decision still requires explicit Send");
@@ -90,4 +120,41 @@ it("uses Kurowire’s row keys and focus without sending hidden values or changi
 	await page.user.click(change);
 	assert.equal(form.querySelector<HTMLTextAreaElement>("[data-decision-general] textarea")?.value, initial.all);
 	assert.equal(row("name").querySelector("textarea")?.value, initial.each.name?.words);
+});
+
+it("suggests only unpicked choices and retains hidden notes in the private draft", async () => {
+	const page = await componentPage({ builtIns: [] });
+	const initial: Reply = {
+		each: { first: { picks: [], words: "Private note" }, also: { picks: ["Announcement"], words: "Keep me" } },
+		all: "Private general answer",
+	};
+	const updates: Reply[] = [];
+	const outgoing: SubmittedReply[] = [];
+	function Fixture() {
+		const [reply, setReply] = useState(initial);
+		return (
+			<DecisionForm
+				choicesOnly
+				decision={CHECKLIST}
+				labels={labels}
+				left={["first", "also"]}
+				onReply={(value) => {
+					updates.push(value);
+					setReply(value);
+				}}
+				onSubmit={(value) => outgoing.push(value)}
+				reply={reply}
+				status={{ kind: "open" }}
+			/>
+		);
+	}
+	page.render(<Fixture />);
+	await page.user.click(await page.screen.findByRole("button", { name: "Rest as suggested" }));
+	assert.deepEqual(updates, [
+		{ ...initial, each: { ...initial.each, first: { picks: ["Run the tests"], words: "Private note" } } },
+	]);
+	await page.user.click(page.screen.getByRole("button", { name: "Send" }));
+	assert.deepEqual(outgoing, [
+		{ each: { first: { picks: ["Run the tests"], words: "" }, also: { picks: ["Announcement"], words: "" } } },
+	]);
 });

@@ -1,11 +1,16 @@
 # Changelog
 
+## [0.2.2] - 2026-12-30
+
+- Let Subscriptions check the current delegation at both provider homes before showing an account behind a Steward. Existing masking clients can keep using the same contract.
+
 ## [0.2.1] - 2026-12-29
 
-- Migrate saved settings on reload without dropping an existing upstream approval.
+- Mark the plugin experimental and say so at the top of its README. No behaviour change.
 
 ## [0.2.0] - 2026-12-29
 
+- Migrate saved settings on reload without dropping an existing upstream approval.
 - Choose Auto’s routed models separately from the directly selectable models. A model can answer through Auto without appearing in the model picker. Its name still appears on the reply and in Usage.
 - Keep existing Auto routing until you edit **Routed models**. An explicitly empty list makes Auto unavailable, even when direct models remain.
 

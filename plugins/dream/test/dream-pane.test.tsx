@@ -11,6 +11,7 @@ import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
 import { type FixturePage, fixturePage } from "../../../shared/test/component.ts";
+import { handledKey } from "../../../shared/test/handled-key.ts";
 import {
 	DEFAULT_DREAM_PROMPT,
 	DEFAULT_DREAM_SYNTHESIZER,
@@ -493,7 +494,10 @@ it("submits notes searches explicitly, retries a failure, and clears results wit
 	assert.ok(document.activeElement === query);
 	assert.ok(viewer.queryByText(citation) === null);
 	assert.ok(viewer.queryByRole("button", { name: "Clear notes search" }) === null);
-	await page.user.keyboard("unsent{Escape}");
+	await page.user.keyboard("unsent");
+	handledKey(query);
+	assert.equal(query.value, "unsent");
+	await page.user.keyboard("{Escape}");
 	assert.equal(query.value, "");
 	assert.ok(document.activeElement === query);
 	assert.equal(queries.length, 4);

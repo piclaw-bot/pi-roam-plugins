@@ -28,7 +28,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
-import { StewardMasking } from "../../../shared/steward-contract.ts";
+import { StewardAccountAccess, StewardMasking } from "../../../shared/steward-contract.ts";
 import { replayStewardHistory, storedStewardBackend } from "../attribution.ts";
 import { StewardModels, StewardProxy } from "../contract.ts";
 import { AUTO_MODEL_ID } from "../model.ts";
@@ -240,7 +240,13 @@ test("native Steward pins an Auto-only model through a tool round without granti
 			);
 			const masking = await ctx.get(StewardMasking, {});
 			const { entries } = await masking.list({ workspace }, ctx);
-			assert.deepEqual(entries.find((entry) => entry.meta === steward)?.masked, [ALLOWED, SECOND]);
+			const entry = entries.find((entry) => entry.meta === steward)!;
+			assert.deepEqual(entry.masked, [ALLOWED, SECOND]);
+			const access = await ctx.get(StewardAccountAccess, {});
+			const binding = { meta: steward, workspace, upstream, revision: entry.revision };
+			assert.deepEqual(await access.verify(binding, ctx), { upstreamHome: pi });
+			for (const stale of [{ revision: entry.revision - 1 }, { upstream: steward }, { workspace: pi }])
+				assert.deepEqual(await access.verify({ ...binding, ...stale }, ctx), {});
 		}, context);
 
 		await harness.host.root(async (ctx) => {
@@ -284,6 +290,7 @@ test("native Steward pins an Auto-only model through a tool round without granti
 				await assert.rejects(proxy.start({ model, context: { messages: [] } }, ctx), /request refused/i);
 			}
 			await assert.rejects(ctx.get(StewardMasking, {}), /server code only|not admitted/i);
+			await assert.rejects(ctx.get(StewardAccountAccess, {}), /server code only|not admitted/i);
 		}, context);
 		assert.equal(
 			requests.length,

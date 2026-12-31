@@ -265,6 +265,18 @@ export const ICON_ITEMS: readonly IconManifestItem[] = [
 		...itemPaths("editor"),
 	},
 	{
+		slug: "flint",
+		title: "Flint",
+		pluginName: "rcarmo.flint",
+		issueNumber: null,
+		tier: "tier3",
+		tierLabel: "STUDIO",
+		roamManifestIcon: "edit_square",
+		subtitle: "Markdown vault editor",
+		summary: "Obsidian-style live preview, typed properties, wikilinks, editable tables, image editing, outline, backlinks and autosave for Markdown vaults.",
+		...itemPaths("flint"),
+	},
+	{
 		slug: "office",
 		title: "Office",
 		pluginName: "rcarmo.office",
@@ -975,6 +987,28 @@ export const ICON_SPECS: Record<string, IconGeometrySpec> = {
 					[2, 8, "blue"],
 					[3, 7, "blue"],
 					[4, 6, "blue"],
+				],
+			},
+		],
+	},
+	flint: {
+		wire: [
+			`<path d="M19 13H39L46 20V51H19V13Z"/>`,
+			`<polyline points="39,13 39,20 46,20"/>`,
+			`<path d="M25 45L32 36L39 45M28.5 42H35.5"/>`,
+		],
+		groups: [
+			{
+				originX: 24,
+				originY: 24,
+				cellSize: 3.6,
+				cells: [
+					[0, 0, "violet"],
+					[0, 1, "blue"],
+					[0, 2, "cyan"],
+					[1, 0, "coral"],
+					[1, 1, "blue"],
+					[1, 2, "cyan"],
 				],
 			},
 		],

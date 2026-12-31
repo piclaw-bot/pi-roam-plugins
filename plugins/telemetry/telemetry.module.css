@@ -120,6 +120,8 @@
 	gap: var(--semantic-dimension-space-gap-small);
 	padding: var(--semantic-dimension-space-padding-small);
 	overflow-y: auto;
+	min-inline-size: 0;
+	container-type: inline-size;
 	font: var(--semantic-typography-ui-tertiary);
 }
 
@@ -129,8 +131,14 @@
 
 .meterGrid {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+	grid-template-columns: minmax(0, 1fr);
 	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+@container (min-width: 22rem) {
+	.meterGrid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
 }
 
 .meter {
@@ -145,6 +153,7 @@
 }
 
 .meterHead {
+	margin: 0;
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
@@ -152,11 +161,17 @@
 	gap: calc(var(--semantic-dimension-space-gap-x-small) / 2);
 }
 
+.meterHead > * {
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	overflow-wrap: anywhere;
+}
+
 .meterValue {
+	margin: 0;
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-ui-tertiary);
 	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
 }
 
 .sparkline {

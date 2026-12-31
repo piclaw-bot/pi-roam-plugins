@@ -103,6 +103,22 @@
 		border-color 100ms,
 		box-shadow 100ms;
 }
+.choice[data-rich] {
+	flex: 1 1 12rem;
+	align-items: flex-start;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+.detail {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin-block-start: var(--semantic-dimension-space-gap-x-small);
+	font-variant-numeric: tabular-nums;
+}
+.detail code {
+	white-space: pre-wrap;
+	color: var(--semantic-color-text-code);
+}
 .say {
 	gap: 6px;
 	border-style: dashed;

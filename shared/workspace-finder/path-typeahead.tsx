@@ -9,6 +9,7 @@ import {
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { DescriptionIcon, FolderIcon } from "@earendil-works/pi-roam/v1/web";
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { keepDraft } from "../draft-keys/draft-keys.ts";
 import styles from "./path-typeahead.module.css";
 import type { FindFilesInput, FindFilesResult } from "./schema.ts";
 import {
@@ -234,7 +235,7 @@ function ScopedPathFinder({
 	};
 
 	const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-		if (e.nativeEvent.isComposing) return;
+		if (keepDraft(e.nativeEvent)) return;
 		if (e.key === "Escape") {
 			if (open || abortRef.current) {
 				e.preventDefault();

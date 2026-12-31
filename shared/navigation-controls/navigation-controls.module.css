@@ -64,3 +64,59 @@
 	stroke-width: 2;
 	stroke-dasharray: 5 2;
 }
+
+.keys {
+	margin-inline-start: 10px;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+.grid {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+}
+.step,
+.percent {
+	min-inline-size: 28px;
+	padding: 4px 6px;
+	border: 0;
+	border-radius: 7px;
+	background: none;
+	color: inherit;
+	cursor: pointer;
+	font: var(--semantic-typography-ui-secondary);
+	font-variant-numeric: tabular-nums;
+}
+.percent {
+	min-inline-size: 44px;
+	color: var(--semantic-color-text-secondary);
+}
+.step:hover,
+.percent:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+.step:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+@media (pointer: coarse) {
+	.grid button {
+		min-inline-size: 44px;
+		min-block-size: 44px;
+	}
+}
+.overview[data-grid] {
+	inline-size: 188px;
+	block-size: auto;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--semantic-color-text-secondary) 7%, transparent);
+	box-shadow: none;
+	color: var(--semantic-color-text-information);
+}
+.overview[data-grid] .mark:not([data-selected]) {
+	fill: color-mix(in srgb, var(--semantic-color-text-secondary) 50%, transparent);
+}
+.overview[data-grid] .visible {
+	fill: color-mix(in srgb, currentColor 8%, transparent);
+}

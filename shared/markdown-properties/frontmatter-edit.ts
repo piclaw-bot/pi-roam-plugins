@@ -48,7 +48,9 @@ export type FrontmatterEdit =
 	| { readonly type: "append-items"; readonly key: string; readonly items: readonly string[] }
 	| { readonly type: "remove-item"; readonly key: string; readonly index: number }
 	| { readonly type: "remove"; readonly key: string }
-	| { readonly type: "rename"; readonly key: string; readonly newKey: string };
+	| { readonly type: "rename"; readonly key: string; readonly newKey: string }
+	| { readonly type: "move"; readonly key: string; readonly direction: -1 | 1 }
+	| { readonly type: "convert"; readonly key: string; readonly kind: FrontmatterFieldKind };
 
 export type FrontmatterEditFailure =
 	| FrontmatterComplexReason
@@ -81,19 +83,33 @@ function analyze(markdown: string) {
 	return { lines, fence, properties, reason };
 }
 
-export function parseEditableFrontmatter(markdown: string): EditableFrontmatter {
+export function parseEditableFrontmatter(
+	markdown: string,
+	registryKinds?: Readonly<Record<string, FrontmatterFieldKind>>,
+): EditableFrontmatter {
 	const { fence, properties, reason } = analyze(markdown);
 	return {
 		format: fence?.format ?? "none",
 		complex: reason !== undefined,
 		...(reason ? { reason } : {}),
 		entries:
-			properties?.map((property) => ({
-				...describeYamlProperty(property),
-				style: property.style,
-				startLine: property.startLine,
-				endLine: property.endLine,
-			})) ?? [],
+			properties?.map((property) => {
+				const described = describeYamlProperty(property);
+				// Vault-wide registry (#350) wins over per-file inference, unless
+				// the value shape makes it impossible (list under a scalar type).
+				const registryKind = registryKinds?.[described.key];
+				const kind =
+					registryKind && !(Array.isArray(described.value) && registryKind !== "list" && registryKind !== "tags")
+						? registryKind
+						: described.kind;
+				return {
+					...described,
+					kind,
+					style: property.style,
+					startLine: property.startLine,
+					endLine: property.endLine,
+				};
+			}) ?? [],
 	};
 }
 
@@ -220,6 +236,76 @@ export function applyFrontmatterEdit(markdown: string, edit: FrontmatterEdit): F
 				}
 				if (token === null) return invalid;
 				lines[startLine] = replaceScalar(line, start, end, token);
+				break;
+			}
+
+			case "move": {
+				const spanHasStandalone = (e: YamlProperty) =>
+					e.style === "block-list" &&
+					lines
+						.slice(e.startLine + 1, e.endLine)
+						.some((l, i) => !e.items.some((item) => item.line === e.startLine + 1 + i) && l.text.trim() !== "");
+				if (spanHasStandalone(entry)) return invalid;
+				const index = properties!.findIndex(({ key }) => key === edit.key);
+				const other = properties![index + edit.direction];
+				if (!other) return ok(markdown);
+				const blockOf = (entry: YamlProperty) => lines.slice(entry.startLine, entry.endLine);
+				const first = edit.direction === -1 ? other : entry;
+				const second = edit.direction === -1 ? entry : other;
+				// Only swap adjacent blocks with nothing but the two properties between
+				// their spans; comments/blank lines between them stay where they are
+				// only when the blocks are directly adjacent.
+				if (first.endLine !== second.startLine) return invalid;
+				const swapped = [...blockOf(second), ...blockOf(first)];
+				lines.splice(first.startLine, second.endLine - first.startLine, ...swapped);
+				break;
+			}
+			case "convert": {
+				if (
+					entry.style === "block-list" &&
+					lines
+						.slice(entry.startLine + 1, entry.endLine)
+						.some(
+							(l, i) =>
+								!entry.items.some((item) => item.line === entry.startLine + 1 + i) && l.text.trim() !== "",
+						)
+				)
+					return invalid;
+				// Obsidian property type switch: rewrite only this property's lines,
+				// preserving its key and any trailing comment on the header line.
+				const described = describeYamlProperty(entry);
+				const commentMatch = /\s+(#.*)$/.exec(line.text);
+				const comment = commentMatch ? ` ${commentMatch[1]}` : "";
+				const scalarValue = typeof described.value === "string" ? described.value : undefined;
+				const listValue = Array.isArray(described.value) ? described.value : undefined;
+				let texts: string[] | null = null;
+				if (edit.kind === "tags" || edit.kind === "list") {
+					const items =
+						listValue ??
+						(scalarValue
+							? scalarValue
+									.split(",")
+									.map((v) => v.trim())
+									.filter(Boolean)
+							: []);
+					const tokens = itemTokens(items);
+					if (tokens)
+						texts = tokens.length
+							? [`${edit.key}:${comment}`, ...tokens.map((item) => `  - ${item}`)]
+							: [`${edit.key}: []${comment}`];
+				} else {
+					const raw = scalarValue ?? (listValue ? listValue.join(", ") : "");
+					let value = raw;
+					if (edit.kind === "checkbox") value = /^(?:true|yes|on|1)$/i.test(raw.trim()) ? "true" : "false";
+					if (edit.kind === "number" && !editableDecimal(raw.trim())) value = "0";
+					if (edit.kind === "date" && !calendarDate(raw.trim())) value = new Date().toISOString().slice(0, 10);
+					if (edit.kind === "datetime" && !datetimeParts(raw.trim()))
+						value = `${new Date().toISOString().slice(0, 10)}T00:00`;
+					const token = valueToken(value, edit.kind);
+					if (token !== null) texts = [`${edit.key}: ${token}${comment}`];
+				}
+				if (!texts) return invalid;
+				lines.splice(entry.startLine, entry.endLine - entry.startLine, ...texts.map((text) => ({ text, ending })));
 				break;
 			}
 			case "append-items": {

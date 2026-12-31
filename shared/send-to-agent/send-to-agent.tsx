@@ -14,6 +14,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { draftPopup, keepDraft } from "../draft-keys/draft-keys.ts";
 import type { sendLabels } from "./messages.ts";
 import styles from "./send-to-agent.module.css";
 
@@ -98,7 +99,7 @@ function SendPopup(props: Omit<Props, "target"> & Destination) {
 	const title = t("paneSendTitle");
 	const triggerLabel = props.triggerLabel ?? title;
 	const open = !disabled && popup.open;
-	const onOpenChange = (next: boolean) => {
+	const onOpenChange: typeof popup.onOpenChange = (next, details) => {
 		if (next) {
 			if (expired(props.expiresAt)) {
 				pointerText.current = undefined;
@@ -118,10 +119,10 @@ function SendPopup(props: Omit<Props, "target"> & Destination) {
 			setSnapshot(undefined);
 		}
 		pointerText.current = undefined;
-		popup.onOpenChange(next);
+		popup.onOpenChange(next, details);
 	};
 	return (
-		<Popover.Root popup={{ ...popup, open, onOpenChange }}>
+		<Popover.Root popup={draftPopup({ ...popup, open, onOpenChange })}>
 			<Popover.Trigger
 				disabled={disabled}
 				onPointerDown={(event) => {
@@ -325,7 +326,7 @@ function Preview({
 							value={note}
 							onValueChange={setNote}
 							onKeyDown={(e) => {
-								if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat) {
+								if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !keepDraft(e.nativeEvent) && !e.repeat) {
 									e.preventDefault();
 									void submit("agent");
 								}
@@ -345,7 +346,19 @@ function Preview({
 								{t("paneSendChat")}
 							</Button>
 						)}
-						<Button density="compact" pending={action.pending} onClick={() => void submit("agent")}>
+						<Button
+							density="compact"
+							pending={action.pending}
+							onClick={() => void submit("agent")}
+							onKeyDownCapture={(e) => {
+								// A focusable pending button prevents every key except Tab at the target.
+								// Let a fresh Escape dismiss the review before that, never a consumed key.
+								if (action.pending && e.key === "Escape" && !keepDraft(e.nativeEvent)) {
+									e.preventDefault();
+									close();
+								}
+							}}
+						>
 							{t("paneSendAction")}
 						</Button>
 					</div>

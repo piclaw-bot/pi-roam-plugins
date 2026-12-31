@@ -35,6 +35,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
+import { StewardAccountAccess, StewardMasking } from "../../../shared/steward-contract.ts";
 import { StewardModels } from "../contract.ts";
 
 const ENDPOINT = "http://127.0.0.1:9/steward-fixture/v1";
@@ -229,7 +230,18 @@ for (const mutation of ["revoke", "move"] as const)
 							setTimeout(() => reject(new Error("definition not reached")), 10000),
 						),
 					]);
-					await change();
+					// Verify the same ready binding before and after the synthetic grant change.
+					await server!.host.root(async (root) => {
+						const hook = await root.get(StewardMasking, {});
+						const entry = (await hook.list({ workspace }, root)).entries.find((item) => item.meta === steward);
+						assert.equal(entry?.state, "ready");
+						const binding = { meta: steward, workspace, upstream, revision: entry!.revision };
+						const access = await root.get(StewardAccountAccess, {});
+						assert.deepEqual(await access.verify(binding, root), { upstreamHome: pi });
+						await change();
+						const revoked = await access.verify(binding, root).catch(() => null);
+						assert.equal(revoked?.upstreamHome, undefined);
+					}, context);
 					release();
 					await assert.rejects(pending);
 					assert.equal(requests, 0);

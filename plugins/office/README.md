@@ -1,10 +1,10 @@
 # Office
 
-Review documents, spreadsheets and slides in **Files** without changing the originals. In Code Mode, agents can extract text and tables or create Word documents and Excel workbooks.
+Check a document, spreadsheet or slide deck without another app and without risk of changing it. Agents can also pull text and tables out of these files, or write Word documents and Excel workbooks for you.
 
 [![Office spreadsheet showing weekly film processing volumes, sales, costs and margins, with comment markers and tabs for Weekly sales and Rates.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/office-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/office-pane.png)
 
-Download the [sample film lab workbook](https://github.com/rcarmo/pi-roam-plugins/raw/refs/heads/main/demo-data/office/lab-orders.xlsx) and open it in **Files**.
+Download the [sample film lab workbook](https://github.com/rcarmo/pi-roam-plugins/raw/refs/heads/main/demo-data/office/lab-orders.xlsx), add it to a workspace folder and open it in **Files**. On the **Weekly sales** sheet, select the **Margin** heading twice to put the best week first. Turn on **Formulae** to see how margin comes from sales and cost, which use the prices on the **Rates** sheet. The viewer does not change the workbook.
 
 ## Inspect a spreadsheet or table
 

@@ -7,10 +7,18 @@ import { allow, constant, BACKGROUND_CONTEXT as context, PluginError } from "@ea
 import { DESKTOP, ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { CloseReady } from "../../../shared/pane-close/test/close-request.tsx";
-import { sidePaneId, TabNameReporters, tabArea } from "../../../shared/pane-close/test/tabs.tsx";
+import {
+	sidePaneId,
+	TabNameReporters,
+	TestSessionTabsProvider,
+	tabArea,
+} from "../../../shared/pane-close/test/tabs.tsx";
 import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
 import { fixturePage } from "../../../shared/test/component.ts";
+import { type CommentOutcome, type CommentPreview, CommentReviews, type PendingComment } from "../comments-contract.ts";
 import {
+	type BrowsePage,
+	type BrowseQuery,
 	DAY,
 	type DiffTarget,
 	GiteaCommitChartPreference,
@@ -23,10 +31,11 @@ import {
 	type Repo,
 	type Selection,
 	type Snapshot,
-	Tracker,
+	TrackerV2,
 } from "../contract.ts";
 import { GiteaPane } from "../contract.web.ts";
 import { messages } from "../messages.ts";
+import { type PrivateOperation, type PrivateReadGrant, PrivateReadOwners } from "../private-reads-contract.ts";
 import web, { TrackerPane } from "../web.tsx";
 import { pressRight, saveSnapshot } from "./screenshot.node.ts";
 
@@ -93,8 +102,15 @@ async function mount(
 		refresh?: () => Promise<boolean>;
 		beforeWrite?: () => Promise<void>;
 		closeRequests?: boolean;
+		comments?: {
+			rows: PendingComment[];
+			preview: (id: string) => Promise<CommentPreview | null>;
+			approve: (ticket: string) => Promise<CommentOutcome>;
+		};
+		privateGrant?: boolean;
 		readDetails?: (args: Selection) => Promise<ItemDetails>;
 		readDiff?: (args: DiffTarget) => Promise<string>;
+		readBrowse?: (args: BrowseQuery) => Promise<BrowsePage>;
 		shot?: boolean;
 		withDisplay?: boolean;
 		longCommit?: boolean;
@@ -204,6 +220,7 @@ async function mount(
 		origin,
 		binding: "initial-binding",
 		settingsRevision: 0,
+		selectionRevision: 0,
 		account: options.shot ? "operator" : "rui",
 		customCa: false,
 		zone: "UTC",
@@ -221,8 +238,12 @@ async function mount(
 	const sends: unknown[] = [];
 	const reads: Selection[] = [];
 	const diffs: DiffTarget[] = [];
+	const browses: BrowseQuery[] = [];
 	let change: ((value: Snapshot) => void) | undefined;
 	let attemptClose: (() => void) | undefined;
+	let changeComments: ((value: PendingComment[]) => void) | undefined;
+	const cancelledComments: string[] = [];
+	const privateActions: unknown[] = [];
 	const id = sidePaneId(GiteaPane.part);
 	const { tabs, closed } = tabArea(id, []);
 	const page = await fixturePage(
@@ -246,6 +267,48 @@ async function mount(
 			],
 			facets: [{ name: "rcarmo.gitea", facet: web }],
 			serve: [
+				...(options.privateGrant
+					? [
+							{
+								serve: (host: Parameters<import("../../../shared/test/component.ts").StandIn["serve"]>[0]) =>
+									host.serve(
+										PrivateReadOwners,
+										(_params, _principal, _admitted, self) => {
+											const active = self.writable<PrivateReadGrant | null>(null);
+											let staged: PrivateReadGrant | null = null;
+											return {
+												grant: self.derive([active], ([value]) => value),
+												prepare: async ({ repos, operations }) => {
+													privateActions.push({ repos, operations });
+													staged = {
+														origin,
+														account: "rui",
+														accountId: 5,
+														generation: 1,
+														repos: repos.map((name, index) => ({ name, id: index + 10 })),
+														operations,
+														expires: Date.now() + 60_000,
+													};
+													return { ...staged, review: "r".repeat(36) };
+												},
+												activate: async ({ review }) => {
+													privateActions.push({ review });
+													active.set(staged);
+													return true;
+												},
+												cancel: async () => true,
+												revoke: async () => {
+													privateActions.push("revoke");
+													active.set(null);
+													return true;
+												},
+											};
+										},
+										{ admit: () => constant(allow({})) },
+									),
+							},
+						]
+					: []),
 				...(options.closeRequests
 					? [
 							{
@@ -263,6 +326,30 @@ async function mount(
 							},
 						]
 					: []),
+				{
+					serve: (host) =>
+						host.serve(
+							CommentReviews,
+							(_params, _principal, _admitted, self) => {
+								const queue = self.writable(options.comments?.rows ?? []);
+								changeComments = (rows) => queue.set(rows);
+								return {
+									pending: self.derive([queue], ([rows]) => rows),
+									preview: async ({ id }) => options.comments?.preview(id) ?? null,
+									approve: async ({ ticket }) => {
+										queue.set([]);
+										return options.comments?.approve(ticket) ?? "refused";
+									},
+									cancel: async ({ id }) => {
+										cancelledComments.push(id);
+										queue.set(queue.value.filter((row) => row.id !== id));
+										return true;
+									},
+								};
+							},
+							{ admit: () => constant(allow({})) },
+						),
+				},
 				sendStandIn(
 					session,
 					(args, key) => {
@@ -273,7 +360,7 @@ async function mount(
 				{
 					serve: (host) =>
 						host.serve(
-							Tracker,
+							TrackerV2,
 							(_params, _principal, _admitted, self) => {
 								const cell = self.writable(start);
 								change = (value) => cell.set(value);
@@ -292,6 +379,37 @@ async function mount(
 										writes.push(args);
 										await options.beforeWrite?.();
 										return `${args.owner}/${args.name}`;
+									},
+									browse: async (args) => {
+										browses.push(args);
+										return (
+											options.readBrowse?.(args) ?? {
+												repo: {
+													name: args.repo,
+													visibility: "private" as const,
+													archived: false,
+													description: "Browsed repository",
+													website: "",
+													defaultBranch: "main",
+													openIssues: 2,
+													stars: 5,
+												},
+												items: [
+													{
+														number: 3,
+														pr: false,
+														title: "An older private issue",
+														created: now - 90 * DAY,
+														updated: now - 80 * DAY,
+														state: "closed" as const,
+														comments: 1,
+													},
+												],
+												page: args.page,
+												hasNext: args.page < 2,
+												total: 26,
+											}
+										);
 									},
 									details: async (args) => {
 										reads.push(args);
@@ -337,7 +455,11 @@ async function mount(
 		context,
 	);
 	test.after(() => page.close(context));
-	const tracker = <TrackerPane preferences={options.preferences ?? false} target={{ session, conversation }} />;
+	const tracker = (
+		<TestSessionTabsProvider value={tabs}>
+			<TrackerPane preferences={options.preferences ?? false} target={{ session, conversation }} />
+		</TestSessionTabsProvider>
+	);
 	page.render(
 		<>
 			{options.closeRequests && (
@@ -368,6 +490,10 @@ async function mount(
 		connections,
 		reads,
 		diffs,
+		browses,
+		cancelledComments,
+		privateActions,
+		replaceComments: (rows: PendingComment[]) => changeComments?.(rows),
 		snapshot,
 		closed,
 		id,
@@ -1330,3 +1456,374 @@ for (const viewport of [DESKTOP, PHONE]) {
 		);
 	});
 }
+
+it("browses older items only on request, pages explicitly and offers no sharing for browsed rows", async (test) => {
+	const { screen, user, browses, reads, sends } = await mount(test);
+	const section = within(await screen.findByRole("region", { name: "Browse older items" }));
+	const browsePages = () => browses.map((query) => query.page);
+	// Nothing is fetched or polled until the owner asks for a page.
+	assert.equal(browses.length, 0);
+	await user.click(section.getByRole("button", { name: "Browse" }));
+	const title = await section.findByRole("link", { name: "An older private issue" });
+	assert.equal(title.getAttribute("href"), `${origin}/team/public/issues/3`);
+	assert.deepEqual(browses, [{ binding: "initial-binding", repo: "team/public", kind: "all", state: "all", page: 1 }]);
+	section.getByText(/Private · Default branch main · 2 open issues · 5 stars/);
+	section.getByText("Page 1 · 26 items");
+	assert.equal(Boolean(section.queryByRole("button", { name: /^Send to Agent:/ })), false);
+	assert.deepEqual(sends, []);
+	// The browsed item can be inspected in place.
+	await user.click(section.getByRole("button", { name: "Details: team/public · Issue #3" }));
+	const inspector = await section.findByRole("region", { name: "Details: team/public · Issue #3" });
+	await within(inspector).findByText("Private PR fixture");
+	assert.deepEqual(reads, [{ binding: "initial-binding", repo: "team/public", number: 3, pr: false }]);
+	// Paging is one explicit request per page; the last page disables Next.
+	await user.click(section.getByRole("button", { name: "Next page" }));
+	await section.findByText("Page 2 · 26 items");
+	assert.deepEqual(browsePages(), [1, 2]);
+	assert.equal(section.getByRole<HTMLButtonElement>("button", { name: "Next page" }).disabled, true);
+	await user.click(section.getByRole("button", { name: "Previous page" }));
+	await section.findByText("Page 1 · 26 items");
+	assert.equal(browses.length, 3);
+});
+
+function historyPage(query: BrowseQuery, title: string, hasNext = false): BrowsePage {
+	return {
+		repo: { name: query.repo, visibility: "unknown", archived: false, description: "Historical repo", website: "" },
+		items: [{ number: query.page, pr: true, title, created: Date.now() - 90 * DAY, updated: Date.now() - 80 * DAY }],
+		page: query.page,
+		hasNext,
+	};
+}
+
+it("keeps filtered history and keyboard focus while paging and changing the live scheme", async (test) => {
+	const second = Promise.withResolvers<BrowsePage>();
+	const page = await mount(test, {
+		readBrowse: async (query) => {
+			if (query.page === 2 && query.state === "open") throw new Error("Unavailable");
+			return query.page === 2 ? second.promise : historyPage(query, "First filtered page", true);
+		},
+	});
+	const { screen, browses, user, behavior } = page;
+	const region = await screen.findByRole("region", { name: "Browse older items" });
+	const section = within(region);
+	await pick(page, section.getByRole("combobox", { name: /^Repository/ }), "team/private");
+	await pick(page, section.getByRole("combobox", { name: /^Item type/ }), "Pull requests only");
+	await pick(page, section.getByRole("combobox", { name: /^State/ }), "Closed only");
+	assert.equal(browses.length, 0);
+	const load = section.getByRole("button", { name: "Browse" });
+	load.focus();
+	await user.keyboard("{Enter}");
+	await section.findByRole("link", { name: "First filtered page" });
+	section.getByText("Visibility unverified");
+	const query = { binding: "initial-binding", repo: "team/private", kind: "pulls", state: "closed", page: 1 } as const;
+	assert.deepEqual(browses, [query]);
+	assert.equal(document.activeElement === load, true);
+
+	const next = section.getByRole("button", { name: "Next page" });
+	next.focus();
+	await user.keyboard("{Enter}");
+	try {
+		await section.findByText("Reading older items…");
+		assert.equal(document.activeElement === next, true);
+		assert.equal(next.getAttribute("aria-disabled"), "true");
+		assert.equal(section.queryByRole("link", { name: "First filtered page" }), null);
+		await user.keyboard("{Enter}");
+		assert.deepEqual(browses, [query, { ...query, page: 2 }]);
+	} finally {
+		second.resolve(historyPage({ ...query, page: 2 }, "Second filtered page"));
+	}
+	const link = await section.findByRole("link", { name: "Second filtered page" });
+	const previous = section.getByRole("button", { name: "Previous page" });
+	await waitFor(() => assert.equal(document.activeElement === previous, true));
+	const time = link.closest("tr")?.querySelector("time");
+	assert.ok(time);
+	for (const viewport of [DESKTOP, PHONE]) {
+		const colours = new Set<string>();
+		for (const scheme of ["dark", "light"] as const) {
+			await behavior.setViewport(viewport, scheme);
+			assert.equal(window.matchMedia(`(prefers-color-scheme: ${scheme})`).matches, true);
+			assert.equal(document.activeElement === previous, true);
+			assert.equal(link.isConnected, true);
+			section.getByText("Page 2");
+			section.getByText("Pull requests only");
+			section.getByText("Closed only");
+			assert.ok(region.scrollWidth <= region.clientWidth + 1);
+			colours.add(getComputedStyle(time).color);
+		}
+		assert.equal(colours.size, 2);
+	}
+	assert.equal(browses.length, 2);
+	await user.keyboard("{Enter}");
+	await section.findByRole("link", { name: "First filtered page" });
+	await waitFor(() => assert.equal(document.activeElement === next, true));
+	assert.deepEqual(
+		browses.map((entry) => entry.page),
+		[1, 2, 1],
+	);
+
+	// Changing the filter discards the page and requires a fresh explicit read.
+	await pick(page, section.getByRole("combobox", { name: /^State/ }), "Open only");
+	assert.equal(section.queryByRole("link", { name: "First filtered page" }), null);
+	assert.equal(browses.length, 3);
+	await user.click(load);
+	await section.findByRole("link", { name: "First filtered page" });
+	assert.deepEqual(browses.at(-1), { ...query, state: "open" });
+	section.getByRole("button", { name: "Next page" }).focus();
+	await user.keyboard("{Enter}");
+	await section.findByText(/Could not browse older items/);
+	assert.equal(section.queryByRole("link", { name: "First filtered page" }), null);
+	assert.equal(section.queryByText("Historical repo"), null);
+	assert.equal(document.activeElement === load, true);
+});
+
+it("drops history and late reads when access fails or the selection or binding changes", async (test) => {
+	const late = Promise.withResolvers<BrowsePage>();
+	const lateDetail = Promise.withResolvers<ItemDetails>();
+	let title = "Initial history";
+	const page = await mount(test, {
+		readBrowse: async (query) => (title === "Late history" ? late.promise : historyPage(query, title)),
+		readDetails: () => lateDetail.promise,
+	});
+	const { screen, user, browses, reads, replace, snapshot } = page;
+	const scope = async () => within(await screen.findByRole("region", { name: "Browse older items" }));
+	const browse = async () => user.click((await scope()).getByRole("button", { name: "Browse" }));
+	try {
+		await browse();
+		const initial = await scope();
+		await initial.findByRole("link", { name: "Initial history" });
+		await user.click(initial.getByRole("button", { name: "Details: team/public · PR #1" }));
+		await waitFor(() => assert.equal(reads.length, 1));
+		replace({ ...snapshot, failed: ["TEAM/public"], selectionRevision: 1 });
+		await waitFor(() => assert.equal(screen.queryByRole("link", { name: "Initial history" }) === null, true));
+		assert.equal(screen.queryByRole("region", { name: "Details: team/public · PR #1" }), null);
+		lateDetail.resolve({ description: "Late historical detail" });
+
+		// With the repo still tracked but failed, a fresh browse picks a different repo.
+		title = "Late history";
+		await browse();
+		await waitFor(() => assert.equal(browses.length, 2));
+		assert.equal(browses[1].repo, "team/private");
+		replace({ ...snapshot, failed: ["TEAM/public"], selectionRevision: 2 });
+		await waitFor(() => assert.equal(screen.queryByText("Reading older items…") === null, true));
+		late.resolve(historyPage(browses[1], "Late history"));
+		title = "Current history";
+		await browse();
+		await (await scope()).findByRole("link", { name: "Current history" });
+		assert.equal(screen.queryByRole("link", { name: "Late history" }), null);
+		assert.equal(screen.queryByText("Late historical detail"), null);
+
+		replace({ ...snapshot, binding: "replacement-binding" });
+		await waitFor(() => assert.equal(screen.queryByRole("link", { name: "Current history" }) === null, true));
+		await browse();
+		await (await scope()).findByRole("link", { name: "Current history" });
+		assert.equal(browses.at(-1)?.binding, "replacement-binding");
+	} finally {
+		late.resolve(
+			historyPage({ binding: "unused", repo: "team/private", kind: "all", state: "all", page: 1 }, "Late history"),
+		);
+		lateDetail.resolve({ description: "Late historical detail" });
+	}
+});
+
+const commentId = "a".repeat(36);
+const commentTicket = "b".repeat(36);
+const literalBody = `\n  **not markup** <button>not a control</button>\n\n\t${"long-word".repeat(80)}\nLast line.  \n`;
+function commentFixture() {
+	const expires = Date.now() + 60_000;
+	const requester = "Fixture session agent";
+	const preview: CommentPreview = {
+		ticket: commentTicket,
+		requester,
+		session,
+		origin,
+		account: "rui",
+		repo: "team/private",
+		visibility: "unknown",
+		number: 7,
+		pr: true,
+		title: "Synthetic PR title",
+		state: "open",
+		updatedAt: "2026-12-01T12:00:00Z",
+		body: literalBody,
+		expires,
+	};
+	return { preview, rows: [{ id: commentId, requester, expires }] };
+}
+
+it("reviews the exact comment by keyboard at both widths and schemes, then cancels without posting", async (test) => {
+	const fixture = commentFixture();
+	const reviewed: string[] = [];
+	const { screen, user, behavior, cancelledComments, sends } = await mount(test, {
+		comments: {
+			rows: fixture.rows,
+			preview: async (id) => {
+				reviewed.push(id);
+				return fixture.preview;
+			},
+			approve: async () => assert.fail("Cancellation must not approve"),
+		},
+	});
+	const button = await screen.findByRole("button", { name: "Review comment" });
+	assert.deepEqual(reviewed, []);
+	assert.equal(screen.queryByText("Synthetic PR title"), null);
+	button.focus();
+	await user.keyboard("{Enter}");
+	const dialog = within(await screen.findByRole("dialog", { name: "Review Gitea comment" }));
+	for (const label of [
+		"Synthetic PR title",
+		"Fixture session agent",
+		"team/private",
+		"Visibility unverified",
+		"rui",
+		origin,
+	])
+		dialog.getByText(label);
+	assert.equal(dialog.queryByText("Reported public by Gitea") === null, true);
+	for (const viewport of [DESKTOP, PHONE]) {
+		await behavior.setViewport(viewport, "light");
+		const sheet = within(await screen.findByRole("dialog", { name: "Review Gitea comment" }));
+		const body = sheet.getByRole("region", { name: "Exact comment text" });
+		const literal = body.querySelector("pre")!;
+		const cancel = sheet.getByRole("button", { name: "Cancel" });
+		cancel.focus();
+		const colours = new Set<string>();
+		for (const scheme of ["dark", "light"] as const) {
+			await behavior.setViewport(viewport, scheme);
+			assert.equal(window.matchMedia(`(prefers-color-scheme: ${scheme})`).matches, true);
+			assert.equal(literal.textContent, literalBody);
+			assert.equal(literal.childElementCount, 0);
+			assert.equal(document.activeElement === cancel, true, `${viewport.width}px ${scheme}: focus stays on Cancel`);
+			assert.ok(body.scrollWidth <= body.clientWidth + 1);
+			colours.add(getComputedStyle(literal).color);
+		}
+		assert.equal(colours.size, 2);
+	}
+	await user.keyboard("{Enter}");
+	await waitFor(() => assert.deepEqual(cancelledComments, [commentId]));
+	await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "Review Gitea comment" }) === null, true));
+	await screen.findByText("Comment proposal dismissed.");
+	const heading = screen.getByRole("heading", { name: "Comment proposals" });
+	await waitFor(() => assert.equal(document.activeElement === heading, true));
+	assert.deepEqual(reviewed, [commentId]);
+	assert.deepEqual(sends, []);
+});
+
+it("protects a pending comment approval from pane close and reports uncertain results without retry", async (test) => {
+	const fixture = commentFixture();
+	fixture.preview.visibility = "public";
+	const finish = Promise.withResolvers<CommentOutcome>();
+	const submitted: string[] = [];
+	const { screen, user, attemptClose, closed, id, cancelledComments } = await mount(test, {
+		closeRequests: true,
+		comments: {
+			rows: fixture.rows,
+			preview: async () => fixture.preview,
+			approve: async (ticket) => {
+				submitted.push(ticket);
+				return finish.promise;
+			},
+		},
+	});
+	try {
+		await waitFor(() => assert.ok(document.querySelector("[data-close-ready]")));
+		await user.click(await screen.findByRole("button", { name: "Review comment" }));
+		const dialog = within(await screen.findByRole("dialog", { name: "Review Gitea comment" }));
+		dialog.getByText("Reported public by Gitea");
+		const post = dialog.getByRole("button", { name: "Post comment" });
+		post.focus();
+		await user.keyboard("{Enter}");
+		await dialog.findByText("Posting comment…");
+		assert.equal(post.matches(":disabled"), true);
+		attemptClose();
+		await user.keyboard("{Escape}{Enter}");
+		assert.equal(submitted.length, 1);
+		assert.deepEqual(closed, []);
+	} finally {
+		finish.resolve("uncertain");
+	}
+	await screen.findByText(/did not confirm the result/);
+	await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "Review Gitea comment" }) === null, true));
+	assert.deepEqual(submitted, [commentTicket]);
+	assert.deepEqual(cancelledComments, []);
+	assert.equal(screen.queryByRole("button", { name: "Post comment" }), null);
+	attemptClose();
+	await waitFor(() => assert.deepEqual(closed, [[id]]));
+});
+
+it("removes a comment preview when the live proposal expires without dispatching approval", async (test) => {
+	const fixture = commentFixture();
+	const { screen, user, replaceComments } = await mount(test, {
+		comments: {
+			rows: fixture.rows,
+			preview: async () => fixture.preview,
+			approve: async () => assert.fail("An expired preview must not approve"),
+		},
+	});
+	await user.click(await screen.findByRole("button", { name: "Review comment" }));
+	await screen.findByRole("dialog", { name: "Review Gitea comment" });
+	replaceComments([]);
+	await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "Review Gitea comment" }) === null, true));
+	assert.equal(screen.queryByText("Synthetic PR title"), null);
+});
+
+it("uses keyboard review and revoke for private read grants and retains scope on live scheme changes", async (test) => {
+	const { screen, user, behavior, privateActions } = await mount(test, { privateGrant: true });
+	const button = await screen.findByRole("button", { name: "Private agent reads" });
+	button.focus();
+	await user.keyboard("{Enter}");
+	await screen.findByText("Private reads are off for this session.");
+	assert.deepEqual(privateActions, []);
+	const panel = within(screen.getByRole("region", { name: "Private agent reads" }));
+	const pick = panel.getByRole("checkbox", { name: "team/private" });
+	const listing = panel.getByRole("checkbox", { name: "Pages of issues and pull requests" });
+	const inspecting = panel.getByRole("checkbox", { name: "Inspect descriptions of listed items" });
+	assert.equal(inspecting.getAttribute("aria-disabled"), "true");
+	for (const field of [pick, listing, inspecting]) {
+		field.focus();
+		await user.keyboard(" ");
+		assert.equal(field.getAttribute("aria-checked"), "true");
+	}
+	const review = panel.getByRole("button", { name: "Review private read grant" });
+	for (const viewport of [DESKTOP, PHONE]) {
+		await behavior.setViewport(viewport, "light");
+		review.focus();
+		for (const scheme of ["dark", "light"] as const) {
+			await behavior.setViewport(viewport, scheme);
+			assert.equal(window.matchMedia(`(prefers-color-scheme: ${scheme})`).matches, true);
+			assert.equal(document.activeElement === review, true);
+			assert.equal(pick.getAttribute("aria-checked"), "true");
+			assert.equal(inspecting.getAttribute("aria-checked"), "true");
+		}
+	}
+	await user.keyboard("{Enter}");
+	const sheet = await screen.findByRole("dialog", { name: "Review private read grant" });
+	const dialog = within(sheet);
+	dialog.getByText("team/private (repository 10)");
+	dialog.getByText("rui (account 5)");
+	await dialog.findByText(`Tracker test (${session})`);
+	dialog.getByText(/this session’s agent and its verified subagents/);
+	dialog.getByText(/cannot recall earlier results/);
+	assert.deepEqual(privateActions, [
+		{ repos: ["team/private"], operations: ["metadata", "list", "inspect"] satisfies PrivateOperation[] },
+	]);
+	for (const viewport of [DESKTOP, PHONE]) {
+		await behavior.setViewport(viewport, "light");
+		const open = screen.getByRole("dialog", { name: "Review private read grant" });
+		const approve = within(open).getByRole("button", { name: "Grant private reads" });
+		approve.focus();
+		for (const scheme of ["dark", "light"] as const) {
+			await behavior.setViewport(viewport, scheme);
+			assert.equal(document.activeElement === approve, true);
+			assert.ok(open.scrollWidth <= open.clientWidth + 1);
+			within(open).getByText(`Tracker test (${session})`);
+		}
+	}
+	await user.keyboard("{Enter}");
+	await panel.findByText("Private reads are active for this session.");
+	assert.deepEqual(privateActions[1], { review: "r".repeat(36) });
+	const revoke = panel.getByRole("button", { name: "Revoke private reads" });
+	revoke.focus();
+	await user.keyboard("{Enter}");
+	await panel.findByText("Private reads are off for this session.");
+	assert.equal(privateActions[2], "revoke");
+});

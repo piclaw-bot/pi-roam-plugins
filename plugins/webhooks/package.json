@@ -1,6 +1,6 @@
 {
 	"name": "@rcarmo/pi-roam-plugin-webhooks",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Incoming webhooks as Pi Roam things: token-gated URLs that run an optional sandboxed script and start work in their session.",
 	"type": "module",
 	"license": "MIT",
@@ -33,6 +33,7 @@
 		"owner": "rcarmo",
 		"contributors": [],
 		"tags": [
+			"experimental",
 			"webhooks",
 			"automation",
 			"integrations",

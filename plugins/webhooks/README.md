@@ -1,12 +1,16 @@
 # Webhooks
 
-Webhooks give a session an incoming URL that other services, scripts and bookmarklets can call to start work there. Each webhook is a thing in a session. Open it from the session's **Webhooks** pane to copy its address and token, set what it accepts, add an optional script and review its history.
+Let another service, a script or a browser bookmark start work in a session with one request, instead of someone typing the prompt. Each webhook is a thing in a session, with its own address, token and history.
+
+**Experimental.** Marked experimental on 2026-12-29. The webhook address is token-protected, and a script runs in the sandbox. Still, treat the address as a secret and review its script before sharing the URL outside your own services.
 
 [![A webhook's page showing its address with Copy URL, Copy URL with token and Copy bookmarklet, then its delivery settings.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/webhooks-thing.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/webhooks-thing.png)
 
 ## Create a webhook
 
 Open **Webhooks** from the session menu and choose **New webhook**. You can also add one from the session's **New** menu, under **Configuration**. A webhook delivers only to the session it lives in. If you move it out of a session, it stops delivering and its page says so until you move it back.
+
+Open the webhook from the session's **Webhooks** pane to copy its address and token, set what it accepts, add an optional script and review its history. To try one before any sender has the address, choose **Insert example** in its empty script editor, then **Run test** under **Test**. The test runs the script on a sample request and sends nothing to a model. Configuring and testing need **Edit** on the webhook.
 
 New webhooks accept `POST` only and use the session's own model and folder. On the webhook's page you can:
 
@@ -58,7 +62,7 @@ Return `{ prompt, ...data }` to send `prompt` with the other keys attached as JS
 
 [![The script editor with a highlighted draft, and a test result showing the prompt the draft returned.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/webhooks-script.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/webhooks-script.png)
 
-**Insert example** fills an empty editor. **Test** runs the unsaved draft, or the saved script, on a sample request and shows the prompt, returned value and console output. Testing sends nothing to a model.
+**Insert example** fills an empty editor. **Run test** under **Test** runs the unsaved draft, or the saved script, on a sample request and shows the prompt, returned value and console output. Testing sends nothing to a model.
 
 ## Limits and history
 

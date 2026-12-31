@@ -4,7 +4,7 @@ Open a diagram from **Files** to edit it in Pi Roam or download the current page
 
 [![Draw.io editor showing how photo proofs are approved or sent back for edits, with Save, Export PNG and Export SVG above the diagram.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/drawio-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/drawio-pane.png)
 
-Download the [sample photo approval diagram](https://github.com/rcarmo/pi-roam-plugins/raw/refs/heads/main/demo-data/drawio/workflow.drawio) and open it in **Files**.
+Download the [sample photo approval diagram](https://github.com/rcarmo/pi-roam-plugins/raw/refs/heads/main/demo-data/drawio/workflow.drawio), add it to a workspace folder and open it in **Files**. If it opens in another view, choose **Show as → Draw.io**. Choose **Export PNG** to download the current page as an image; export leaves the file unchanged and works with **Read** access. Editing and **Save** need **Use** access to the machine.
 
 ## Open a diagram
 

@@ -1,6 +1,6 @@
 # System Map
 
-Choose **+ New → System Map** in a session to trace requests between services. Use the charts to spot bottlenecks and follow the same path with a colleague or the session’s agent.
+See where requests slow down between your services on a map with charts, and walk through the same path with a colleague or the session’s agent.
 
 [![The agent traces 36 photos from upload to the gallery. The Resize worker’s queue falls to zero as the Burst worker helps process the previews.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/systemmap-demo.webp)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/systemmap-demo.mp4)
 
@@ -8,7 +8,7 @@ Choose **+ New → System Map** in a session to trace requests between services.
 
 ## Trace a path
 
-You need **Editor** access to the place to create a map. Under **Start with**, choose one of five examples or select **Custom JSON** to paste your own map. All five examples, including the default **Photo service**, use sample data.
+Choose **+ New → System Map** in a session. You need **Editor** access to the place to create a map. Under **Start with**, choose one of five examples or select **Custom JSON** to paste your own map. All five examples, including the default **Photo service**, use sample data.
 
 Select a card to highlight its immediate neighbours, or choose a path above the diagram to follow a series of connections. For example, in **Billing**, select **Webhook retry storm** to see how a database lock delays webhook acknowledgements and triggers retries.
 

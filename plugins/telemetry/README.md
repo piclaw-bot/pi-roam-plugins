@@ -1,16 +1,18 @@
 # Telemetry
 
-Watch this device's CPU, memory, disk, pressure, network, temperature, and accelerator meters in the **Hardware** pane, and compare token use across Pi Roam installations in the **Usage** pane. Hardware readings stay in the pane — sampled only while it is open, never exported. Telemetry also sends usage metrics to Graphite or VictoriaMetrics and queries that server for the combined figures.
+If you run several Pis, see their token use and estimated costs together in the **Usage** pane instead of checking each one. Telemetry sends new metrics to Graphite or VictoriaMetrics and queries that server for the combined figures.
 
 [![Weekly token usage for three Pi Roam instances, with a combined total and a chart for each instance on the same scale.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/telemetry-tokens.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/telemetry-tokens.png)
 
 ## Watch hardware meters
 
-In a session, choose **+ → Hardware**. Only the Pi owner can view the meters. Sampling runs every 2 seconds only while at least one viewer holds the pane open; closing it stops sampling completely, with no idle polling. CPU, memory, and primary-interface network receive/transmit rates (the interface carrying the default route, or the busiest non-loopback interface when no default route can be read) show sparklines over the last two minutes in a compact grid (two charts per row when the pane is wide enough), disks, accelerators, and Linux `/proc/pressure` stall averages show capacity bars, and thermal-zone temperatures appear where the hardware exposes them. Sensors a host cannot provide — common in containers and VMs — are listed as unavailable rather than estimated. Connected machines are not metered yet; the pane covers **This device**.
+In a session, choose **+ → Hardware** to check **This device**. Only Pi owners can view these readings. The Pi samples every two seconds while at least one owner has the pane visible in a foreground browser tab. When the last viewer leaves, sampling stops and the history clears. CPU and network rates need two samples.
+
+The pane shows CPU and memory use, plus disk capacity. On Linux, it also shows available pressure stall readings, temperatures, GPU utilisation and NPU presence. Network rates are Linux-only and cover the default-route interface, or the non-loopback interface with the highest byte count when no default route is available. Sensors that the host cannot read are marked unavailable. Hardware readings stay in the pane and are never exported.
 
 ## Connect a metrics server
 
-Enable [Usage (`rcarmo.usage`)](../usage/) first. Use a trusted network or tunnel: Carbon TCP and HTTP queries send data in clear text without authentication.
+Enable [Usage (`rcarmo.usage`)](../usage/) first; on its own, Usage covers only this Pi. Use a trusted network or tunnel: Carbon TCP and HTTP queries send data in clear text without authentication.
 
 Only a Pi owner can change these settings. On each Pi that should send metrics:
 

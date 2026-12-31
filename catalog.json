@@ -7,7 +7,7 @@
       "pluginName": "rcarmo.crm",
       "packageName": "@rcarmo/pi-roam-plugin-crm",
       "title": "CRM",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Track contacts, organisations and pipelines with a searchable archive of original email.",
       "icon": "group",
       "iconSvg": "plugins/crm/icon.svg",
@@ -26,6 +26,7 @@
         "contacts",
         "crm",
         "email",
+        "experimental",
         "pipelines"
       ],
       "compatibleVersions": "^1.12.0",
@@ -46,7 +47,7 @@
       "pluginName": "rcarmo.daisy",
       "packageName": "@rcarmo/pi-roam-plugin-daisy",
       "title": "Daisy",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "description": "Storage sunburst for This device and every machine Pi Roam can connect to: scan a folder with du or a bounded walk and see what is using the space.",
       "icon": "folder_open",
       "iconSvg": "plugins/daisy/icon.svg",
@@ -81,7 +82,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.daisy"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -185,7 +186,7 @@
       "pluginName": "rcarmo.editor",
       "packageName": "@rcarmo/pi-roam-plugin-editor",
       "title": "Editor",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "description": "CodeMirror 6 + Shiki in-pane file editor for local and remote pi-env machines with optimistic concurrency, Vim mode, and RBAC read-only fallback.",
       "icon": "code",
       "iconSvg": "plugins/editor/icon.svg",
@@ -222,7 +223,56 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.editor"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-30",
+      "owner": {
+        "login": "rcarmo",
+        "url": "https://github.com/rcarmo"
+      },
+      "contributors": []
+    },
+    {
+      "slug": "flint",
+      "pluginName": "rcarmo.flint",
+      "packageName": "@rcarmo/pi-roam-plugin-flint",
+      "title": "Flint",
+      "version": "0.1.1",
+      "description": "Obsidian-style Markdown vault editor with cursor-aware live preview, typed properties, wikilinks, editable tables, image insert/resize/crop, outline, backlinks and autosave.",
+      "icon": "edit_square",
+      "iconSvg": "plugins/flint/icon.svg",
+      "default": "off",
+      "path": "plugins/flint",
+      "facets": [
+        "server",
+        "worker",
+        "web"
+      ],
+      "requires": [
+        "pi.chrome",
+        "pi.coding",
+        "pi.commands",
+        "pi.environments",
+        "pi.files",
+        "pi.harness",
+        "pi.layout",
+        "pi.preferences",
+        "pi.sessions",
+        "pi.transcript"
+      ],
+      "tags": [
+        "editor",
+        "markdown",
+        "notes",
+        "obsidian",
+        "vault",
+        "wikilinks"
+      ],
+      "compatibleVersions": "^1.10.0",
+      "homepage": "https://rcarmo.github.io/pi-roam-plugins/plugins/flint/",
+      "install": {
+        "source": "git:github.com/rcarmo/pi-roam-plugins",
+        "enable": "pi-roam plugin on rcarmo.flint"
+      },
+      "updatedAt": "2026-12-31",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -234,7 +284,7 @@
       "pluginName": "rcarmo.gitea",
       "packageName": "@rcarmo/pi-roam-plugin-gitea",
       "title": "Gitea Tracker",
-      "version": "1.0.0",
+      "version": "1.3.0",
       "description": "Track recent issues, pull requests and daily activity on a self-hosted Gitea instance, and manage repositories.",
       "icon": "cloud_sync",
       "iconSvg": "plugins/gitea/icon.svg",
@@ -253,6 +303,7 @@
         "pi.preferences",
         "pi.secrets",
         "pi.sessions",
+        "pi.things",
         "pi.transcript"
       ],
       "tags": [
@@ -270,7 +321,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.gitea"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-31",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -327,7 +378,7 @@
       "pluginName": "rcarmo.goals",
       "packageName": "@rcarmo/pi-roam-plugin-goals",
       "title": "Goals",
-      "version": "0.2.8",
+      "version": "0.2.9",
       "description": "Bounded autonomous session goal continuation loops with per-goal model overrides, Preferences defaults, token/turn/time budgets, 3-strike no-progress circuit breaker, and rcarmo.plan composition.",
       "icon": "task_alt",
       "iconSvg": "plugins/goals/icon.svg",
@@ -362,7 +413,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.goals"
       },
-      "updatedAt": "2026-12-26",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -374,7 +425,7 @@
       "pluginName": "rcarmo.hydra",
       "packageName": "pi-roam-hydra",
       "title": "Hydra",
-      "version": "1.0.0",
+      "version": "1.1.1",
       "description": "Connect Linux machines to Pi Roam over Iroh with a single-use installation command.",
       "icon": "settings_ethernet",
       "iconSvg": "plugins/hydra/icon.svg",
@@ -406,7 +457,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.hydra"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -501,8 +552,8 @@
       "pluginName": "rcarmo.mindmap",
       "packageName": "@rcarmo/pi-roam-plugin-mindmap",
       "title": "Mindmap",
-      "version": "0.5.1",
-      "description": "Open .mindmap.yaml and .mindmap.yml files in a visual mind map editor with cross-references, four layouts, keyboard and drag editing, and SVG/PNG export.",
+      "version": "0.6.0",
+      "description": "Open .mindmap.yaml, .mindmap.yml and .myaml files in a visual mind map editor with cross-references, four layouts, keyboard and drag editing, and SVG/PNG export.",
       "icon": "call_split",
       "iconSvg": "plugins/mindmap/icon.svg",
       "default": "off",
@@ -536,7 +587,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.mindmap"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -644,7 +695,7 @@
       "pluginName": "rcarmo.plan",
       "packageName": "@rcarmo/pi-roam-plugin-plan",
       "title": "Plan",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "description": "Session Plan checklist side-pane, 3-state read/write/edit/patch/update agent tools, and prefix-preserving context snapshots.",
       "icon": "view_agenda",
       "iconSvg": "plugins/plan/icon.svg",
@@ -678,7 +729,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.plan"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -690,7 +741,7 @@
       "pluginName": "rcarmo.portainer",
       "packageName": "@rcarmo/pi-roam-plugin-portainer",
       "title": "Portainer",
-      "version": "1.0.0",
+      "version": "1.1.1",
       "description": "Workspace-inheritable Portainer endpoint things with pi.secrets API keys, live container and stack inspection, and safe upgrade, image, network, and volume workflows.",
       "icon": "layers",
       "iconSvg": "plugins/portainer/icon.svg",
@@ -726,7 +777,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.portainer"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-31",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -738,7 +789,7 @@
       "pluginName": "rcarmo.powertoys",
       "packageName": "@rcarmo/pi-roam-plugin-powertoys",
       "title": "PowerToys",
-      "version": "1.1.0",
+      "version": "1.2.1",
       "description": "Choose which remote links and local images to preview in the timeline. Filter the model picker, monitor system resources, inspect session timing, dictate into drafts and customise panes, terminals, the compose box and browser titles.",
       "icon": "build",
       "iconSvg": "plugins/powertoys/icon.svg",
@@ -782,7 +833,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.powertoys"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -799,7 +850,7 @@
       "pluginName": "rcarmo.proxmox",
       "packageName": "@rcarmo/pi-roam-plugin-proxmox",
       "title": "Proxmox",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "description": "Workspace-inheritable Proxmox VE cluster things with pi.secrets API tokens, live cluster inspection, and VM, LXC, snapshot, backup, guest-agent, and RRD metrics workflows.",
       "icon": "computer",
       "iconSvg": "plugins/proxmox/icon.svg",
@@ -834,7 +885,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.proxmox"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-31",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -846,7 +897,7 @@
       "pluginName": "rcarmo.restic",
       "packageName": "@rcarmo/pi-roam-plugin-restic",
       "title": "Restic",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "description": "Manual and scheduled file backups to encrypted Restic repositories. Browse and compare snapshots, check integrity, and review pruning or selected-path restores. Credentials stay sealed in pi.secrets.",
       "icon": "archive",
       "iconSvg": "plugins/restic/icon.svg",
@@ -866,6 +917,7 @@
       "tags": [
         "backup",
         "encryption",
+        "experimental",
         "infra",
         "restic",
         "restore",
@@ -975,7 +1027,7 @@
       "pluginName": "rcarmo.steward",
       "packageName": "@rcarmo/pi-roam-plugin-steward",
       "title": "Steward",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "description": "Expose a folder-scoped whitelist and a separate Auto routing pool from an existing chat model provider.",
       "icon": "visibility_off",
       "iconSvg": "plugins/steward/icon.svg",
@@ -993,6 +1045,7 @@
         "pi.transcript"
       ],
       "tags": [
+        "experimental",
         "masking",
         "models",
         "provider",
@@ -1005,7 +1058,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.steward"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -1017,7 +1070,7 @@
       "pluginName": "rcarmo.subscriptions",
       "packageName": "@rcarmo/pi-roam-plugin-subscriptions",
       "title": "Subscriptions",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "description": "Provider subscription window, pacing, and prepaid credit meters for Pi Roam with a sidebar dock, footer gauge, and session split pane.",
       "icon": "dock_to_right",
       "iconSvg": "plugins/subscriptions/icon.svg",
@@ -1051,7 +1104,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.subscriptions"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -1109,7 +1162,7 @@
       "pluginName": "rcarmo.systemmap",
       "packageName": "@rcarmo/pi-roam-plugin-systemmap",
       "title": "System Map",
-      "version": "0.1.10",
+      "version": "0.1.11",
       "description": "Trace connections on shared system maps with live cursors, highlights and agent tools.",
       "icon": "lan",
       "iconSvg": "plugins/systemmap/icon.svg",
@@ -1140,7 +1193,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.systemmap"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -1168,6 +1221,7 @@
         "pi.coding",
         "pi.commands",
         "pi.harness",
+        "pi.layout",
         "pi.preferences",
         "pi.sessions",
         "pi.transcript",
@@ -1200,8 +1254,8 @@
       "pluginName": "rcarmo.themes",
       "packageName": "@rcarmo/pi-roam-plugin-themes",
       "title": "Themes",
-      "version": "0.1.8",
-      "description": "Fifty-six UI, syntax, and terminal colour palettes for Pi Roam with custom Default accent tinting.",
+      "version": "0.2.1",
+      "description": "Fifty-six UI, syntax, and terminal colour palettes for Pi Roam, plus editable theme Things that theme a folder and below.",
       "icon": "visibility",
       "iconSvg": "plugins/themes/icon.svg",
       "default": "off",
@@ -1215,7 +1269,8 @@
         "pi.chrome",
         "pi.commands",
         "pi.harness",
-        "pi.preferences"
+        "pi.preferences",
+        "pi.things"
       ],
       "tags": [
         "appearance",
@@ -1229,7 +1284,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.themes"
       },
-      "updatedAt": "2026-12-26",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -1241,7 +1296,7 @@
       "pluginName": "rcarmo.turnstile",
       "packageName": "@rcarmo/pi-roam-plugin-turnstile",
       "title": "Turnstile",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "description": "Passkey and authenticator-code sign-in for existing Pi Roam accounts.",
       "icon": "lock",
       "iconSvg": "plugins/turnstile/icon.svg",
@@ -1259,6 +1314,7 @@
       ],
       "tags": [
         "authenticator",
+        "experimental",
         "passkeys",
         "security",
         "sign-in",
@@ -1380,7 +1436,7 @@
       "pluginName": "rcarmo.webhooks",
       "packageName": "@rcarmo/pi-roam-plugin-webhooks",
       "title": "Webhooks",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Incoming webhooks as Pi Roam things: token-gated URLs that run an optional sandboxed script and start work in their session.",
       "icon": "subdirectory_arrow_right",
       "iconSvg": "plugins/webhooks/icon.svg",
@@ -1406,6 +1462,7 @@
       "tags": [
         "automation",
         "bookmarklets",
+        "experimental",
         "integrations",
         "webhooks"
       ],
@@ -1427,7 +1484,7 @@
       "pluginName": "rcarmo.webterm",
       "packageName": "@rcarmo/pi-roam-plugin-webterm",
       "title": "Webterm",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "description": "Persistent Ghostty WASM terminal pane over KeptTerminals with inline Kitty graphics, regex scrollback search, OSC 133 prompt jumps, OSC 7501 status/bell badges, drop/paste file uploads, and HTML/VT capture export.",
       "icon": "terminal",
       "iconSvg": "plugins/webterm/icon.svg",
@@ -1462,7 +1519,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.webterm"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2026-12-30",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"

@@ -1,12 +1,11 @@
 // Read-only `DreamSidePane` FTS5 recall & run viewer (`~side/rcarmo.dream.pane`) with compact Markdown / Plaintext toggle,
 // and owner-only `DreamSettingsPanel` rendered exclusively inside `Your preferences -> Dream` (`?modal=pi.chrome.me/dream`).
 
-import { Button, Field, IconButton, Input, Search, SegmentedControl, TextArea } from "@earendil-works/elanor-react";
+import { Button, Field, IconButton, Input, SegmentedControl, TextArea } from "@earendil-works/elanor-react";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
 	CheckRow,
-	CloseIcon,
 	ErrorLine,
 	type Held,
 	NotAvailable,
@@ -25,6 +24,7 @@ import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/pr
 import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { CompactMarkdown } from "../../shared/compact-markdown/compact-markdown.tsx";
+import { DraftSearch } from "../../shared/draft-keys/draft-search.tsx";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { PaneReadCache, pendingOnly } from "../../shared/pane-read-cache/cache.ts";
 import { type SendTarget, SendToAgent } from "../../shared/send-to-agent/send-to-agent.tsx";
@@ -130,7 +130,6 @@ export function DreamViewerPanel({
 		formatPick !== undefined && (!formatPick.saved || formatAction.pending) ? formatPick.value : prefFormat;
 
 	const [status, setStatus] = useState<DreamStatus | null>(null);
-	const queryInput = useRef<HTMLInputElement>(null);
 	const [query, setQuery] = useState("");
 	const [results, setResults] = useState<readonly DreamChunkCitation[] | null>(null);
 	const [selectedChunk, setSelectedChunk] = useState("");
@@ -192,7 +191,6 @@ export function DreamViewerPanel({
 		setSelectedChunk("");
 		setResults(null);
 		setSearchError(undefined);
-		queryInput.current?.focus();
 	};
 
 	const handleSearch = async (e: FormEvent<HTMLFormElement>) => {
@@ -281,34 +279,15 @@ export function DreamViewerPanel({
 
 			<div className={styles.scrollBody}>
 				<form className={styles.searchForm} onSubmit={(e) => void handleSearch(e)}>
-					<Search
+					<DraftSearch
 						aria-label={t("searchLabel")}
 						data-dream-search-input=""
 						density="compact"
-						endAdornment={
-							canClear ? (
-								<IconButton
-									aria-label={t("clearSearchButton")}
-									density="compact"
-									disabled={searching}
-									hierarchy="tertiary"
-									onClick={clearSearch}
-									title={t("clearSearchButton")}
-									type="button"
-								>
-									<CloseIcon />
-								</IconButton>
-							) : undefined
-						}
-						onKeyDown={(e) => {
-							if (e.key !== "Escape" || !canClear || e.nativeEvent.isComposing) return;
-							e.preventDefault();
-							e.stopPropagation();
-							clearSearch();
-						}}
+						clearLabel={t("clearSearchButton")}
+						clearDisabled={searching}
+						onClear={canClear ? clearSearch : undefined}
 						onValueChange={setQuery}
 						placeholder={t("searchPlaceholder")}
-						ref={queryInput}
 						rootClassName={styles.searchInput}
 						value={query}
 					/>

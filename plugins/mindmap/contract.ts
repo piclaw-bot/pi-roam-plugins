@@ -35,6 +35,7 @@ import { MAX_MINDMAP_OPERATIONS } from "./mindmap-diff.ts";
 import { mindmapPlugin } from "./plugin.ts";
 import { MINDMAP_LAYOUTS, MINDMAP_MAX_BYTES, MINDMAP_MAX_COORD } from "./yaml-codec.ts";
 
+export const MINDMAP_FILE_TYPES = [{ extension: "myaml", type: "application/yaml" }] as const;
 export { messages } from "./messages.ts";
 export {
 	type AppliedMindmapOperations,

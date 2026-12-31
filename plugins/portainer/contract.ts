@@ -41,6 +41,7 @@ import { portainerPlugin } from "./plugin.ts";
 import { PORTAINER_WORKFLOW_FAMILIES, PORTAINER_WORKFLOW_IDS } from "./workflows.ts";
 
 export { messages } from "./messages.ts";
+export { PortainerSandboxTemplatesPreference } from "./sandbox-templates.ts";
 export {
 	buildPortainerCapabilitiesPayload,
 	buildPortainerFamilySummaries,

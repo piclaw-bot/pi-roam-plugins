@@ -35,9 +35,12 @@ import {
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { closableSidePaneIds } from "../../shared/pane-close/pane-close.ts";
+import { unprotectedSidePaneIds } from "../../shared/pane-close/protection.ts";
 import { type SendTarget, usePaneSend } from "../../shared/send-to-agent/send-to-agent.tsx";
 import { usePaneSendDeadline } from "../../shared/send-to-agent/use-deadline.ts";
 import { TransferPicker } from "../../shared/transfer-picker/transfer-picker.tsx";
+import { BrowseOlder } from "./browse.tsx";
+import { CommentReviewPane, commentCloseKey } from "./comments.web.tsx";
 import {
 	DAY,
 	type Feed,
@@ -49,7 +52,7 @@ import {
 	recent,
 	type Settings,
 	type Snapshot,
-	Tracker,
+	TrackerV2,
 } from "./contract.ts";
 import { GiteaPane } from "./contract.web.ts";
 import { type ActivityDisplay, DisplayPreferences, useActivityDisplay } from "./display.tsx";
@@ -58,6 +61,7 @@ import { GiteaIcon } from "./icon.tsx";
 import { type TrackerClient as Client, DiffPreview, ItemInspector } from "./item-details.tsx";
 import { messages } from "./messages.ts";
 import { giteaPlugin } from "./plugin.ts";
+import { PrivateReadPane } from "./private-reads.web.tsx";
 import styles from "./tracker.module.css";
 
 const openCommand: Command = { id: giteaPlugin.id("open"), title: messages.message("open"), icon: GiteaIcon };
@@ -75,7 +79,12 @@ function PaneCloseWatcher({ session }: SideTabNameProps<undefined>) {
 	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
 	useEvents(read?.requested, () => {
 		if (!tabs) return;
-		const ids = closableSidePaneIds(tabs.views, GiteaPane.part);
+		const ids = unprotectedSidePaneIds(
+			tabs.area,
+			closableSidePaneIds(tabs.views, GiteaPane.part),
+			GiteaPane.part,
+			(piece) => (piece.length === 0 ? commentCloseKey : undefined),
+		);
 		if (ids.length > 0) tabs.close(ids);
 	});
 	return null;
@@ -94,6 +103,7 @@ export default defineFacet((_host, self) => {
 			title: messages.message("title"),
 			icon: GiteaIcon,
 			component: TrackerSidePane,
+			keepMounted: true,
 			tabName: PaneCloseWatcher,
 			commands: Commands,
 			route: { parse: () => ({ value: undefined, inner: [] }), format: () => [] },
@@ -110,7 +120,7 @@ const read = ["snapshot"] as const;
 type Props = { client: Client; state: Snapshot };
 export function TrackerPane({ preferences = false, target }: { preferences?: boolean; target?: SendTarget }) {
 	const { t } = useMessages(messages);
-	const hold = useHeld(Tracker, {}, read);
+	const hold = useHeld(TrackerV2, {}, read);
 	if (hold.kind === "loading") return <LoadingStatus label={t("loading")} />;
 	if (hold.kind !== "ready") return <RowNote>{t("owner")}</RowNote>;
 	const props = { client: hold.held.plain, state: hold.held.data.snapshot };
@@ -200,6 +210,8 @@ export function Dashboard({ client, state, target }: Props & { target?: SendTarg
 				.join(" · ")
 		: "";
 	const selected = state.settings.repos.length > 0;
+	const failed = new Set(state.failed.map((name) => name.toLowerCase()));
+	const browseRepos = state.settings.repos.filter((name) => !failed.has(name.toLowerCase()));
 	const pending = state.busy || action.pending;
 	const rateLimited = now < state.rateUntil;
 	const empty = !origin
@@ -249,6 +261,7 @@ export function Dashboard({ client, state, target }: Props & { target?: SendTarg
 			{rateLimited && <RowNote>{t("rateLimit", stamp(state.rateUntil))}</RowNote>}
 			{origin && state.failed.length > 0 && <ErrorLine text={t("failed", state.failed.join(", "))} />}
 			<div data-selectable="" className={styles.body}>
+				{target && <CommentReviewPane session={target.session} />}
 				{empty && <RowNote>{empty}</RowNote>}
 				{origin && selected && !Object.values(display).some(Boolean) && <RowNote>{t("allHidden")}</RowNote>}
 				{origin &&
@@ -279,6 +292,24 @@ export function Dashboard({ client, state, target }: Props & { target?: SendTarg
 							rateLimited={rateLimited}
 						/>
 					))}
+				{target && (
+					<PrivateReadPane
+						key={state.selectionRevision}
+						session={target.session}
+						repos={origin ? browseRepos : []}
+					/>
+				)}
+
+				{origin && browseRepos.length > 0 && (
+					<BrowseOlder
+						key={JSON.stringify([state.selectionRevision, browseRepos])}
+						client={client}
+						binding={state.binding}
+						origin={origin}
+						repos={browseRepos}
+						rateLimited={rateLimited}
+					/>
+				)}
 			</div>
 		</div>
 	);

@@ -13,6 +13,7 @@ const exportsByPlugin: Readonly<Record<string, readonly string[]>> = {
 		"DreamSynthesizerPreference",
 	],
 	editor: [
+		"EditorCopilotPreference",
 		"EditorPanePreference",
 		"EditorVimPreference",
 		"EditorLivePreviewPreference",
@@ -21,6 +22,23 @@ const exportsByPlugin: Readonly<Record<string, readonly string[]>> = {
 		"EditorTabSizePreference",
 		"EditorWhitespacePreference",
 		"EditorLineWrapPreference",
+	],
+	flint: [
+		"FlintPanePreference",
+		"FlintVaultPreference",
+		"FlintVimPreference",
+		"FlintFontSizePreference",
+		"FlintProseFontPreference",
+		"FlintDefaultModePreference",
+		"FlintAutosavePreference",
+		"FlintLineWrapPreference",
+		"FlintReadableLinePreference",
+		"FlintWikilinksPreference",
+		"FlintAttachmentFolderPreference",
+		"FlintTemplateFolderPreference",
+		"FlintTrashPreference",
+		"FlintUpdateLinksPreference",
+		"FlintCalloutsPreference",
 	],
 	gitea: [
 		"GiteaStarsPreference",
@@ -47,6 +65,7 @@ const exportsByPlugin: Readonly<Record<string, readonly string[]>> = {
 		"PortainerAutoRefreshPreference",
 		"PortainerRefreshMinutesPreference",
 		"PortainerRefreshScalePreference",
+		"PortainerSandboxTemplatesPreference",
 	],
 	powertoys: [
 		"TimingPanePreference",
@@ -75,7 +94,7 @@ const exportsByPlugin: Readonly<Record<string, readonly string[]>> = {
 	],
 	scheduler: ["SchedulerPanePreference"],
 	subscriptions: ["RailPanelPreference"],
-	themes: ["PalettePreference", "StripedTablesPreference", "TintPreference"],
+	themes: ["PalettePreference", "StripedTablesPreference", "TintPreference", "IgnoreFolderThemesPreference"],
 	usage: ["UsagePanePreference"],
 	viewer: [
 		"ViewerPanePreference",

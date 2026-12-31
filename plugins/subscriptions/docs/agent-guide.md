@@ -8,6 +8,8 @@ Inspect `api("rcarmo__subscriptions")` in Code Mode. Call `rcarmo__subscriptions
 
 Match the provider and account before quoting a number. For an update, call `rcarmo__subscriptions__status({ providerId, refresh: true })` with the returned `providerId`. Respect provider cooldowns. Check `stale`, `error` and `usage.checkedAt` where available. Label an old reading with its time. Missing usage is unknown. An explicit usage-access refusal removes cached figures; do not quote an earlier reading as current.
 
+A hidden account appears only while Steward can verify the delegation. An account reached through a Steward carries `viaSteward`: up to 32 count-only masking labels (`exposedModels`, `maskedModels`, `unavailableModels` per steward). Its `providerId` is a provider the session can Use — the upstream when directly visible, otherwise the steward — while `provider`, `thingKind` and `accountName` describe the upstream account. Masked model ids are never included; do not try to infer or enumerate them from the counts. An upstream shown once with a Steward label is the same account, not two allowances.
+
 ## Interpret the reading
 
 Distinguish `windows[].usedPercent` from `allowances[].remainingPercent`. Give each window’s duration and `resetsAt` when available. Label estimated percentages and forecasts. Share account names or balances only with permission.

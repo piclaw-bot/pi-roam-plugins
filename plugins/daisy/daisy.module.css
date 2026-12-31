@@ -42,6 +42,24 @@
 	flex: none;
 }
 
+.chartColumn {
+	display: grid;
+	gap: var(--daisy-gap);
+	min-inline-size: 0;
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.pathTools {
+	/* Anchor the optional terminal action’s error to this row, as in the sticky toolbar. */
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--daisy-gap);
+	inline-size: 100%;
+}
+
 .pathRow {
 	max-inline-size: 100%;
 	min-inline-size: 0;
@@ -66,6 +84,14 @@
 	max-block-size: var(--available-height);
 	overflow: auto;
 	padding: var(--semantic-dimension-space-padding-medium, 12px);
+}
+
+/* Reserve a full page while paging and filtering. Otherwise a short page can
+   flip the popover across its trigger between pointer movement and a press. */
+.setup[data-paged] {
+	block-size: 32rem;
+	grid-auto-rows: max-content;
+	align-content: start;
 }
 
 /* Keep the matches inside the popover without covering the scan options. */
@@ -131,11 +157,6 @@
 .detailGroup,
 .capacity {
 	inline-size: 100%;
-}
-
-.detailGroup + .detailGroup {
-	border-block-start: var(--daisy-rule);
-	padding-block-start: var(--daisy-gap);
 }
 
 .heading,
@@ -204,4 +225,26 @@
 		border-inline-start: var(--daisy-rule);
 		padding-inline-start: var(--semantic-dimension-space-padding-medium, 12px);
 	}
+}
+
+.entry,
+.entry > button,
+.entryRow {
+	min-inline-size: 0;
+	inline-size: 100%;
+}
+
+.entryRow {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small, 8px);
+	font-variant-numeric: tabular-nums;
+	text-align: start;
+}
+
+.entryRow bdi {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: pre;
 }

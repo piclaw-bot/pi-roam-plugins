@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1] - 2026-12-30
+
+- Keep the latest 400 nested tool observations per parent. Wait for saved preferences before enabling controls, and show the solo invite only when presence and access are known.
+
+## [1.2.0] - 2026-12-30
+
+- Fix the compose box location icon. **Show the machine icon in the compose box** now uses the icon for each supported machine type. It keeps your previous Hydra setting.
+
 ## [1.1.0] - 2026-12-29
 
 - Add an optional **Remind me of questions waiting in this chat** setting in **Your preferences → PowerToys**. It is off by default. When on, one page-wide read of your Pi Inbox follows its revision and shows a note under the message box when an agent in that exact chat has a Question waiting for you. The note links to the existing form when Pi has a committed transcript entry. The reminder does not copy the draft or submit an answer. A page that hits the read cap says “at least” instead of giving a count. It shows nothing when the Inbox, the connection or your access to the conversation is lost.

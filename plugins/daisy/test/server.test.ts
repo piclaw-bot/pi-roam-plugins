@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, rmdir, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -13,7 +13,14 @@ import { DaisyAdmin, DaisyFolderFinder, DaisySession } from "../contract.ts";
 import { daisyPlugin } from "../plugin.ts";
 import { watchKey } from "../updates.ts";
 
-const options = { depth: 2, ignoreDefaults: false, extraIgnores: [], oneFileSystem: false };
+const options = {
+	depth: 2,
+	ignoreDefaults: false,
+	extraIgnores: [],
+	oneFileSystem: false,
+	gitignore: false,
+	includePiFiles: false,
+};
 const view = { ...options, zoomPath: [], selectedPath: null };
 
 async function fixtures(t: import("node:test").TestContext) {
@@ -73,6 +80,17 @@ test("isolates retained IDs, latest, diffs and shared view across workspaces on 
 		const scan = { scanId: "same-id", machine, root: folder, ...options };
 		const a = await admin.scan({ ...scan, workspace: here }, ctx);
 		assert.equal(a.previousScanId, null);
+		const segmentId = join(a.root, "small.txt");
+		const data = { workspace: here, machine, scanId: a.scanId };
+		const entry = (await admin.segments({ ...data, parentPath: a.root }, ctx))?.segments.find(
+			(item) => item.path === segmentId,
+		);
+		assert.equal(entry?.kind, "file");
+		const detail = await admin.segment({ ...data, segmentId }, ctx);
+		assert.equal(detail?.segment.sizeBytes, a.nodes.find((n) => n.path === segmentId)?.size);
+		assert.equal(detail?.parent?.path, a.root);
+		assert.equal(await admin.segment({ ...data, workspace: there, segmentId }, ctx), null);
+		assert.ok(!JSON.stringify(detail).includes("fixture data"));
 		assert.equal(await admin.lastResult({ machine, workspace: there }, ctx), null);
 		assert.equal(await admin.result({ machine, workspace: there, scanId: scan.scanId }, ctx), null);
 		assert.equal(
@@ -122,6 +140,10 @@ test("isolates retained IDs, latest, diffs and shared view across workspaces on 
 		);
 		await assert.rejects(admin.result({ workspace: there, machine, scanId: "same-id" }, ctx), /noUse/);
 		await assert.rejects(admin.lastResult({ workspace: there, machine }, ctx), /noUse/);
+		await assert.rejects(
+			admin.segments({ workspace: there, machine, scanId: "same-id", parentPath: folder }, ctx),
+			/noUse/,
+		);
 		const shared = await ctx.get(DaisySession, { session: there });
 		const value = await until(shared.shared, (shared) => shared.view !== null, within("redacted view", ctx));
 		assert.equal(value.view?.root, "");
@@ -190,6 +212,39 @@ test("a native local watcher publishes within its workspace and stops when the l
 		assert.equal(protectedFolder.watching, false);
 		assert.equal(protectedFolder.snapshot, null);
 		await shared.leave({ tab: "managed-parent" }, ctx);
+	}, context);
+});
+
+test("Include Pi files allows scans but only polling inside managed data, even through an alias", async (t) => {
+	const { server, as, here, machine, folder } = await fixtures(t);
+	const child = join(server.dataDir, "daisy-child");
+	const alias = join(folder, "alias");
+	await mkdir(child);
+	await writeFile(join(child, "included.txt"), "managed");
+	await symlink(child, alias, "dir");
+	const client = await server.client(as, context);
+	await client.root(async (ctx) => {
+		const shared = await ctx.get(DaisySession, { session: here });
+		const admin = await ctx.get(DaisyAdmin, {});
+		for (const [revision, root] of [child, alias].entries()) {
+			const tab = `managed-${revision}`;
+			const request = { ...options, machine, root, includePiFiles: true, gitignore: true };
+			const scan = await admin.scan({ ...request, workspace: here, scanId: tab }, ctx);
+			assert.equal(scan.totalBytes, 7);
+			assert.ok((await shared.setView({ ...view, ...request, revision }, ctx)).applied);
+			await shared.look(
+				{ ...view, ...request, tab, hoverPath: null, following: false, visible: true, live: true, pollSeconds: 15 },
+				ctx,
+			);
+			const live = await until(
+				shared.shared,
+				(value) => value.view?.root === root && (value.watching || value.lastError !== null),
+				within(`${tab} live update method`, ctx),
+			);
+			assert.equal(live.watching, false);
+			assert.match(live.lastError ?? "", /Pi-managed data.*polling only/);
+			await shared.leave({ tab }, ctx);
+		}
 	}, context);
 });
 
@@ -295,3 +350,46 @@ test("lists only matching folders through the person’s live machine access, wi
 		);
 	}, context);
 });
+
+test(
+	"folder completion rejects ambiguous POSIX queries and aliases before suggesting a literal sibling's children",
+	{ skip: process.platform !== "linux" },
+	async (t) => {
+		const { server, as, here, machine, folder } = await fixtures(t);
+		const invalid = Buffer.concat([Buffer.from(`${folder}/Project-`), Buffer.from([255])]);
+		const literal = join(folder, "Project-\uFFFD");
+		const alias = join(folder, "alias");
+		const safe = join(folder, "Project-safe");
+		await mkdir(invalid);
+		try {
+			await mkdir(join(literal, "wrong-target"), { recursive: true });
+			await mkdir(safe);
+			await symlink(invalid, alias);
+			const client = await server.client(as, context);
+			await client.root(async (ctx) => {
+				const finder = await ctx.get(DaisyFolderFinder, {});
+				const find = (query: string) =>
+					finder.findFiles({ workspace: here, machine: machine as MachineId, query }, ctx);
+				// An unmatched prefix must also fail: filtering children after opening
+				// the wrong directory would otherwise appear to work.
+				for (const query of [
+					literal,
+					`${literal}/`,
+					`${alias}/`,
+					`${alias}/wrong`,
+					`${alias}/absent`,
+					`${folder}/missing-\uFFFD/x`,
+				]) {
+					await assert.rejects(find(query), /U\+FFFD/);
+				}
+				assert.deepEqual(
+					(await find(`${folder}/Project`)).items.map((item) => item.path),
+					[safe],
+				);
+				assert.deepEqual((await find(`${safe}/`)).items, []);
+			}, context);
+		} finally {
+			await rmdir(invalid);
+		}
+	},
+);

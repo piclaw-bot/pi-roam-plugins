@@ -10,6 +10,7 @@
 		"pi.coding",
 		"pi.commands",
 		"pi.harness",
+		"pi.layout",
 		"pi.preferences",
 		"pi.sessions",
 		"pi.transcript",

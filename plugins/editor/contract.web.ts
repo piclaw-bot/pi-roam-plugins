@@ -3,6 +3,9 @@
 import { checkValue, pathSegments, segmentsPath } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { plugin, type RouteShape } from "@earendil-works/pi-roam/v1/web";
+
+export { filePaneTarget } from "../../shared/workspace-finder/file-pane-target.web.ts";
+
 import { type EditorSpot, encodeShowPartSpot } from "./contract.ts";
 
 export { encodeShowPartSpot } from "./contract.ts";

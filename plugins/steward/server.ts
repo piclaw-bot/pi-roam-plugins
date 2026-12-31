@@ -72,7 +72,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { ModelDefinitions, ModelRows, modelRows, setPromptCache } from "@earendil-works/pi-roam/v1/server/providers";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { type MaskingEntry, StewardMasking } from "../../shared/steward-contract.ts";
+import { type MaskingEntry, StewardAccountAccess, StewardMasking } from "../../shared/steward-contract.ts";
 import { SessionUsageFeed } from "../../shared/usage-contract.ts";
 import { openNativeBroker } from "./broker.server.ts";
 import { serveBrokerOwnership } from "./broker-ownership.server.ts";
@@ -1023,6 +1023,36 @@ export default defineFacet((host, self) => {
 			};
 		},
 		{ admit: admitUsing },
+	);
+
+	// A ready masking snapshot describes the catalogue, not the current grant.
+	host.serve(
+		StewardAccountAccess,
+		() => ({
+			verify: async ({ meta, workspace, upstream, revision }, ctx) => {
+				const entry = registry.get(meta);
+				if (!entry || entry.workspace() !== workspace) return {};
+				const config = entry.config();
+				if (config.upstream !== upstream || config.revision !== revision) return {};
+				await entry.verifyDelegation(config, ctx);
+				const grant = entry.delegation();
+				const status = statusOf(config, entry.snapshot());
+				if (
+					!grant ||
+					grant.revision !== revision ||
+					grant.upstream !== upstream ||
+					grant.stewardHome !== workspace ||
+					status.state !== "ready" ||
+					!status.exposed
+				)
+					return {};
+				return { upstreamHome: grant.upstreamHome };
+			},
+		}),
+		{
+			admit: (_params, principal) =>
+				principal?.kind === "server" ? constant(allow({})) : constant(deny("steward: server code only")),
+		},
 	);
 
 	host.serve(

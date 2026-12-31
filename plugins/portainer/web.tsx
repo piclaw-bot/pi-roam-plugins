@@ -75,6 +75,8 @@ import {
 	SUMMARY_READ,
 } from "./portainer-views.tsx";
 
+import { SandboxTemplateEditor } from "./sandbox-template-editor.web.tsx";
+
 export { PortainerIcon } from "./icon.tsx";
 export {
 	PortainerEndpointDashboard,
@@ -348,6 +350,7 @@ export function PortainerPreferenceSection() {
 					paneAction.error ?? refreshAction.error ?? minutesAction.error ?? scaleAction.error ?? filterAction.error
 				}
 			/>
+			<SandboxTemplateEditor />
 			{piInfo?.present === true ? <GlobalEndpointsList piWorkspace={piInfo.workspace} /> : null}
 		</Stack>
 	);

@@ -3,6 +3,7 @@ import { BACKGROUND_CONTEXT, contribute, defineFacet, reportError } from "@earen
 import { admitOwner, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
+import { serveComments } from "./comments-server.ts";
 import {
 	GiteaCommitChartPreference,
 	GiteaCommitsPreference,
@@ -10,9 +11,10 @@ import {
 	GiteaPullsPreference,
 	GiteaStarsPreference,
 	type Snapshot,
-	Tracker,
+	TrackerV2,
 } from "./contract.ts";
 import { giteaPlugin } from "./plugin.ts";
+import { servePrivateReads } from "./private-reads-server.ts";
 import { Store, type Vault } from "./store.ts";
 
 function stopped(signal?: AbortSignal) {
@@ -34,6 +36,9 @@ export default defineFacet((host, self) => {
 		unseal: (sealed) => secrets.unseal({ sealed }, BACKGROUND_CONTEXT),
 	});
 	let store: Store | undefined;
+	const commentsLifetime = new AbortController();
+	const privateLifetime = new AbortController();
+	let commentVault: Vault | undefined;
 	const ensure = (dir: string) => {
 		store ??= new Store(join(dir, "gitea"));
 		return store;
@@ -42,6 +47,7 @@ export default defineFacet((host, self) => {
 		const runtime = self.registry(ServerRuntime);
 		const vault = vaultFor(self.get(Secrets, {}));
 		self.onLive(async (ctx) => {
+			commentVault = vault;
 			const tick = async () => {
 				try {
 					await ensure(runtime.value.dataDir).refresh(false, vault, ctx.abortSignal);
@@ -60,12 +66,23 @@ export default defineFacet((host, self) => {
 				await stopped(ctx.abortSignal);
 			} finally {
 				clearInterval(timer);
+				commentVault = undefined;
+				commentsLifetime.abort();
+				privateLifetime.abort();
 				store?.close();
 			}
 		});
 	});
+	serveComments(
+		host,
+		ensure,
+		(self) => vaultFor(self.get(Secrets, {})),
+		() => commentVault,
+		commentsLifetime.signal,
+	);
+	servePrivateReads(host, ensure, (self) => vaultFor(self.get(Secrets, {})), privateLifetime.signal);
 	host.serve(
-		Tracker,
+		TrackerV2,
 		(_params, _principal, _admitted, self) => {
 			const runtime = self.registry(ServerRuntime);
 			const service = ensure(runtime.value.dataDir);
@@ -89,6 +106,7 @@ export default defineFacet((host, self) => {
 				discover: ({ force }, ctx) => service.discover(vault, ctx.abortSignal, force),
 				configure: async ({ binding, revision, ...settings }) => service.configure(settings, binding, revision),
 				refresh: (_, ctx) => service.refresh(true, vault, ctx.abortSignal),
+				browse: (query, ctx) => service.browse(query, vault, ctx.abortSignal),
 				details: (selection, ctx) => service.details(selection, vault, ctx.abortSignal),
 				diff: (target, ctx) => service.diff(target, vault, ctx.abortSignal),
 				write: ({ binding, ...change }, ctx) => service.write(binding, change, vault, ctx.abortSignal),
@@ -96,6 +114,11 @@ export default defineFacet((host, self) => {
 					service.checkPublic(binding, repo, number, pr, ctx.abortSignal),
 			};
 		},
-		{ admit: admitOwner },
+		{
+			admit: admitOwner,
+			accepts: {
+				1: { state: { snapshot: ({ selectionRevision: _revision, ...legacy }) => legacy } },
+			},
+		},
 	);
 });

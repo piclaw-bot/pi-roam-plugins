@@ -6,23 +6,7 @@ Open `.kanban.md` workspace files in a dedicated **Kanban** session pane to read
 
 ## Open a board without taking over plain Markdown
 
-Choose **Kanban** from a session’s `+` menu (or run **Open kanban board** from the command palette) and pick any `.kanban.md` file in the workspace finder. Plain `.md` files keep their normal **Files** viewer.
-
-To inspect the underlying text at any time:
-
-- Switch the toolbar toggle from **Board** to **Source** to read the exact Markdown (including any unsaved draft changes) in a selectable `<pre>` view.
-- Choose **Open in Files** to open the same path in Pi Roam’s native **Files** pane.
-
-## Edit lanes, cards and board links
-
-With **Use** access to the machine, changes stay in a local draft until you choose **Save** (or press `Cmd+S` / `Ctrl+S`). **Revert** restores the last opened or saved snapshot without rereading disk.
-
-- **Lanes:** Choose **Add lane** to append a `## ` heading. Use a lane’s `⋯` menu to **Rename lane**, **Move lane left**, **Move lane right** or **Delete lane** (populated lanes ask for confirmation first).
-- **Cards:** Choose **Add card** at the bottom of a lane, tick a card’s checkbox to toggle `- [ ]` and `- [x]`, or open a card’s `⋯` menu for **Edit card**, **Move card up**, **Move card down**, **Move to `<Lane>`**, **Archive card** and **Delete card**. `Shift+Enter` adds indented continuation lines inside a card; `Enter` applies the edit and `Escape` cancels.
-- **Drag and keyboard movement:** Drag any card by its grip to reorder within a lane or drop into another lane. With focus on a card’s grip, press `Alt+ArrowUp` or `Alt+ArrowDown` to reorder within the lane, `Alt+ArrowLeft` or `Alt+ArrowRight` to move to an adjacent lane while keeping focus, and `e` or `F2` to edit.
-- **Board links:** Card text supports `[[board]]`, relative paths such as `[[../shared/backlog]]`, custom labels with `[[../shared/backlog|Shared backlog]]`, and relative Markdown links to `.kanban.md` files. Clicking a link resolves it in the current board’s workspace context and opens or focuses its **Kanban** tab, or reports an inline error when the target is missing or outside your folder access.
-
-Here is a minimal starter board you can paste into any `*.kanban.md` file:
+To try it, save this starter board as `sprint.kanban.md` in a workspace folder:
 
 ```md
 ---
@@ -41,6 +25,22 @@ Here is a minimal starter board you can paste into any `*.kanban.md` file:
 
 - [x] Ship initial board
 ```
+
+Choose **Kanban** from a session’s `+` menu (or run **Open kanban board** from the command palette) and pick any `.kanban.md` file in the workspace finder. Drag a card to **In Progress**, or choose **Move to In Progress** from its `⋯` menu, then choose **Save**. Editing needs **Use** access to the machine; with **Read** access the board opens **Read-only**. Plain `.md` files keep their normal **Files** viewer.
+
+To inspect the underlying text at any time:
+
+- Switch the toolbar toggle from **Board** to **Source** to read the exact Markdown (including any unsaved draft changes) in a selectable `<pre>` view.
+- Choose **Open in Files** to open the same path in Pi Roam’s native **Files** pane.
+
+## Edit lanes, cards and board links
+
+With **Use** access to the machine, changes stay in a local draft until you choose **Save** (or press `Cmd+S` / `Ctrl+S`). **Revert** restores the last opened or saved snapshot without rereading disk.
+
+- **Lanes:** Choose **Add lane** to append a `## ` heading. Use a lane’s `⋯` menu to **Rename lane**, **Move lane left**, **Move lane right** or **Delete lane** (populated lanes ask for confirmation first).
+- **Cards:** Choose **Add card** at the bottom of a lane, tick a card’s checkbox to toggle `- [ ]` and `- [x]`, or open a card’s `⋯` menu for **Edit card**, **Move card up**, **Move card down**, **Move to `<Lane>`**, **Archive card** and **Delete card**. `Shift+Enter` adds indented continuation lines inside a card; `Enter` applies the edit and `Escape` cancels.
+- **Drag and keyboard movement:** Drag any card by its grip to reorder within a lane or drop into another lane. With focus on a card’s grip, press `Alt+ArrowUp` or `Alt+ArrowDown` to reorder within the lane, `Alt+ArrowLeft` or `Alt+ArrowRight` to move to an adjacent lane while keeping focus, and `e` or `F2` to edit.
+- **Board links:** Card text supports `[[board]]`, relative paths such as `[[../shared/backlog]]`, custom labels with `[[../shared/backlog|Shared backlog]]`, and relative Markdown links to `.kanban.md` files. Clicking a link resolves it in the current board’s workspace context and opens or focuses its **Kanban** tab, or reports an inline error when the target is missing or outside your folder access.
 
 ## Preserve surrounding Markdown and handle conflicts
 

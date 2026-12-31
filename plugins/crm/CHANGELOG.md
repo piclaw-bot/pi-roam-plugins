@@ -1,3 +1,9 @@
+# Changelog
+
+## [0.2.1] - 2026-12-29
+
+- Mark the plugin experimental and say so at the top of its README. No behaviour change.
+
 ## [0.2.0] - 2026-12-29
 
 - Require matching previews for contact triage, organisation reconciliation, Graph imports and attachment writes. CRM refuses changed targets and writes only the displayed batch. Graph apply refuses selections above 100 messages.

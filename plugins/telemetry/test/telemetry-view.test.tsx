@@ -5,11 +5,14 @@ import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import {
 	allow,
+	bool,
 	constant,
 	BACKGROUND_CONTEXT as context,
 	deny,
 	invalid,
+	plugin,
 	RequestInbox,
+	untilAborted,
 } from "@earendil-works/pi-roam/v1";
 import { PiKeys } from "@earendil-works/pi-roam/v1/commands";
 import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
@@ -17,6 +20,7 @@ import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { DESKTOP, ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import { useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { PageRoot } from "@earendil-works/pi-roam/v1/web/kit";
+import { PaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { waitFor, within } from "@testing-library/dom";
 import { type FixturePage, fixturePage, type StandIn, standInValue } from "../../../shared/test/component.ts";
 import {
@@ -551,17 +555,44 @@ const HARDWARE_SNAPSHOT: HardwareSnapshot = {
 	],
 };
 
-async function openHardwarePane(t: TestContext, { owner = true }: { owner?: boolean } = {}) {
+const HardwareAccess = plugin("test.services").local("hardware-access", {
+	version: 1,
+	params: {},
+	members: { owner: bool() },
+});
+
+async function openHardwarePane(
+	t: TestContext,
+	{ owner = true, granted = true }: { owner?: boolean; granted?: boolean } = {},
+) {
 	const snapshot = standInValue<HardwareSnapshot | null>(HARDWARE_SNAPSHOT);
-	let admissions = 0;
+	const access = standInValue(granted);
+	const observed = { admissions: 0, started: 0, stopped: 0 };
 	const service: StandIn = {
 		serve: (host) => {
-			host.serve(TelemetryHardware, (_params, _principal, _admitted, self) => ({ snapshot: snapshot.watch(self) }), {
-				admit: () => {
-					admissions += 1;
-					return constant(allow({}));
+			host.serve(HardwareAccess, (_params, self) => ({ owner: access.watch(self) }));
+			host.serve(
+				TelemetryHardware,
+				(_params, _principal, _admitted, self) => {
+					self.onLive(async (ctx) => {
+						observed.started += 1;
+						try {
+							await untilAborted(ctx);
+						} finally {
+							observed.stopped += 1;
+						}
+					});
+					return { snapshot: snapshot.watch(self) };
 				},
-			});
+				{
+					admit: (_params, _principal, self) => {
+						observed.admissions += 1;
+						return self.derive([self.get(HardwareAccess, {}).owner], ([admitted]) =>
+							admitted ? allow({}) : deny("owner only"),
+						);
+					},
+				},
+			);
 		},
 	};
 	const page = await fixturePage(
@@ -586,12 +617,20 @@ async function openHardwarePane(t: TestContext, { owner = true }: { owner?: bool
 		context,
 	);
 	t.after(() => page.close(context));
-	page.render(<HardwarePane />);
-	return { page, admissions: () => admissions };
+	const render = (shown = true, width?: string) =>
+		page.render(
+			<div style={{ inlineSize: width }}>
+				<PaneShown value={shown}>
+					<HardwarePane />
+				</PaneShown>
+			</div>,
+		);
+	return { page, observed, access, snapshot, render };
 }
 
 it("renders hardware meters with sparklines, capacity bars, and unavailable sensors", async (t) => {
-	const { page } = await openHardwarePane(t);
+	const { page, render } = await openHardwarePane(t);
+	render();
 	const pane = await waitFor(() => {
 		const element = document.querySelector<HTMLElement>("[data-telemetry-hardware='ready']");
 		assert.ok(element, "hardware pane ready");
@@ -603,21 +642,110 @@ it("renders hardware meters with sparklines, capacity bars, and unavailable sens
 	assert.match(pane.textContent ?? "", /Disk \/\s*60%/);
 	assert.match(pane.textContent ?? "", /Pressure \(avg10\)/);
 	assert.match(pane.textContent ?? "", /Network eth0/);
-	assert.match(pane.textContent ?? "", /↓ 2\.0 KiB\/s · ↑ 1\.0 KiB\/s/);
+	assert.match(pane.textContent ?? "", /Receive 2\.0 KiB\/s · Send 1\.0 KiB\/s/);
 	assert.match(pane.textContent ?? "", /Unavailable on this device: temperature, accelerator/);
 	assert.ok(pane.querySelectorAll("svg").length >= 3, "CPU, memory, and network sparklines render");
 	assert.ok(pane.querySelectorAll("meter").length >= 3, "capacity bars render as meters");
 	assert.deepEqual(page.errors, []);
 });
 
-it("refuses hardware meters to a non-owner without holding the remote", async (t) => {
-	const { page, admissions } = await openHardwarePane(t, { owner: false });
-	const pane = await waitFor(() => {
-		const element = document.querySelector<HTMLElement>("[data-telemetry-hardware='readonly']");
-		assert.ok(element, "hardware pane refusal");
-		return element;
+for (const owner of [false, true]) {
+	it(`refuses hardware meters ${owner ? "when owner admission is denied" : "to a non-owner"}`, async (t) => {
+		const { page, render, observed } = await openHardwarePane(t, { owner, granted: false });
+		render();
+		if (owner) await waitFor(() => assert.ok(observed.admissions > 0));
+		await page.screen.findByText(/Only the Pi owner can view hardware meters/);
+		assert.equal(observed.admissions > 0, owner);
+		assert.equal(observed.started, 0, "denied access never starts sampling");
+		assert.deepEqual(page.errors, []);
 	});
-	assert.match(pane.textContent ?? "", /Only the Pi owner can view hardware meters/);
-	assert.equal(admissions(), 0, "non-owner never subscribes, so no sampling is demanded");
+}
+
+it("releases the Hardware Chord hold on hide, browser backgrounding and unmount, then reacquires on show", async (t) => {
+	const { page, render, observed, snapshot } = await openHardwarePane(t);
+	const machine = () => document.querySelector("[data-telemetry-hardware='ready']");
+	const showPage = (shown: boolean) => {
+		if (shown) Reflect.deleteProperty(document, "visibilityState");
+		else Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+		document.dispatchEvent(new Event("visibilitychange"));
+	};
+	render(false);
+	await page.loaded();
+	assert.equal(observed.admissions, 0);
+	try {
+		render();
+		await page.screen.findByText("This device");
+		assert.equal(observed.started, 1);
+		render(false);
+		await waitFor(() => assert.equal(observed.stopped, 1));
+		assert.equal(machine() !== null, false);
+
+		snapshot.set(null);
+		render();
+		await page.screen.findByText("Sampling hardware…");
+		await waitFor(() => assert.equal(observed.started, 2));
+		assert.equal(machine() !== null, false, "reopen cannot show the old snapshot while waiting");
+		snapshot.set(HARDWARE_SNAPSHOT);
+		await page.screen.findByText("This device");
+		showPage(false);
+		await waitFor(() => assert.equal(observed.stopped, 2));
+		assert.equal(machine() !== null, false);
+
+		showPage(true);
+		await page.screen.findByText("This device");
+		assert.equal(observed.started, 3);
+		page.render(null);
+		await waitFor(() => assert.equal(observed.stopped, 3));
+		assert.deepEqual(page.errors, []);
+	} finally {
+		showPage(true);
+	}
+});
+
+it("withdraws the live hardware hold and readings when owner admission is revoked", async (t) => {
+	const { page, render, observed, access } = await openHardwarePane(t);
+	render();
+	await page.screen.findByText("This device");
+	assert.equal(observed.started, 1);
+	access.set(false);
+	await page.screen.findByText(/Only the Pi owner can view hardware meters/);
+	await waitFor(() => assert.equal(observed.stopped, 1));
+	assert.equal(document.querySelectorAll("[data-telemetry-meter]").length, 0);
 	assert.deepEqual(page.errors, []);
 });
+
+for (const viewport of [PHONE, DESKTOP]) {
+	const narrow = viewport === PHONE;
+	it(`fits long hardware readings in ${narrow ? "one column" : "two columns"} through a live scheme change`, async (t) => {
+		const { page, render, observed, snapshot } = await openHardwarePane(t);
+		const disk = `/${"longunbrokenmount".repeat(10)}`;
+		const network = "n".repeat(32);
+		snapshot.set({
+			...HARDWARE_SNAPSHOT,
+			cpuPercent: null,
+			disks: [{ ...HARDWARE_SNAPSHOT.disks[0]!, mount: disk }],
+			accelerators: [{ kind: "npu", label: "NPU accel0", percent: null, memoryPercent: null }],
+			network: [{ name: network, rxBytesPerSec: null, txBytesPerSec: 0 }],
+		});
+		await page.behavior.setViewport(viewport, "light");
+		render(true, narrow ? "min(100%, 20rem)" : "min(100%, 50rem)");
+		const pane = await page.screen.findByRole("region", { name: "Hardware" });
+		const cpu = pane.querySelector<HTMLElement>('[data-telemetry-meter="CPU"]');
+		const grid = cpu?.parentElement;
+		assert.ok(cpu && grid);
+		assert.equal(cpu.querySelectorAll("meter").length, 0);
+		assert.match(cpu.textContent ?? "", /Measuring/);
+		assert.match(pane.textContent ?? "", /Receive Unavailable · Send 0 B\/s/);
+		assert.match(pane.textContent ?? "", /NPU accel0Detected/);
+		for (const scheme of ["light", "dark"] as const) {
+			await page.behavior.setViewport(viewport, scheme);
+			assert.equal(document.querySelector("[data-telemetry-hardware='ready']") === pane, true);
+			assert.equal(getComputedStyle(grid).gridTemplateColumns.split(" ").length, narrow ? 1 : 2);
+			for (const element of pane.querySelectorAll<HTMLElement>("dt, dd, [data-telemetry-meter]")) {
+				assert.ok(element.scrollWidth <= element.clientWidth + 1, element.textContent ?? "");
+			}
+		}
+		assert.deepEqual([observed.started, observed.stopped], [1, 0]);
+		assert.deepEqual(page.errors, []);
+	});
+}

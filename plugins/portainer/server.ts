@@ -63,6 +63,7 @@ import {
 	PortainerHealthStatusSchema,
 	type PortainerOverview,
 	PortainerPanePreference,
+	PortainerSandboxTemplatesPreference,
 	type SetPortainerConnection,
 } from "./contract.ts";
 import { serveContainerMachines } from "./machine.server.ts";
@@ -213,6 +214,7 @@ export default defineFacet((host, self) => {
 		PortainerPanePreference,
 		PortainerDefaultFilterPreference,
 		PortainerDashboardPreference,
+		PortainerSandboxTemplatesPreference,
 	]);
 
 	const staging = new PortainerSecretStaging();

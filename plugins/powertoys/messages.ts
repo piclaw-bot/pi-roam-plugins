@@ -122,9 +122,9 @@ export const messages = powertoysPlugin.messages({
 		paneMoveRightLabel: "Move pane right",
 		paneMoveUpLabel: "Move pane up",
 		paneMoveDownLabel: "Move pane down",
-		hydraLocationIconLabel: "Use the Hydra icon in the compose box",
-		hydraLocationIconDescription:
-			"When the conversation works on a Hydra machine, change the location icon. The button and its tooltip still work as before.",
+		machineLocationIconLabel: "Show the machine icon in the compose box",
+		machineLocationIconDescription:
+			"Use the icon for the conversation’s machine type. Keep the computer icon if no other icon is available.",
 		handleLabel: "Resize compose box",
 		handleHint: "Drag vertically to resize compose box; double-click to reset height",
 		defaultPaneTitle: "Chat",

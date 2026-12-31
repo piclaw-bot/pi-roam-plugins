@@ -62,6 +62,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { keepDraft } from "../../shared/draft-keys/draft-keys.ts";
 import { FolderTerminalAction } from "../../shared/folder-terminal.web.ts";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { closableSidePaneIds } from "../../shared/pane-close/pane-close.ts";
@@ -93,6 +94,7 @@ import {
 } from "./contract.ts";
 import { DaisyPane } from "./contract.web.ts";
 import styles from "./daisy.module.css";
+import { FolderEntries } from "./folder-entries.tsx";
 import { DaisyIcon } from "./icon.tsx";
 import { SCAN_WARNINGS, scanRootInput } from "./model.ts";
 import { daisyPlugin } from "./plugin.ts";
@@ -351,7 +353,14 @@ type ScanSource = {
 type ShowShare = (text: string, segmentId?: string) => ReactNode;
 const NO_ZOOM: readonly string[] = [];
 
-const DEFAULT_TARGET: TargetInput = { root: "~", ignoreDefaults: true, extraIgnores: "", oneFileSystem: false };
+const DEFAULT_TARGET: TargetInput = {
+	root: "~",
+	ignoreDefaults: true,
+	extraIgnores: "",
+	oneFileSystem: false,
+	gitignore: false,
+	includePiFiles: false,
+};
 function scanOptions(input: TargetInput, defaultDepth: number) {
 	return {
 		root: scanRootInput(input.root) || "~",
@@ -363,6 +372,8 @@ function scanOptions(input: TargetInput, defaultDepth: number) {
 			.filter(Boolean)
 			.slice(0, 50),
 		oneFileSystem: input.oneFileSystem,
+		gitignore: input.gitignore,
+		includePiFiles: input.includePiFiles,
 	};
 }
 
@@ -473,7 +484,15 @@ export function DaisyPaneView({
 	const selectedAccess = selected?.access;
 	const canUse = selectedAccess === "use";
 	const options = useMemo(() => scanOptions(committedTarget, defaultDepth), [committedTarget, defaultDepth]);
-	const { root: rawRoot, depth: effectiveDepth, ignoreDefaults, extraIgnores: extraList, oneFileSystem } = options;
+	const {
+		root: rawRoot,
+		depth: effectiveDepth,
+		ignoreDefaults,
+		extraIgnores: extraList,
+		oneFileSystem,
+		gitignore,
+		includePiFiles,
+	} = options;
 	const viewKey = selectedMachine ? watchKey(selectedMachine, rawRoot, options) : "";
 	// Use a new identity on every visit, including A → B → A. A previous visit's reply is not a cache.
 	const source = useMemo<ScanSource | undefined>(
@@ -585,7 +604,9 @@ export function DaisyPaneView({
 				(next.depth ?? defaultDepth) === effectiveDepth &&
 				next.ignoreDefaults === ignoreDefaults &&
 				next.extraIgnores === committedTarget.extraIgnores &&
-				next.oneFileSystem === oneFileSystem
+				next.oneFileSystem === oneFileSystem &&
+				next.gitignore === gitignore &&
+				next.includePiFiles === includePiFiles
 				? undefined
 				: next;
 		});
@@ -652,7 +673,7 @@ export function DaisyPaneView({
 		});
 	};
 	const onTargetKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-		if (event.nativeEvent.isComposing || event.repeat) return;
+		if (keepDraft(event.nativeEvent) || event.repeat) return;
 		if (event.key === "Enter") {
 			event.preventDefault();
 			commitTarget();
@@ -695,6 +716,8 @@ export function DaisyPaneView({
 						ignoreDefaults,
 						extraIgnores: source ? extraList : [],
 						oneFileSystem,
+						gitignore,
+						includePiFiles,
 						zoomPath: [...zoomPath],
 						selectedPath,
 						hoverPath: hover?.id ?? null,
@@ -722,6 +745,8 @@ export function DaisyPaneView({
 		ignoreDefaults,
 		extraList,
 		oneFileSystem,
+		gitignore,
+		includePiFiles,
 		zoomPath,
 		selectedPath,
 		hover,
@@ -788,6 +813,8 @@ export function DaisyPaneView({
 					ignoreDefaults,
 					extraIgnores: extraList,
 					oneFileSystem,
+					gitignore,
+					includePiFiles,
 				},
 				BACKGROUND_CONTEXT,
 			);
@@ -802,7 +829,20 @@ export function DaisyPaneView({
 			if (inFlight.current === attempt) inFlight.current = undefined;
 			setPending((before) => (before === attempt ? undefined : before));
 		}
-	}, [client, source, tab, rawRoot, effectiveDepth, ignoreDefaults, extraList, oneFileSystem, keepResult, t]);
+	}, [
+		client,
+		source,
+		tab,
+		rawRoot,
+		effectiveDepth,
+		ignoreDefaults,
+		extraList,
+		oneFileSystem,
+		gitignore,
+		includePiFiles,
+		keepResult,
+		t,
+	]);
 
 	// Run only after the committed source (and its access check) reaches the page.
 	useEffect(() => {
@@ -1045,6 +1085,9 @@ export function DaisyPaneView({
 						status={status}
 						freshness={freshnessLabel}
 						target={target}
+						pathTerminal={
+							<FolderTerminalAction session={session} machine={source.machine} folder={target.folder} />
+						}
 					/>
 				) : (
 					<div className={styles.details}>
@@ -1071,6 +1114,7 @@ export function DaisyResultView({
 	onSelectSegment,
 	status,
 	freshness,
+	pathTerminal,
 	target = inspectedTarget(result, zoomPath),
 }: {
 	readonly result: ScanResult;
@@ -1085,6 +1129,7 @@ export function DaisyResultView({
 	readonly status?: ReactNode;
 	readonly freshness?: string;
 	readonly target?: ReturnType<typeof inspectedTarget>;
+	readonly pathTerminal?: ReactNode;
 }) {
 	const { t } = useMessages(messages);
 	const chart = useMemo(() => {
@@ -1103,7 +1148,8 @@ export function DaisyResultView({
 				.join(", "),
 		[result.nodes],
 	);
-	const chartRoot = useMemo(() => chart && (resolveZoomPath(chart, zoomPath).at(-1) ?? chart), [chart, zoomPath]);
+	const zoom = useMemo(() => (chart ? resolveZoomPath(chart, zoomPath) : []), [chart, zoomPath]);
+	const chartRoot = zoom.at(-1) ?? chart;
 	const segmentLabel = useCallback(
 		(node: SunburstNode, fraction: number) => {
 			const delta = node.id ? deltas.get(node.id) : undefined;
@@ -1128,7 +1174,12 @@ export function DaisyResultView({
 	const hasWarning = (warning: string) => result.warnings.includes(warning);
 	const warnPartial = partial && !hasWarning(SCAN_WARNINGS.duPartial);
 	const warnLimited =
-		result.truncated && !hasWarning(SCAN_WARNINGS.duLimited) && !hasWarning(SCAN_WARNINGS.walkLimited);
+		result.truncated &&
+		!hasWarning(SCAN_WARNINGS.duLimited) &&
+		!hasWarning(SCAN_WARNINGS.duFoldersOnly) &&
+		!hasWarning(SCAN_WARNINGS.duUntyped) &&
+		!hasWarning(SCAN_WARNINGS.duAmbiguous) &&
+		!hasWarning(SCAN_WARNINGS.walkLimited);
 	const warnings = [
 		...new Set(result.warnings.filter((warning) => warning !== SCAN_WARNINGS.walkSkipped || result.skipped === 0)),
 		...(warnPartial ? [t("partialLabel")] : []),
@@ -1139,48 +1190,54 @@ export function DaisyResultView({
 	];
 	return (
 		<div className={styles.result} data-daisy-result="">
-			<Sunburst
-				root={chart}
-				maxDepth={result.depth}
-				onHover={onHover}
-				zoomPath={zoomPath}
-				selectedId={selectedPath ?? undefined}
-				highlightedIds={result.changed.map((change) => change.path)}
-				peerSegments={peerSegments}
-				onSelect={(node, path) => {
-					const ids = path.map((step) => step.id ?? step.name);
-					onSelectSegment?.(ids.length === 0 ? null : (node.id ?? null), ids);
-				}}
-				labels={{
-					chart: t("chartLabel", result.root),
-					summary: t("chartSummary", formatBytes(result.totalBytes)),
-					hint: t("chartHint"),
-					root: result.root,
-					zoomOut: (parent) => t("zoomOut", parent),
-					segment: segmentLabel,
-					formatSize: formatBytes,
-				}}
-			/>
-			<aside className={styles.details} aria-label={t("scanDetails")}>
+			<div className={styles.chartColumn}>
+				<Sunburst
+					root={chart}
+					maxDepth={result.depth}
+					onHover={onHover}
+					zoomPath={zoomPath}
+					selectedId={selectedPath ?? undefined}
+					highlightedIds={result.changed.map((change) => change.path)}
+					peerSegments={peerSegments}
+					onSelect={(node, path) => {
+						const ids = path.map((step) => step.id ?? step.name);
+						onSelectSegment?.(ids.length === 0 ? null : (node.id ?? null), ids);
+					}}
+					labels={{
+						chart: t("chartLabel", result.root),
+						summary: t("chartSummary", formatBytes(result.totalBytes)),
+						hint: t("chartHint"),
+						root: t("scanRoot"),
+						zoomOut: (parent) => t("zoomOut", parent),
+						segment: segmentLabel,
+						formatSize: formatBytes,
+					}}
+				/>
 				<section className={styles.detailGroup} aria-label={t("currentFolder")}>
-					<div className={styles.pathRow} data-daisy-current-path="">
-						{showShare?.(
-							t(
-								"sharePath",
-								result.machineName,
-								JSON.stringify({
-									machine: result.machine,
-									path: target.path,
-									scanId: result.scanId,
-									segmentId: target.segmentId,
-								}),
-								target.grouped,
-							),
-							target.segmentId,
+					<div className={styles.pathTools}>
+						<div className={styles.pathRow} data-daisy-current-path="">
+							{pathTerminal}
+							{showShare?.(
+								t(
+									"sharePath",
+									result.machineName,
+									JSON.stringify({
+										machine: result.machine,
+										path: target.path,
+										scanId: result.scanId,
+										segmentId: target.segmentId,
+									}),
+									target.grouped,
+								),
+								target.segmentId,
+							)}
+							<bdi className={styles.selection} data-selectable="">
+								{target.path}
+							</bdi>
+						</div>
+						{onSelectSegment && (
+							<FolderEntries result={result} root={chart} zoom={zoom} select={onSelectSegment} />
 						)}
-						<bdi className={styles.selection} data-selectable="">
-							{target.path}
-						</bdi>
 					</div>
 					{selected && selected.path === target.segmentId ? (
 						<p className={styles.meta}>
@@ -1194,6 +1251,8 @@ export function DaisyResultView({
 							: null}
 					</p>
 				</section>
+			</div>
+			<aside className={styles.details} aria-label={t("scanDetails")}>
 				<section className={styles.detailGroup}>
 					<div className={styles.detailHeader}>
 						<h2 className={styles.heading}>{t("scanDetails")}</h2>
@@ -1209,7 +1268,7 @@ export function DaisyResultView({
 						)}
 					</div>
 					{status}
-					<p className={styles.meta}>{t("totalLabel", formatBytes(result.totalBytes), result.root)}</p>
+					<p className={styles.meta}>{t("totalLabel", formatBytes(result.totalBytes))}</p>
 					<Freshness at={Date.parse(result.scannedAt)} label={(age) => t("scannedAtLabel", age)} />
 					<p className={styles.meta}>
 						{result.method === "du" ? t("methodDu") : t("methodWalk")} ·{" "}

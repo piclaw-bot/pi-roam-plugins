@@ -1,7 +1,7 @@
 // Web facet for `rcarmo.telemetry`: provides `Your preferences -> Telemetry` for configuring
 // remote Carbon TCP shipping and VictoriaMetrics / Graphite multi-instance queries in
 // `rcarmo.usage`, plus the owner-only Hardware meters session pane. Holding the pane open is the
-// demand signal that starts server sampling; closing it stops sampling.
+// demand signal only while it is visible to an owner.
 
 import { Button, Field, Input, Stack } from "@earendil-works/elanor-react";
 import { type Context, contribute, defineFacet, type SessionId, Translations } from "@earendil-works/pi-roam/v1";
@@ -28,22 +28,24 @@ import {
 import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
 import { useSessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import { openModalRoute } from "@earendil-works/pi-roam/v1/web/kit";
+import { usePaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import {
 	type SessionPart,
 	SessionParts,
 	type SideCommandsProps,
-	type SidePartProps,
 	sidePart,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { closableSidePaneIds } from "../../shared/pane-close/pane-close.ts";
+import { sparklinePath } from "../../shared/sparkline/path.ts";
 import {
 	DEFAULT_CARBON_PORT,
 	DEFAULT_INTERVAL_MINUTES,
 	DEFAULT_METRIC_PREFIX,
 	DEFAULT_QUERY_PORT,
+	HARDWARE_SAMPLE_INTERVAL_MS,
 	type HardwareSnapshot,
 	TelemetryAdmin,
 	type TelemetryConfig,
@@ -500,9 +502,7 @@ function TelemetryPreferenceForm({
 }
 
 // --- Hardware meters pane -------------------------------------------------------------------
-// Owner-only. Holding this pane open subscribes to TelemetryHardware on the server, which is the
-// demand signal for 2s sampling; unmounting/closing stops it. Unavailable sensors are labelled,
-// never estimated.
+// The reporter can run in a background tab. It holds only the session close event.
 
 function HardwarePaneCloseWatcher({ session }: { readonly session: SessionId }) {
 	const tabs = useSessionTabs();
@@ -520,93 +520,36 @@ function formatGiB(bytes: number): string {
 	return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 }
 
-function formatRate(bytesPerSec: number | null): string {
-	if (bytesPerSec === null) return "…";
+function formatRate(bytesPerSec: number): string {
 	if (bytesPerSec < 1024) return `${bytesPerSec.toFixed(0)} B/s`;
 	if (bytesPerSec < 1024 * 1024) return `${(bytesPerSec / 1024).toFixed(1)} KiB/s`;
 	return `${(bytesPerSec / (1024 * 1024)).toFixed(2)} MiB/s`;
 }
 
-function Sparkline({ values, label }: { readonly values: readonly (number | null)[]; readonly label: string }) {
-	const points = values
-		.map((value, index) =>
-			value === null ? null : `${(index / Math.max(1, values.length - 1)) * 100},${24 - (value / 100) * 22 - 1}`,
-		)
-		.filter((point): point is string => point !== null)
-		.join(" ");
-	if (!points) return null;
-	return (
-		<svg aria-label={label} className={styles.sparkline} preserveAspectRatio="none" role="img" viewBox="0 0 100 24">
-			<polyline
-				fill="none"
-				points={points}
-				stroke="currentColor"
-				strokeWidth="1.5"
-				vectorEffect="non-scaling-stroke"
-			/>
-		</svg>
-	);
-}
-
-function MeterBar({
-	label,
-	percent,
-	valueText,
+function MeterHistory({
 	values,
+	secondary,
+	times,
+	max = 100,
 }: {
-	readonly label: string;
-	readonly percent: number | null;
-	readonly valueText: string;
-	readonly values?: readonly (number | null)[];
+	readonly values: readonly (number | null)[];
+	readonly secondary?: readonly (number | null)[];
+	readonly times: readonly number[];
+	readonly max?: number;
 }) {
+	const bounds = { min: 0, max, times, step: HARDWARE_SAMPLE_INTERVAL_MS };
+	const first = sparklinePath(values, 100, 24, bounds);
+	const second = secondary ? sparklinePath(secondary, 100, 24, bounds) : "";
+	if (!first && !second) return null;
 	return (
-		<div className={styles.meter} data-telemetry-meter={label}>
-			<div className={styles.meterHead}>
-				<span className={styles.label}>{label}</span>
-				<span className={styles.meterValue}>{valueText}</span>
-			</div>
-			{values ? <Sparkline label={label} values={values} /> : null}
-			<meter aria-label={label} className={styles.bar} max={100} min={0} value={percent ?? 0} />
-		</div>
-	);
-}
-
-function RateSparkline({
-	label,
-	rx,
-	tx,
-}: {
-	readonly label: string;
-	readonly rx: readonly (number | null)[];
-	readonly tx: readonly (number | null)[];
-}) {
-	const max = Math.max(1024, ...rx.map((v) => v ?? 0), ...tx.map((v) => v ?? 0));
-	const line = (values: readonly (number | null)[]) =>
-		values
-			.map((value, index) =>
-				value === null ? null : `${(index / Math.max(1, values.length - 1)) * 100},${24 - (value / max) * 22 - 1}`,
-			)
-			.filter((point): point is string => point !== null)
-			.join(" ");
-	const rxPoints = line(rx);
-	const txPoints = line(tx);
-	if (!rxPoints && !txPoints) return null;
-	return (
-		<svg aria-label={label} className={styles.sparkline} preserveAspectRatio="none" role="img" viewBox="0 0 100 24">
-			{rxPoints ? (
-				<polyline
-					fill="none"
-					points={rxPoints}
-					stroke="currentColor"
-					strokeWidth="1.5"
-					vectorEffect="non-scaling-stroke"
-				/>
+		<svg aria-hidden="true" className={styles.sparkline} preserveAspectRatio="none" viewBox="0 0 100 24">
+			{first ? (
+				<path d={first} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
 			) : null}
-			{txPoints ? (
-				<polyline
+			{second ? (
+				<path
+					d={second}
 					fill="none"
-					opacity="0.6"
-					points={txPoints}
 					stroke="currentColor"
 					strokeDasharray="3 2"
 					strokeWidth="1.5"
@@ -617,49 +560,86 @@ function RateSparkline({
 	);
 }
 
+function MeterReading({ label, valueText }: { readonly label: string; readonly valueText: string }) {
+	return (
+		<dl className={styles.meterHead}>
+			<dt className={styles.label}>{label}</dt>
+			<dd className={styles.meterValue}>{valueText}</dd>
+		</dl>
+	);
+}
+
+function MeterBar({
+	label,
+	percent,
+	valueText,
+	history,
+}: {
+	readonly label: string;
+	readonly percent: number | null;
+	readonly valueText: string;
+	readonly history?: { readonly values: readonly (number | null)[]; readonly times: readonly number[] };
+}) {
+	return (
+		<div className={styles.meter} data-telemetry-meter={label}>
+			<MeterReading label={label} valueText={valueText} />
+			{history ? <MeterHistory {...history} /> : null}
+			{percent === null ? null : (
+				<meter aria-label={label} className={styles.bar} max={100} min={0} value={percent} />
+			)}
+		</div>
+	);
+}
+
 function NetworkMeter({
 	iface,
 	history,
 	label,
+	times,
 }: {
 	readonly iface: HardwareSnapshot["network"][number];
 	readonly history: HardwareSnapshot["history"];
 	readonly label: string;
+	readonly times: readonly number[];
 }) {
+	const { t } = useMessages(messages);
 	const series = history.map((point) => point.network.find((entry) => entry.name === iface.name));
+	const rx = series.map((entry) => entry?.rxBytesPerSec ?? null);
+	const tx = series.map((entry) => entry?.txBytesPerSec ?? null);
+	const rateText = (rate: number | null) => (rate === null ? t("sensorUnavailable") : formatRate(rate));
 	return (
 		<div className={styles.meter} data-telemetry-meter={label}>
-			<div className={styles.meterHead}>
-				<span className={styles.label}>{label}</span>
-				<span className={styles.meterValue}>
-					{`↓ ${formatRate(iface.rxBytesPerSec)} · ↑ ${formatRate(iface.txBytesPerSec)}`}
-				</span>
-			</div>
-			<RateSparkline
+			<MeterReading
 				label={label}
-				rx={series.map((entry) => entry?.rxBytesPerSec ?? null)}
-				tx={series.map((entry) => entry?.txBytesPerSec ?? null)}
+				valueText={t("networkReadout", rateText(iface.rxBytesPerSec), rateText(iface.txBytesPerSec))}
+			/>
+			<MeterHistory
+				max={Math.max(1024, ...rx.map((v) => v ?? 0), ...tx.map((v) => v ?? 0))}
+				secondary={tx}
+				times={times}
+				values={rx}
 			/>
 		</div>
 	);
 }
 
-function ValueMeter({ label, valueText }: { readonly label: string; readonly valueText: string }) {
-	return (
-		<div className={styles.meter} data-telemetry-meter={label}>
-			<div className={styles.meterHead}>
-				<span className={styles.label}>{label}</span>
-				<span className={styles.meterValue}>{valueText}</span>
-			</div>
-		</div>
-	);
+function watchPageVisibility(update: () => void) {
+	document.addEventListener("visibilitychange", update);
+	return () => document.removeEventListener("visibilitychange", update);
 }
 
-export function HardwarePane(_props?: Partial<SidePartProps<undefined>>) {
+const pageVisible = () => document.visibilityState === "visible";
+
+export function HardwarePane() {
 	const { t } = useMessages(messages);
 	const me = useMe();
 	const isOwner = me?.kind === "person" && me.owner;
-	const hold = useHeld(TelemetryHardware, isOwner ? {} : undefined, SNAPSHOT_READ);
+	const paneShown = usePaneShown();
+	const visible = useSyncExternalStore(watchPageVisibility, pageVisible);
+	const active = paneShown && visible;
+	const hold = useHeld(TelemetryHardware, active && isOwner ? {} : undefined, SNAPSHOT_READ);
+
+	if (!active) return null;
 
 	if (!isOwner || hold.kind === "unavailable") {
 		return (
@@ -689,6 +669,7 @@ export function HardwarePane(_props?: Partial<SidePartProps<undefined>>) {
 function HardwareMeters({ snapshot }: { readonly snapshot: HardwareSnapshot }) {
 	const { t } = useMessages(messages);
 	const percentText = (value: number | null) => (value === null ? t("warmingUp") : `${value.toFixed(0)}%`);
+	const times = snapshot.history.map((point) => Date.parse(point.at));
 	const pressureRows = snapshot.pressure
 		? ([
 				[t("pressureCpu"), snapshot.pressure.cpu],
@@ -704,13 +685,13 @@ function HardwareMeters({ snapshot }: { readonly snapshot: HardwareSnapshot }) {
 					label={t("cpuLabel")}
 					percent={snapshot.cpuPercent}
 					valueText={`${percentText(snapshot.cpuPercent)}${snapshot.load1 === null ? "" : ` · ${t("loadLabel")} ${snapshot.load1.toFixed(2)}`}`}
-					values={snapshot.history.map((point) => point.cpuPercent)}
+					history={{ times, values: snapshot.history.map((point) => point.cpuPercent) }}
 				/>
 				<MeterBar
 					label={t("memoryLabel")}
 					percent={snapshot.memory.percent}
 					valueText={`${percentText(snapshot.memory.percent)} · ${formatGiB(snapshot.memory.usedBytes)} / ${formatGiB(snapshot.memory.totalBytes)}`}
-					values={snapshot.history.map((point) => point.memoryPercent)}
+					history={{ times, values: snapshot.history.map((point) => point.memoryPercent) }}
 				/>
 				{snapshot.disks.map((disk) => (
 					<MeterBar
@@ -725,7 +706,13 @@ function HardwareMeters({ snapshot }: { readonly snapshot: HardwareSnapshot }) {
 						key={accel.label}
 						label={accel.label}
 						percent={accel.percent}
-						valueText={accel.percent === null ? t("sensorUnavailable") : percentText(accel.percent)}
+						valueText={
+							accel.kind === "npu"
+								? t("npuDetected")
+								: accel.percent === null
+									? t("sensorUnavailable")
+									: percentText(accel.percent)
+						}
 					/>
 				))}
 				{snapshot.network.map((iface) => (
@@ -734,6 +721,7 @@ function HardwareMeters({ snapshot }: { readonly snapshot: HardwareSnapshot }) {
 						iface={iface}
 						key={iface.name}
 						label={`${t("networkLabel")} ${iface.name}`}
+						times={times}
 					/>
 				))}
 				{pressureRows.map(([label, reading]) => (
@@ -749,7 +737,12 @@ function HardwareMeters({ snapshot }: { readonly snapshot: HardwareSnapshot }) {
 					/>
 				))}
 				{snapshot.temperatures.map((temp) => (
-					<ValueMeter key={temp.label} label={temp.label} valueText={`${temp.celsius.toFixed(1)} °C`} />
+					<MeterBar
+						key={temp.label}
+						label={temp.label}
+						percent={null}
+						valueText={`${temp.celsius.toFixed(1)} °C`}
+					/>
 				))}
 			</div>
 			{snapshot.unavailable.length > 0 ? (
