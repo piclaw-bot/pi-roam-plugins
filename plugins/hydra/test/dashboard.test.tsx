@@ -227,7 +227,7 @@ it("dashboard Thing view shows machines from other workspaces via their home wor
 					{ workspace: session, kind: ids.kind("pi.sessions.session"), name: "Test" },
 					{
 						workspace: proj,
-						kind: ids.kind("pi.things.project"),
+						kind: ids.kind("pi.things.pi"),
 						name: "Proj",
 						things: [{ thing, kind: Hydra.name, name: "Far machine", ticks: ["read", "pair"] }],
 					},
