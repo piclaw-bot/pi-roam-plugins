@@ -1008,7 +1008,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.restic"
       },
-      "updatedAt": "2027-01-02",
+      "updatedAt": "2027-01-01",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
