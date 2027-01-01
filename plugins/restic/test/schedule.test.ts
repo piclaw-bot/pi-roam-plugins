@@ -223,6 +223,26 @@ test("migrates v4 boolean rotation to backup-only and requires a fresh reviewed 
 	}
 });
 
+test("disarming changes the schedule revision but retains the active claim for finish", () => {
+	const store = new ScheduleStore(":memory:");
+	try {
+		const old = store.save({ ...settings, rotation: { host: "fixture-host", maxDeletes: 32 } }, null, stamp);
+		const claim = store.tick(stamp + minute, stamp, false).claim!;
+		assert.ok(store.begin(thing, workspace, claim.token));
+		const revised = store.disarmRotation(thing, "unsafe rotation preview");
+		assert.notEqual(old, revised);
+		assert.equal(store.claimed(thing, workspace, claim.token)?.revision, revised);
+		assert.throws(() => store.save(settings, old, stamp), /schedule changed/);
+		store.finish(claim, stamp + minute, "succeeded");
+		assert.equal(store.status(thing)?.running, false);
+		assert.equal(store.status(thing)?.autoRotate, false);
+		assert.equal(store.status(thing)?.rotationDisarmed, "unsafe rotation preview");
+		assert.equal(store.status(thing)?.last?.outcome, "succeeded");
+	} finally {
+		store.close();
+	}
+});
+
 test("automated rotation is a separate opt-in, off by default, with an audit detail", () => {
 	const store = new ScheduleStore(":memory:");
 	try {

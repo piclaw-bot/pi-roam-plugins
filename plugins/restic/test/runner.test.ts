@@ -10,6 +10,7 @@ import {
 	runRestic,
 	verifySnapshotEvidence,
 } from "../runner.ts";
+import { effectiveBackupPaths } from "../validate.ts";
 
 const credential = { password: "correct horse battery", env: { AWS_SECRET_ACCESS_KEY: "shhh-secret" } };
 const input = { repository: "s3:server/bucket", credential, platform: "posix" as const };
@@ -372,6 +373,12 @@ it("verifies complete lossless rotation evidence and rejects ambiguous or incomp
 	);
 	const display = parseSnapshots(JSON.stringify([row(fresh.id, { tags: [...scope.tags, "extra"] })]));
 	assert.equal(display[0]?.tags.length, 3, "the public display parser remains intentionally bounded and lossy");
+});
+
+it("normalizes and deduplicates only effective POSIX backup paths", () => {
+	assert.deepEqual(effectiveBackupPaths(["/srv/data/", "/srv//data", "/srv/other"]), ["/srv/data", "/srv/other"]);
+	assert.deepEqual(effectiveBackupPaths(["/srv/data", "/srv/data"]), ["/srv/data"]);
+	assert.throws(() => effectiveBackupPaths(["C:\\data"]), /POSIX/);
 });
 
 it("uses anchored, literal restore includes and passes exclude patterns and tags as values", async () => {

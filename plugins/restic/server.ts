@@ -77,6 +77,7 @@ import { type FiringOutcome, ScheduledDelivery, scheduleLockName } from "./sched
 import { CredentialStaging, credentialBytes, parseCredentialBytes } from "./staging.ts";
 import {
 	EMPTY_RETENTION,
+	effectiveBackupPaths,
 	retentionKeepsSomething,
 	validateBackupOptions,
 	validateBackupPaths,
@@ -119,8 +120,8 @@ const EMPTY_RECORD: StoredRecord = {
 
 /** Keep valid pre-release settings and their existing vault binding; active runs and raw-derived caches do not migrate. */
 export function migrateRepositoryRecord(old: JsonValue, from = 1): StoredRecord {
-	// v3 already has backup options and a sanitized repository record. Trigger is optional for historical rows.
-	if (from === 3) return old as unknown as StoredRecord;
+	// v3 and v4 already have the same complete repository record. Keep all fields and the sealed token unchanged.
+	if (from === 3 || from === 4) return old as unknown as StoredRecord;
 	const stored = old as unknown as Omit<StoredRecord, "configRevision" | "excludes" | "tags"> & {
 		readonly configRevision?: number;
 	};
@@ -149,7 +150,7 @@ export function migrateRepositoryRecord(old: JsonValue, from = 1): StoredRecord 
 }
 
 const RepositoryRecord = resticPlugin.thingValue(RepositoryKind, "record", {
-	version: 5,
+	version: 4,
 	migrate: migrateRepositoryRecord,
 	schema: RecordSchema,
 	empty: EMPTY_RECORD,
@@ -809,7 +810,15 @@ export default defineFacet((host, self) => {
 										...(extra.snapshotVerification
 											? { snapshotVerification: extra.snapshotVerification, snapshotLimit: 5000 }
 											: {}),
-										beforeExec: extra.beforeExec,
+										beforeExec: extra.beforeExec
+											? async () => {
+													if (scheduled) {
+														await verifyAccess();
+														opCtx.abortSignal?.throwIfAborted();
+													}
+													await extra.beforeExec!();
+												}
+											: undefined,
 										protectedPaths: [...hostMachine.hidden, hostMachine.uploads],
 										machineRootPaths: [hostMachine.home, hostMachine.env.cwd],
 										onProgress,
@@ -949,7 +958,7 @@ export default defineFacet((host, self) => {
 						throw new ResticRunError("restic: could not identify the new snapshot for rotation");
 					const scope: SnapshotScope = {
 						host: current.rotationHost,
-						paths: [...stored.paths],
+						paths: effectiveBackupPaths(stored.paths),
 						tags: [...stored.tags],
 					};
 					const listed = await run("snapshots", ctx, {
@@ -1014,6 +1023,8 @@ export default defineFacet((host, self) => {
 							error instanceof Error ? error.message : "Automated rotation was interrupted after apply began",
 						);
 						publishSchedule(thing);
+						if (error instanceof ScheduleBlocked || controller.signal.reason instanceof ScheduleBlocked)
+							throw error;
 						return false;
 					}
 					if (error instanceof ScheduleBlocked || controller.signal.aborted) throw error;
@@ -1058,9 +1069,8 @@ export default defineFacet((host, self) => {
 						});
 						if (!ran.ok) return "failed" as const;
 						if (!saved.autoRotate) return "succeeded" as const;
-						return (await rotate(saved, token, controller, ran, ctx))
-							? ("succeeded" as const)
-							: ("failed" as const);
+						await rotate(saved, token, controller, ran, ctx);
+						return "succeeded" as const;
 					});
 				} catch (error) {
 					if (error instanceof Error && /already in progress/.test(error.message)) outcome = "busy";
@@ -1100,6 +1110,16 @@ export default defineFacet((host, self) => {
 							throw invalid("args", "restic: automated rotation is fixed at 32 deletions per firing");
 						if (args.rotation && args.rotation.host.trim() !== args.rotation.host)
 							throw invalid("args", "restic: confirm an exact rotation host without leading or trailing spaces");
+						if (args.rotation) {
+							try {
+								effectiveBackupPaths(stored.paths);
+							} catch (error) {
+								throw invalid(
+									"args",
+									error instanceof Error ? error.message : "restic: invalid rotation paths",
+								);
+							}
+						}
 						await checkScheduleAccess(
 							await ctx.get(Things, {}),
 							workspace,

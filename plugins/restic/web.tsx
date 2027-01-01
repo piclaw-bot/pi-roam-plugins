@@ -43,6 +43,7 @@ import { messages } from "./messages.ts";
 import styles from "./restic.module.css";
 import { SnapshotBrowser, SnapshotComparison } from "./snapshot-inspector.tsx";
 import {
+	effectiveBackupPaths,
 	parseCredentialEnv,
 	retentionKeepsSomething,
 	validateBackupOptions,
@@ -876,6 +877,13 @@ function BackupSchedule({
 			? (machines.rows.find((row) => row.machine === summary.machine)?.name ?? String(summary.machine))
 			: String(summary.machine);
 	const [configRevision] = useState(summary.configRevision);
+	const effectivePaths = useMemo(() => {
+		try {
+			return effectiveBackupPaths(summary.paths);
+		} catch {
+			return [];
+		}
+	}, [summary.paths]);
 	const staleDraft = expected !== schedule?.revision && !(expected === null && schedule === null);
 	const changed = summary.configRevision !== configRevision;
 	const needsReview = schedule !== null && schedule.configRevision !== summary.configRevision;
@@ -946,7 +954,7 @@ function BackupSchedule({
 							<RowList>
 								<ValueRow label={t("repositoryLabel")} value={summary.repository} />
 								<ValueRow label={t("machineLabel")} value={machineName} />
-								<ValueRow label={t("scheduleRotationPaths")} value={summary.paths.join("\n")} />
+								<ValueRow label={t("scheduleRotationPaths")} value={effectivePaths.join("\n")} />
 								<ValueRow
 									label={t("scheduleRotationTags")}
 									value={summary.tags.length ? summary.tags.join("\n") : t("scheduleRotationUntagged")}
@@ -970,7 +978,10 @@ function BackupSchedule({
 								!cron.trim() ||
 								!timezone.trim() ||
 								!summary.credentialConfigured ||
-								(autoRotate && (!rotationHost.trim() || !retentionKeepsSomething(summary.retention))) ||
+								(autoRotate &&
+									(!rotationHost.trim() ||
+										effectivePaths.length === 0 ||
+										!retentionKeepsSomething(summary.retention))) ||
 								summary.running !== null
 							}
 							pending={action.pending}

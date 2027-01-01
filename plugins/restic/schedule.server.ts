@@ -201,10 +201,10 @@ export class ScheduleStore {
 		const revision = randomUUID();
 		this.#transaction(() => {
 			const current = this.status(input.thing);
-			if (current?.running)
-				throw new Error("The scheduled backup is still finishing. Try again after it has settled.");
 			if ((current?.revision ?? null) !== expected)
 				throw new Error("The backup schedule changed. Reload Settings and review again.");
+			if (current?.running)
+				throw new Error("The scheduled backup is still finishing. Try again after it has settled.");
 			const autoRotate = input.rotation !== undefined;
 			if (autoRotate && (input.rotation!.host.length === 0 || input.rotation!.maxDeletes !== 32))
 				throw new Error("Rotation needs a reviewed host and the fixed limit of 32 deletions.");
@@ -260,11 +260,13 @@ export class ScheduleStore {
 		return row ? { ...row, autoRotate: row.autoRotate !== 0 } : undefined;
 	}
 
-	disarmRotation(thing: ThingId, reason: string): void {
+	disarmRotation(thing: ThingId, reason: string): string {
+		const revision = randomUUID();
 		this.#db
 			.prepare(`UPDATE schedule SET autoRotate=0, autoRotateBy=NULL, rotationHost=NULL,
-				rotationMaxDeletes=NULL, rotationConfigRevision=NULL, rotationDisarmed=? WHERE thing=?`)
-			.run(reason.slice(0, 512), thing);
+				rotationMaxDeletes=NULL, rotationConfigRevision=NULL, rotationDisarmed=?, revision=? WHERE thing=?`)
+			.run(reason.slice(0, 512), revision, thing);
+		return revision;
 	}
 
 	/** Journal exact IDs immediately before the destructive process starts, while the claim is still current. */

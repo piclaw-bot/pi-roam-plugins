@@ -31,7 +31,7 @@ import { MachineHosts, machineGone, machineStatus } from "@earendil-works/pi-roa
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, person, testServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
-import { type RepositoryId, RepositoryKind, RepositoryKindV3, ResticDraft } from "../contract.ts";
+import { type RepositoryId, RepositoryKind, RepositoryKindV3, RepositoryKindV4, ResticDraft } from "../contract.ts";
 import { scheduleLockName } from "../scheduled-delivery.ts";
 
 const policy = { keepLast: 1, keepDaily: 0, keepWeekly: 0, keepMonthly: 0 };
@@ -121,6 +121,7 @@ type ScriptedRestic = {
 	beforePrune?: () => void | Promise<void>;
 	failPruneAfterFirst?: boolean;
 	waitAfterPreview?: { entered: PromiseWithResolvers<void>; release: Promise<void> };
+	pauseApplyPassword?: { entered: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> };
 };
 
 /** An in-memory restic stand-in: backup appends a snapshot, forget honours scope filters. */
@@ -137,6 +138,16 @@ function scriptedMachine(home: FolderPath, script: ScriptedRestic) {
 		);
 	};
 	class Env extends NodeExecutionEnv {
+		async writeFile(...args: Parameters<NodeExecutionEnv["writeFile"]>): ReturnType<NodeExecutionEnv["writeFile"]> {
+			const [path] = args;
+			const pause = script.pauseApplyPassword;
+			if (pause && String(path).endsWith("/password")) {
+				script.pauseApplyPassword = undefined;
+				pause.entered.resolve();
+				await pause.release.promise;
+			}
+			return super.writeFile(...args);
+		}
 		async exec(...args: Parameters<NodeExecutionEnv["exec"]>): ReturnType<NodeExecutionEnv["exec"]> {
 			const [argv, options, ctx] = args;
 			if (!Array.isArray(argv) || argv[0] !== "restic") return super.exec(...args);
@@ -895,7 +906,11 @@ test("automated rotation prunes only this Thing's group after a scheduled backup
 	await byOwner.root(async (ctx) => {
 		const repo = await ctx.get(RepositoryKind.contract, params);
 		const legacy = await ctx.get(RepositoryKindV3.contract, params);
-		const configured = await repo.setRepository!({ expectedRevision: 0, tags: ["daily"] }, ctx);
+		const oldRotation = await ctx.get(RepositoryKindV4.contract, params);
+		const configured = await repo.setRepository!(
+			{ expectedRevision: 0, tags: ["daily"], paths: [`${source}/`, `${source}//`] },
+			ctx,
+		);
 		const revision = await repo.setSchedule!(
 			{
 				...scheduleInput,
@@ -918,6 +933,11 @@ test("automated rotation prunes only this Thing's group after a scheduled backup
 		// Keep-last 1 within the group: both older in-scope snapshots go, the new
 		// one and every out-of-scope snapshot stay.
 		assert.deepEqual(script.rows.map((entry) => entry.id[0]).sort(), ["3", "4", "5", "6"]);
+		const backupArgv = script.calls.find((argv) => argv.includes("backup"))!;
+		assert.deepEqual(backupArgv.slice(backupArgv.indexOf("--") + 1), [source]);
+		const scopePreview = script.calls.find((argv) => argv.includes("--dry-run"))!;
+		assert.ok(scopePreview.includes(`--path=${source}`));
+		assert.equal(scopePreview.filter((arg) => arg.startsWith("--path=")).length, 1);
 		const apply = script.calls.find((argv) => argv.includes("--prune"))!;
 		assert.deepEqual(apply.slice(apply.indexOf("--") + 1), ["1".repeat(64), "2".repeat(64)]);
 		const audit = await until(
@@ -965,11 +985,25 @@ test("automated rotation prunes only this Thing's group after a scheduled backup
 		);
 		assert.deepEqual(script.rows.map((entry) => entry.id[0]).sort(), ["3", "4", "5", "6"]);
 
-		// A v3 schedule edit cannot opt in; the next backup removes nothing.
+		// A v4 boolean schedule edit cannot opt in; the next backup removes nothing.
+		await oldRotation.setSchedule!(
+			{
+				...scheduleInput,
+				expectedRevision: configured.configRevision,
+				expectedSchedule: revision,
+				autoRotate: true,
+			},
+			ctx,
+		);
+		const oldSaved = await until(repo.schedule!, (value) => value?.autoRotate === false, ctx);
+		assert.equal(oldSaved?.autoRotate, false);
+		const noRotationRevision = oldSaved!.revision;
+
+		// A v3 schedule edit also remains backup-only.
 		script.failBackup = false;
 		script.calls = [];
 		await legacy.setSchedule!(
-			{ ...scheduleInput, expectedRevision: configured.configRevision, expectedSchedule: revision },
+			{ ...scheduleInput, expectedRevision: configured.configRevision, expectedSchedule: noRotationRevision },
 			ctx,
 		);
 		dueOnNextTick(server.dataDir, params.thing);
@@ -1022,9 +1056,11 @@ test(
 				dueOnNextTick(server.dataDir, params.thing);
 				const refused = await until(
 					repo.schedule!,
-					(value) => value?.autoRotate === false && !!value.rotationDisarmed,
+					(value) =>
+						value?.autoRotate === false && !!value.rotationDisarmed && value.last?.outcome === "succeeded",
 					within(`${scenario} disarms rotation`, ctx),
 				);
+				assert.equal(refused!.last?.outcome, "succeeded", `${scenario} keeps the completed backup successful`);
 				assert.equal(
 					script.calls.some((argv) => argv.includes("--prune")),
 					false,
@@ -1082,10 +1118,11 @@ test("partial Restic apply journals exact IDs, disarms, and is never replayed", 
 		dueOnNextTick(server.dataDir, params.thing);
 		const status = await until(
 			repo.schedule!,
-			(value) => value?.autoRotate === false && !!value.rotationDisarmed,
+			(value) => value?.autoRotate === false && !!value.rotationDisarmed && value.last?.outcome === "succeeded",
 			within("partial rotation settles uncertain and disarms", ctx),
 		);
 		assert.match(status!.rotationDisarmed ?? "", /uncertain|failure/);
+		assert.equal(status!.last?.outcome, "succeeded", "the backup remains successful after partial rotation");
 		assert.equal(
 			script.rows.some((entry) => entry.id === "1".repeat(64)),
 			false,
@@ -1160,3 +1197,78 @@ test("pause during rotation preview cancels before the destructive apply", { tim
 		assert.equal(script.rows.length, 3, "the successful backup remains; no deletion ran");
 	}, context);
 });
+
+test(
+	"rechecks Edit and Use after apply credential staging and launches no destructive argv on revocation",
+	{ timeout: 90_000 },
+	async (t) => {
+		const previewEntered = Promise.withResolvers<void>();
+		const previewRelease = Promise.withResolvers<void>();
+		const passwordEntered = Promise.withResolvers<void>();
+		const passwordRelease = Promise.withResolvers<void>();
+		const script: ScriptedRestic = {
+			rows: [],
+			calls: [],
+			failBackup: false,
+			nextId: 6,
+			waitAfterPreview: { entered: previewEntered, release: previewRelease.promise },
+		};
+		const { params, byOwner, byColleague, server, source, setMachineRole } = await fixtures(
+			t,
+			true,
+			false,
+			false,
+			script,
+		);
+		script.rows = [1, 2].map((value) => ({
+			id: String(value).repeat(64),
+			time: new Date(Date.UTC(2026, 10, value)).toISOString(),
+			hostname: "fixture-host",
+			paths: [source],
+			tags: ["daily"],
+		}));
+		await byColleague.root(async (ctx) => {
+			const repo = await ctx.get(RepositoryKind.contract, params);
+			const configured = await repo.setRepository!({ expectedRevision: 0, tags: ["daily"] }, ctx);
+			await repo.setSchedule!(
+				{
+					...scheduleInput,
+					expectedRevision: configured.configRevision,
+					rotation: { host: "fixture-host", maxDeletes: 32 },
+				},
+				ctx,
+			);
+		}, context);
+		dueOnNextTick(server.dataDir, params.thing);
+		await awaitWithContext(previewEntered.promise, context);
+		script.pauseApplyPassword = { entered: passwordEntered, release: passwordRelease };
+		previewRelease.resolve();
+		await awaitWithContext(passwordEntered.promise, context);
+		await setMachineRole("viewer");
+		passwordRelease.resolve();
+		await byOwner.root(async (ctx) => {
+			const repo = await ctx.get(RepositoryKind.contract, params);
+			const status = await until(
+				repo.schedule!,
+				(value) => value?.last?.outcome === "blocked",
+				within("revoked apply blocked", ctx),
+			);
+			assert.equal(status?.nextAt, null);
+			const audit = repo.scheduleAudit?.value ?? [];
+			assert.ok(!audit.some((entry) => entry.outcome === "rotated"));
+		}, context);
+		assert.equal(
+			script.calls.some((argv) => argv.includes("--prune")),
+			false,
+		);
+		const db = new DatabaseSync(join(server.dataDir, "restic", "schedules.sqlite"), { readOnly: true });
+		try {
+			assert.equal(
+				db.prepare("SELECT count(*) AS count FROM rotation_journal WHERE thing=?").get(params.thing)?.count,
+				0,
+			);
+		} finally {
+			db.close();
+		}
+	},
+);

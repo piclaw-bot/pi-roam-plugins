@@ -5,7 +5,7 @@ import { allow, constant, BACKGROUND_CONTEXT as context, type PersonId } from "@
 import { Machine } from "@earendil-works/pi-roam/v1/environments";
 import { DESKTOP, ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import { useThing } from "@earendil-works/pi-roam/v1/web";
-import { waitFor } from "@testing-library/dom";
+import { fireEvent, waitFor } from "@testing-library/dom";
 import { fixturePage, standIn, standInValue } from "../../../shared/test/component.ts";
 import {
 	RepositoryKind,
@@ -37,10 +37,11 @@ const summary: RepositorySummary = {
 	history: [],
 };
 
-function SettingsFixture() {
+function SettingsFixture({ generation = 0 }: { generation?: number }) {
 	const hold = useThing(RepositoryKind, workspace, repository, ["summary", "schedule"] as const);
 	return hold.kind === "ready" ? (
 		<RepositorySettings
+			key={generation}
 			held={hold.held}
 			workspace={workspace}
 			thing={repository}
@@ -183,7 +184,7 @@ it("updates schedule Settings without losing the draft, and hides editing when E
 	timing.set({
 		cron: "30 4 * * *",
 		timezone: "UTC",
-		revision: paused,
+		revision: "a0b3de91-0f3a-4f0d-b0a8-e1a9c73f94a1",
 		configRevision: 7,
 		nextAt: null,
 		last: { at: nextAt, outcome: "rotation-failed" },
@@ -193,7 +194,16 @@ it("updates schedule Settings without losing the draft, and hides editing when E
 	});
 	await page.screen.findByRole("alert");
 	assert.ok(page.screen.getByText("Deletion cap exceeded; rotation needs a fresh review."));
+	assert.equal((rotate as HTMLInputElement).getAttribute("aria-checked"), "true", "the stale form remains visible");
+	assert.ok(page.screen.getByText("Settings or schedule changed. Reopen Settings to review the saved configuration."));
+	fireEvent.click(page.screen.getByRole("button", { name: "Enable backup schedule" }));
+	assert.equal(submitted.length, 2, "the stale form cannot rearm rotation");
 	assert.deepEqual(submitted[1], { expectedSchedule: revision });
+	page.render(null);
+	await waitFor(() => assert.equal(page.screen.queryByRole("checkbox", { name: /Automated rotation/ }), null));
+	page.render(<SettingsFixture generation={1} />);
+	const reopened = await page.screen.findByRole("checkbox", { name: /Automated rotation/ });
+	assert.equal(reopened.getAttribute("aria-checked"), "false");
 	page.behavior.setTicks(repository, ["read"]);
 	await waitFor(() => assert.equal(page.screen.queryByRole("button", { name: "Enable backup schedule" }), null));
 	assert.ok(page.screen.getByText("Not scheduled"));

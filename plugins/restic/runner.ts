@@ -10,6 +10,7 @@ import type { RunKind, RunProgress, SnapshotDiff, SnapshotListing } from "./cont
 import { SnapshotOutput } from "./snapshot-output.ts";
 import {
 	type Credential,
+	effectiveBackupPaths,
 	type Retention,
 	redactSecrets,
 	retentionArgs,
@@ -517,7 +518,7 @@ export async function runRestic(env: ResticEnv, kind: RunKind, input: RunInput, 
 	if (repository.startsWith("/")) repository = posixPath(repository, "repository path");
 	const paths =
 		kind === "backup"
-			? validateBackupPaths((input.paths ?? []).map((path) => posixPath(path, "backup path")))
+			? effectiveBackupPaths((input.paths ?? []).map((path) => posixPath(path, "backup path")))
 			: undefined;
 	const preview = kind === "forget" && input.forgetMode?.kind === "preview";
 	const target = kind === "restore" ? await verifyRestoreTarget(env, input, repository, context) : undefined;
