@@ -696,6 +696,30 @@ it("imports only selected person-mentioned session uploads, with exact originals
 					ref.importUploads!({ ...args, data: new Uint8Array(MAX_UPLOAD_BATCH_BYTES + 1) }, ctx),
 					/length|bytes|maximum/i,
 				);
+				const invalidMetadata = [
+					{ from: "Spy Bcc <private-value@example.org>" },
+					{ sentAt: "2027-02-29T04:30:00Z" },
+					{ subject: "private-value\nBcc: other@example.org" },
+					{ subject: "private-value", messageId: "<unrecognised>" },
+					{ to: Array.from({ length: 33 }, (_, n) => `${n}@example.org`) },
+				];
+				for (const metadata of invalidMetadata) {
+					await assert.rejects(
+						ref.importUploads!(
+							{
+								files: [args.files[0]!, { name: UPLOAD_TWO, size: UPLOAD_MAIL[1]!.byteLength, metadata }],
+								data: Buffer.concat(UPLOAD_MAIL),
+							},
+							ctx,
+						),
+						(failure: Error) => {
+							assert.match(failure.message, /file 2|files\/1\/metadata/);
+							assert.doesNotMatch(failure.message, /private-value|unrecognised/i);
+							return true;
+						},
+					);
+				}
+				assert.equal((await ref.stats!({}, ctx)).messages, 0);
 				const separate = await ctx.get(ArchiveKind.contract, { workspace: h.workspace, thing: other });
 				await assert.rejects(separate.importUploads!(args, ctx), /Register your own/);
 			},
@@ -708,12 +732,49 @@ it("imports only selected person-mentioned session uploads, with exact originals
 			[UPLOAD_ONE, UPLOAD_ONE],
 			Array(5).fill(UPLOAD_ONE),
 			["ad01efa1-../outside.eml"],
+			["ad01efa1-"],
 			["ad01efa1-a:b.eml"],
 			["ad01efa1-b\u0000.eml"],
 			[`ad01efa1-${"é".repeat(125)}.eml`],
 		]) {
-			assert.match((await uploadCall(h, archive, { files })).text, /at most|at least|distinct|without paths/i);
+			assert.match(
+				(await uploadCall(h, archive, { files })).text,
+				/Invalid CRM upload request|distinct|without paths/i,
+			);
 		}
+		const privateSubject = "private-value-fixture";
+		for (const invalid of [
+			{ ...request, metadata: [{ file: UPLOAD_TWO, messageId: privateSubject }] },
+			{
+				...request,
+				metadata: [
+					{ file: UPLOAD_ONE, subject: privateSubject },
+					{ file: UPLOAD_TWO, subject: `\n${privateSubject}` },
+				],
+			},
+			{
+				...request,
+				metadata: [{ file: UPLOAD_TWO, to: Array.from({ length: 33 }, () => `${privateSubject}@example.org`) }],
+			},
+			{ ...request, metadata: [{ file: UPLOAD_TWO, from: `${privateSubject} <bad@example.org>` }] },
+			{ ...request, metadata: [{ file: UPLOAD_TWO, sentAt: "2027-02-29T00:00:00Z" }] },
+			{
+				...request,
+				metadata: [
+					{ file: UPLOAD_ONE, subject: privateSubject },
+					{ file: UPLOAD_ONE, subject: "Again" },
+				],
+			},
+			{ ...request, metadata: [{ file: "aa23fd19-Unselected", subject: privateSubject }] },
+			{ metadata: [{ file: UPLOAD_ONE, subject: privateSubject }] },
+		]) {
+			const output = await uploadCall(h, archive, invalid);
+			assert.equal(output.isError, true);
+			assert.match(output.text, /Invalid CRM upload request|CRM upload (file|metadata entry)/);
+			assert.doesNotMatch(output.text, /private-value-fixture|Received arguments/);
+		}
+		assert.equal((await counts(archive)).messages, 0);
+
 		const unrelated = "1b21c012-Unselected.eml";
 		const unmentioned = join(folder, unrelated);
 		await writeFile(unmentioned, MIME);
@@ -834,6 +895,46 @@ it("imports only selected person-mentioned session uploads, with exact originals
 		} finally {
 			store.close();
 		}
+		const mixed = await make(ArchiveKind, "Mixed session uploads", {}, h.workspace);
+		await client.root(async (ctx) => {
+			const ref = await ctx.get(ArchiveKind.contract, { workspace: h.workspace, thing: mixed });
+			await ref.registerIdentity!({ address: "me@example.net" }, ctx);
+		}, context);
+		const note = "19baabb1-Notes.txt";
+		const extensionless = "74fa8b10-Agenda";
+		const noteBody = Buffer.from("Synthèse du jour. Prose mentions hidden@example.org.\r\n");
+		const agendaBody = Buffer.from("Ordre du jour: Café exceptionnel.\n");
+		await writeFile(join(folder, note), noteBody);
+		await writeFile(join(folder, extensionless), agendaBody);
+		const third = await sendMentions(h, author, [fileMention(device, join(folder, note))]);
+		const fourth = await sendMentions(h, author, [fileMention(device, join(folder, extensionless))]);
+		const mixedResponse = await uploadCall(h, mixed, {
+			files: [UPLOAD_ONE, note, extensionless],
+			mentionEntries: [first, third, fourth],
+			metadata: [
+				{ file: extensionless, subject: "Synthetic agenda" },
+				{
+					file: note,
+					from: "reported@example.org",
+					fromName: "Named fixture",
+					to: ["me@example.net"],
+					subject: privateSubject,
+				},
+			],
+		});
+		assert.deepEqual(uploadTotal(mixedResponse).total, { seen: 3, imported: 3, duplicates: 0, failed: 0 });
+		assert.doesNotMatch(mixedResponse.text, /private-value-fixture|reported@example.org|Café exceptionnel/);
+		const mixedDB = new CrmStore(join(server.dataDir, "crm", mixed, "crm.sqlite"));
+		try {
+			assert.ok(noteBody.equals(mixedDB.getRaw(2)!));
+			assert.ok(agendaBody.equals(mixedDB.getRaw(3)!));
+			assert.equal(mixedDB.search({ query: "Synthèse du jour" })[0]?.subject, privateSubject);
+			assert.equal(mixedDB.search({ query: "Café exceptionnel" })[0]?.subject, "Synthetic agenda");
+			assert.equal(mixedDB.contactByAddress("hidden@example.org"), null);
+		} finally {
+			mixedDB.close();
+		}
+
 		await things.setRole({ ...role, workspace: pi, thing: device, role: "none" }, context);
 		assert.match((await uploadCall(h, archive, request)).text, /needs Work/);
 	} finally {
@@ -947,10 +1048,11 @@ it("imports a full-size batch through Hydra's real remote execution environment"
 				const folder = join(envPathsOn("linux", {}, dir).uploads, h.session);
 				await mkdir(folder, { recursive: true });
 				const one = join(folder, UPLOAD_ONE);
-				const two = join(folder, UPLOAD_TWO);
+				const generic = "bc12adff-Synthetic remote notes";
+				const two = join(folder, generic);
 				const mail = [MAX_UPLOAD_FILE_BYTES, MAX_UPLOAD_BATCH_BYTES - MAX_UPLOAD_FILE_BYTES].map((size, index) => {
 					const raw = Buffer.alloc(size, "synthetic padding\r\n");
-					UPLOAD_MAIL[index]!.copy(raw);
+					(index === 0 ? UPLOAD_MAIL[0]! : Buffer.from("Remote plain notes on résumé preparation.\r\n")).copy(raw);
 					return raw;
 				});
 				await writeFile(one, mail[0]!);
@@ -959,15 +1061,25 @@ it("imports a full-size batch through Hydra's real remote execution environment"
 				const second = await sendMentions(h, author, [fileMention(machine, two)]);
 				const bytesBeforeImport = remoteBytes;
 				const report = await uploadCall(h, archive, {
-					files: [UPLOAD_ONE, UPLOAD_TWO],
+					files: [UPLOAD_ONE, generic],
+					metadata: [
+						{
+							file: generic,
+							subject: "Private remote subject",
+							from: "remote-note@example.org",
+							to: ["me@example.net"],
+						},
+					],
 					mentionEntries: [first, second],
 				});
 				assert.deepEqual(uploadTotal(report).total, { seen: 2, imported: 2, duplicates: 0, failed: 0 });
 				assert.ok(remoteBytes - bytesBeforeImport >= MAX_UPLOAD_BATCH_BYTES);
 				assert.ok(!report.text.includes(dir));
+				assert.doesNotMatch(report.text, /Private remote subject|remote-note@example.org|résumé/);
 				const store = new CrmStore(join(remote.dataDir, "crm", archive, "crm.sqlite"));
 				try {
 					for (const [index, mime] of mail.entries()) assert.ok(mime.equals(store.getRaw(index + 1)!));
+					assert.equal(store.search({ query: "résumé preparation" })[0]?.subject, "Private remote subject");
 				} finally {
 					store.close();
 				}

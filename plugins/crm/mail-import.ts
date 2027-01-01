@@ -16,6 +16,7 @@ import { createReadStream } from "node:fs";
 import { open, readFile } from "node:fs/promises";
 import PostalMime, { type Email } from "postal-mime";
 import type { CrmStore, DerivedMessage, Direction } from "./crm-store.ts";
+import { type StoredMetadata, storedSupplement, type UploadMetadata } from "./upload-metadata.ts";
 
 /** Machine-sent markers. Enthusiasm in the copy does not make it personal. */
 const BULK_HEADERS = [
@@ -40,10 +41,30 @@ export interface ParseOptions {
 	identities?: Set<string>;
 }
 
-export async function parseMessage(
-	raw: Uint8Array,
-	options: ParseOptions = {},
-): Promise<DerivedMessage & { names?: Record<string, string> }> {
+type ParsedMessage = DerivedMessage & { names?: Record<string, string> };
+
+function directionFor(from: string | null, recipients: readonly string[], identities: Set<string>): Direction | null {
+	if (from && identities.has(from)) return "out";
+	return recipients.some((address) => identities.has(address)) ? "in" : null;
+}
+
+// PostalMime can take leading labels in plain notes (e.g. "Project: …") as MIME headers and omit them from its body.
+// Recover strict UTF-8 text only after a successful parse with no identifiable mail envelope or MIME header.
+const MAIL_HEADER =
+	/^(?:from|sender|reply-to|to|cc|bcc|subject|date|message-id|in-reply-to|references|mime-version|received|return-path|delivered-to|authentication-results|dkim-signature|content-.+|resent-.+|arc-.+)$/;
+const UTF8_TEXT = new TextDecoder("utf-8", { fatal: true });
+
+function plainNoteBody(raw: Uint8Array, headerKeys: ReadonlySet<string>): string | undefined {
+	if (!headerKeys.size || [...headerKeys].some((key) => MAIL_HEADER.test(key) || BULK_HEADERS.includes(key))) return;
+	try {
+		const text = UTF8_TEXT.decode(raw);
+		if (text.trim() && !/(?![\t\r\n])\p{Cc}/u.test(text)) return text;
+	} catch {
+		// Bytes that are not UTF-8 remain with the MIME parser's original projection.
+	}
+}
+
+export async function parseMessage(raw: Uint8Array, options: ParseOptions = {}): Promise<ParsedMessage> {
 	const mail = await new PostalMime().parse(raw);
 	const date = mail.date && Date.parse(mail.date);
 
@@ -57,16 +78,14 @@ export async function parseMessage(
 	// person actually is. Not persisted on the message beyond the sender; used
 	// to name contacts at import.
 	const names: Record<string, string> = Object.create(null);
-	for (const a of [mail.from, ...(mail.to ?? []), ...(mail.cc ?? [])]) {
-		const address = a?.address?.toLowerCase();
-		const name = a?.name?.trim();
-		if (address && name && name.toLowerCase() !== address) names[address] = name;
+	const senderName = mail.from?.name?.trim();
+	const fromName = from && senderName && senderName.toLowerCase() !== from ? senderName : null;
+	if (from && fromName) names[from] = fromName;
+	for (const a of [...(mail.to ?? []), ...(mail.cc ?? [])]) {
+		const address = a.address?.toLowerCase();
+		const name = a.name?.trim();
+		if (address && name && name.toLowerCase() !== address) names[address] ??= name;
 	}
-
-	const mine = options.identities ?? new Set<string>();
-	let direction: Direction | null = null;
-	if (from && mine.has(from)) direction = "out";
-	else if (recipients.some((a) => mine.has(a))) direction = "in";
 
 	const headerKeys = new Set(mail.headers.map((h) => h.key.toLowerCase()));
 	const precedence = mail.headers.find((h) => h.key.toLowerCase() === "precedence")?.value?.toLowerCase();
@@ -79,17 +98,38 @@ export async function parseMessage(
 	return {
 		messageId: stripAngles(mail.messageId),
 		threadId: threadKey(mail),
-		direction,
+		direction: directionFor(from, recipients, options.identities ?? new Set()),
 		from,
-		fromName: from ? (names[from] ?? null) : null,
+		fromName,
 		to: recipients.join(", ") || null,
 		subject: mail.subject ?? null,
 		sentAt: typeof date === "number" && Number.isFinite(date) ? new Date(date).toISOString() : null,
-		bodyText: mail.text ?? stripHtml(mail.html),
+		bodyText: plainNoteBody(raw, headerKeys) ?? mail.text ?? stripHtml(mail.html),
 		hasAttachments: (mail.attachments?.length ?? 0) > 0,
 		isBulk,
 		names,
 	};
+}
+
+/** Keep only the supplemental values that actually filled a field. Used by both import and reindex. */
+export function mergeUploadMetadata(parsed: ParsedMessage, metadata: StoredMetadata, identities: Set<string>) {
+	const used: StoredMetadata = {};
+	const derived = { ...parsed };
+	if (!derived.from?.trim() && metadata.from) derived.from = used.from = metadata.from;
+	if (metadata.fromName && !derived.fromName?.trim() && metadata.fromName.address === derived.from) {
+		used.fromName = metadata.fromName;
+		derived.fromName = metadata.fromName.name;
+		derived.names = { ...parsed.names, [metadata.fromName.address]: derived.fromName };
+	}
+	if (!derived.to?.trim() && metadata.to) {
+		used.to = metadata.to;
+		derived.to = metadata.to.join(", ");
+	}
+	if (!derived.subject?.trim() && metadata.subject) derived.subject = used.subject = metadata.subject;
+	if (!derived.sentAt && metadata.sentAt) derived.sentAt = used.sentAt = metadata.sentAt;
+	derived.direction = directionFor(derived.from ?? null, derived.to?.split(", ") ?? [], identities);
+	if (used.from && isNoReplyAddress(used.from)) derived.isBulk = true;
+	return { derived, used: Object.keys(used).length ? used : undefined };
 }
 
 function stripAngles(value?: string | null): string | null {
@@ -209,15 +249,16 @@ export async function importFile(
 	return importMessages(store, source, sourceName, identities, signal);
 }
 
-/** Import one original .eml from bytes, without sniffing or writing a staged file. */
-export function importEmlBytes(
+/** Import one original upload, without sniffing it as mbox or writing a staged file. */
+export function importUploadBytes(
 	store: CrmStore,
 	raw: Uint8Array,
 	sourceName: string,
 	identities: Set<string>,
+	metadata?: UploadMetadata,
 	signal?: AbortSignal,
 ): Promise<ImportResult> {
-	return importMessages(store, [raw], sourceName, identities, signal);
+	return importMessages(store, [raw], sourceName, identities, signal, metadata && storedSupplement(metadata));
 }
 
 async function importMessages(
@@ -226,22 +267,26 @@ async function importMessages(
 	sourceName: string,
 	identities: Set<string>,
 	signal?: AbortSignal,
+	metadata?: StoredMetadata,
 ): Promise<ImportResult> {
 	const result: ImportResult = { file: sourceName, seen: 0, imported: 0, duplicates: 0, failed: 0 };
 	for await (const raw of source) {
 		signal?.throwIfAborted();
 		result.seen++;
-		let derived: Awaited<ReturnType<typeof parseMessage>>;
+		let parsed: ParsedMessage;
 		try {
-			derived = await parseMessage(raw, { identities });
+			parsed = await parseMessage(raw, { identities });
 		} catch {
 			// A malformed message is still worth keeping. Reindex can try again.
-			derived = {};
+			parsed = {};
 		}
+		const { derived, used } = metadata
+			? mergeUploadMetadata(parsed, metadata, identities)
+			: { derived: parsed, used: undefined };
 		signal?.throwIfAborted();
 		try {
 			const inserted = store.db.transaction(() => {
-				const { inserted } = store.putRaw(raw, derived, sourceName);
+				const { inserted } = store.putRaw(raw, derived, sourceName, used);
 				if (inserted) recordAddresses(store, derived, derived.names);
 				return inserted;
 			})();

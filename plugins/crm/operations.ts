@@ -24,7 +24,7 @@ import {
 	proposeOrgs,
 } from "./enrich.ts";
 import { GRAPH_PREVIEW_LIMIT, syncGraphMail } from "./graph-sync.ts";
-import { type ImportResult, importEmlBytes, importFile, parseMessage } from "./mail-import.ts";
+import { type ImportResult, importFile, importUploadBytes, mergeUploadMetadata, parseMessage } from "./mail-import.ts";
 import { type UploadBatch, validateUploadBatch } from "./upload-batch.ts";
 
 type Args<K extends keyof typeof input> = Static<(typeof input)[K]>;
@@ -398,16 +398,16 @@ function ingestFiles(crm: CrmStore, files: string[], base: string, signal?: Abor
 export function importUploads(crm: CrmStore, batch: UploadBatch, signal?: AbortSignal) {
 	const identities = new Set(crm.identities());
 	if (!identities.size) throw new Error("Register your own email addresses before importing mail");
-	validateUploadBatch(batch);
+	const files = validateUploadBatch(batch);
 	let offset = 0;
 	return ingestBatch(
 		crm,
-		batch.files,
-		({ name, size }) => {
+		files,
+		({ name, size, metadata }) => {
 			const end = offset + size;
 			const raw = batch.data.subarray(offset, end);
 			offset = end;
-			return importEmlBytes(crm, raw, name, identities, signal);
+			return importUploadBytes(crm, raw, name, identities, metadata, signal);
 		},
 		signal,
 	);
@@ -481,6 +481,9 @@ export async function graphSync(crm: CrmStore, root: string, args: Args<"graphSy
 
 export async function reindex(crm: CrmStore, signal?: AbortSignal) {
 	const identities = new Set(crm.identities());
-	const count = await crm.reindex((bytes) => parseMessage(bytes, { identities }), signal);
+	const count = await crm.reindex(async (bytes, metadata) => {
+		const parsed = await parseMessage(bytes, { identities });
+		return metadata ? mergeUploadMetadata(parsed, metadata, identities).derived : parsed;
+	}, signal);
 	return { reindexed: count, services: markServices(crm) };
 }

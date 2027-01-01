@@ -24,18 +24,32 @@ Archive viewers can read, including raw MIME and attachment metadata. Participan
 
 ## Import session uploads
 
-Ask the person to attach the `.eml` files in the composer, select the files and explicitly request import into the intended archive. Run the tool in the conversation with the original file mentions, on the same machine where the files landed. Use the exact basenames in the mention subjects, including their eight-hex-digit prefixes. Do not infer consent from a file mention or import other files from the session.
+Ask the person to attach the files in the composer, select the files and explicitly request import into the intended archive. Run the tool in the conversation with the original file mentions, on the same machine where the files landed. Use the exact basenames in the mention subjects, including their eight-hex-digit prefixes. Names cannot contain separators, controls or colons; the colon restriction also protects Windows paths and alternate data streams. Do not infer consent from a file mention or import other files from the session.
 
 ```js
 await tools.rcarmo__crm__archive__import_uploads({
   archive,
-  request: { files: ["af102ed3-first.eml", "b3c414fe-second.eml"] },
+  request: {
+    files: ["af102ed3-first.eml", "b3c414fe-notes.txt"],
+    metadata: [{
+      file: "b3c414fe-notes.txt",
+      from: "reviewer@example.org",
+      fromName: "Alex Example",
+      to: ["owner@example.net"],
+      subject: "Review follow-up",
+      sentAt: "2026-12-15T14:30:00Z"
+    }]
+  }
 })
 ```
 
-The session agent needs archive Ingest (Participant or higher), a registered mailbox identity and Work on the conversation’s machine. The tool accepts one to four distinct, nonempty `.eml` uploads, up to 16 MiB per file and 24 MiB per batch. It checks structured person-authored file mentions against the exact machine and path in the current session’s uploads folder. It scans up to 512 original conversation entries, including entries no longer in model context. For older uploads, use `request.mentionEntries` with up to four exact history entry IDs from this conversation. The selected files must all have matching mentions in those entries. If the originals or mentions are unavailable, ask the person to attach the files again.
+CRM accepts extensionless files and does not ask for a browser MIME type. It parses the original bytes as mail where possible and indexes plain text. Omit `metadata` when the bytes contain the relevant headers. Otherwise supply only fields supported by the original material, the person’s instructions or other explicit evidence. Omit unknown fields. Do not infer fields from a filename, upload time, the current date or registered identities.
 
-The tool reads the whole selection before importing and returns counts and basenames, without returning mail content or writing staged files. Each message is stored in its own transaction. If cancellation occurs after insertion starts, earlier messages may remain; retry the same selection to skip duplicates and import the rest.
+Each `metadata` item must match a different selected `file` and supply at least one field. Use bare mailbox addresses, at most 254 characters. `fromName` requires `from` and takes up to 200 characters. `to` takes up to 32 distinct addresses. `subject` takes up to 512 characters. Names and subjects must be nonblank and single-line. Use an RFC 3339 `sentAt` with seconds and explicit timezone, for example `2026-12-15T14:30:00Z`. Real mail headers win; supplemental recipients fill an absent To/Cc list and never extend it.
+
+The session agent needs archive Ingest (Participant or higher), a registered mailbox identity and Work on the conversation’s machine. The tool accepts one to four distinct, nonempty uploads, up to 16 MiB per file and 24 MiB per batch. It checks structured person-authored file mentions against the exact machine and path in the current session’s uploads folder. It scans up to 512 original conversation entries, including entries no longer in model context. For older uploads, use `request.mentionEntries` with up to four exact history entry IDs from this conversation. The selected files must all have matching mentions in those entries. If the originals or mentions are unavailable, ask the person to attach the files again.
+
+The tool validates the whole selection before importing and returns counts and basenames. It does not return metadata or mail content or write staged files. CRM stores only supplements that filled a field and retains them on reindex. Each file is stored in its own transaction. If cancellation occurs after insertion starts, earlier files may remain. Retry the same selection to skip duplicates and import the rest. The first successful import wins: resubmitting the same original bytes or Message-ID cannot update metadata.
 
 A structured mention proves that a person named the file. The SDK supplies no upload receipt or original digest, so CRM imports the bytes present at read time. Symbolic links are refused for the session folder and files. The SDK cannot make ancestor checks and file open atomic; use an uploads folder that unrelated processes cannot alter.
 

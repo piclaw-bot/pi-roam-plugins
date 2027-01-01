@@ -2,11 +2,13 @@ import {
 	arr,
 	BACKGROUND_CONTEXT,
 	type Context,
+	checkValue,
 	int,
 	obj,
 	opt,
 	pathBelow,
 	type SessionId,
+	type Static,
 } from "@earendil-works/pi-roam/v1";
 import { conversationKey, inputAuthor, inputMentions } from "@earendil-works/pi-roam/v1/harness";
 import {
@@ -21,10 +23,55 @@ import type { MachineUploader } from "@earendil-works/pi-roam/v1/worker/environm
 import { answered, defineTool, getThingWith, type OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ArchiveId, ArchiveKind, Result } from "./contract.ts";
 import { MAX_UPLOAD_BATCH_BYTES, MAX_UPLOAD_FILE_BYTES } from "./limits.ts";
-import { type UploadBatch, UploadCount, UploadName, validateUploadNames } from "./upload-batch.ts";
+import {
+	selectedUploadMetadata,
+	type UploadBatch,
+	UploadCount,
+	UploadName,
+	UploadSelectionMetadata,
+	validateUploadNames,
+} from "./upload-batch.ts";
 
 const PAGE_SIZE = 64;
 const MAX_HISTORY_PAGES = 8;
+
+const UploadArguments = obj({
+	archive: ArchiveId,
+	request: obj({
+		files: arr(UploadName, UploadCount),
+		mentionEntries: opt(arr(int<EntryId>({ min: 1, max: Number.MAX_SAFE_INTEGER }), UploadCount)),
+		metadata: opt(UploadSelectionMetadata),
+	}),
+});
+
+// Durable's default argument-validation error includes the entire input. Reject bad shapes first, with only schema
+// field names and indexes in the error. This also keeps Code Mode's loose argument coercion away from metadata.
+function prepareUploadArguments(args: unknown): Static<typeof UploadArguments> {
+	const issue = checkValue(UploadArguments, args);
+	if (issue !== undefined) {
+		const path = issue.split(": ", 1)[0]!.split("/").slice(1);
+		const safeFields = new Set([
+			"archive",
+			"request",
+			"files",
+			"mentionEntries",
+			"metadata",
+			"file",
+			"from",
+			"fromName",
+			"to",
+			"subject",
+			"sentAt",
+		]);
+		const fields = path
+			.filter(Boolean)
+			.map((part) =>
+				/^\d{1,2}$/.test(part) ? `[${Number(part) + 1}]` : safeFields.has(part) ? part : "unknown field",
+			);
+		throw new Error(`Invalid CRM upload request${fields.length ? `: ${fields.join(" ")}` : ""}.`);
+	}
+	return args as Static<typeof UploadArguments>;
+}
 
 export function uploadImportTool(
 	session: SessionId,
@@ -34,14 +81,9 @@ export function uploadImportTool(
 ) {
 	return defineTool({
 		name: "import-uploads",
-		description: `Import only session .eml uploads explicitly requested and selected by a person. Pass their exact prefixed basenames from committed file mentions in this conversation. For older mentions, pass their original history entry IDs as mentionEntries. Requires registered identities, archive Ingest and machine Work. ${archiveHint}`,
-		parameters: obj({
-			archive: ArchiveId,
-			request: obj({
-				files: arr(UploadName, UploadCount),
-				mentionEntries: opt(arr(int<EntryId>({ min: 1, max: Number.MAX_SAFE_INTEGER }), UploadCount)),
-			}),
-		}),
+		description: `Import session uploads explicitly requested and selected by a person, regardless of type or extension. Pass exact prefixed basenames from their committed file mentions. EML headers are parsed automatically. Optional metadata keyed by file fills only missing fields; supply only supported facts and omit unknowns. For older mentions, pass their original history entry IDs as mentionEntries. Requires registered identities, archive Ingest and machine Work. ${archiveHint}`,
+		parameters: UploadArguments,
+		prepareArguments: prepareUploadArguments,
 		structuredOutputSchema: Result,
 		replay: "unsafe",
 		execute: async ({ archive, request }, api, context) =>
@@ -52,6 +94,7 @@ export function uploadImportTool(
 						throw new Error("Register your own email addresses before importing mail");
 					}
 					validateUploadNames(request.files);
+					const metadata = selectedUploadMetadata(request.files, request.metadata);
 					const current = harness();
 					const env = api.env;
 					const unavailable = "CRM upload import needs Work on the conversation's machine.";
@@ -70,7 +113,16 @@ export function uploadImportTool(
 						requireMentions(api, location.machine, paths, request.mentionEntries, ctx),
 					);
 					ctx.abortSignal?.throwIfAborted();
-					return ref.importUploads(batch, ctx);
+					return ref.importUploads(
+						{
+							...batch,
+							files: batch.files.map((file) => {
+								const supplemental = metadata.get(file.name);
+								return supplemental ? { ...file, metadata: supplemental } : file;
+							}),
+						},
+						ctx,
+					);
 				}, context),
 			),
 	});
@@ -187,7 +239,7 @@ export async function readUploadBatch(
 		try {
 			const { size, kind, mtimeMs } = await fileValue(() => reader.info(ctx), ctx);
 			if (kind !== "file" || !Number.isSafeInteger(size) || size <= 0) {
-				throw new Error("CRM uploads must be nonempty regular .eml files.");
+				throw new Error("CRM uploads must be nonempty regular files.");
 			}
 			if (size > MAX_UPLOAD_FILE_BYTES || size > MAX_UPLOAD_BATCH_BYTES - total) {
 				throw new Error("CRM uploads are limited to 16 MiB per file and 24 MiB per batch.");
