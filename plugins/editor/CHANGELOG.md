@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.2] - 2027-01-01
+
+- Keep hidden frontmatter and whole-body selections out of **Send to Agent** excerpts in **Live preview**. When editing a table cell, share only the selected cell text with its file line number.
+
 ## [1.1.1] - 2027-01-01
 
 - Include the selected Markdown range in the **Send to Agent** preview from **Live preview**, with the same privacy checks as Source.
