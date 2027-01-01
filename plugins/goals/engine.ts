@@ -238,18 +238,21 @@ export function evaluateTurnBoundary(
 
 	// Keep the high-water mark: rewording or rechecking a completed item is not forward progress.
 	let planProgressed = false;
-	if (plan?.adopted) {
+	const stalePlan = plan !== null && plan.revision < doc.lastSeenPlanRevision;
+	if (isUnadoptedPlan(plan) && doc.lastSeenPlanRevision === 0) {
+		// This is the unadopted template, not stored work. It proves an empty baseline.
+		doc.planEligible = true;
+	} else if (plan?.adopted && plan.revision > doc.lastSeenPlanRevision) {
+		doc.lastSeenPlanRevision = plan.revision;
 		const finished = isPlanFinished(plan);
 		if (!doc.planEligible) {
 			// A save can bump the revision without changing the checklist. A finished-only Plan proves nothing.
 			if (!finished) {
 				doc.planEligible = true;
-				doc.lastSeenPlanRevision = plan.revision;
 				doc.lastSeenPlanCompleted = Math.max(doc.lastSeenPlanCompleted, plan.completed);
 			}
-		} else if (plan.revision !== doc.lastSeenPlanRevision) {
+		} else {
 			planProgressed = plan.completed > doc.lastSeenPlanCompleted;
-			doc.lastSeenPlanRevision = plan.revision;
 			doc.lastSeenPlanCompleted = Math.max(doc.lastSeenPlanCompleted, plan.completed);
 			if (finished) {
 				doc.planEligible = false;
@@ -277,7 +280,7 @@ export function evaluateTurnBoundary(
 
 	if (planProgressed) {
 		doc.consecutiveNoProgress = 0;
-	} else if (!options.planUnknown) {
+	} else if (!options.planUnknown && !stalePlan) {
 		doc.consecutiveNoProgress += 1;
 	}
 
@@ -392,14 +395,19 @@ function isPlanFinished(plan: LinkedPlanProgress): boolean {
 	return plan.total > 0 && plan.completed >= plan.total;
 }
 
+function isUnadoptedPlan(plan: LinkedPlanProgress | null): boolean {
+	return plan?.adopted === false && plan.revision === 0;
+}
+
 /**
  * Where a new goal starts counting Plan progress. Steps of an already finished Plan belong to earlier work, so they do
  * not raise the bar for the checklist that replaces it.
  */
 function startPlanBaseline(doc: StoredGoalState, plan: LinkedPlanProgress | null): void {
-	doc.planEligible = Boolean(plan?.adopted && !isPlanFinished(plan));
+	const unfinished = plan?.adopted === true && !isPlanFinished(plan);
+	doc.planEligible = unfinished || isUnadoptedPlan(plan);
 	doc.lastSeenPlanRevision = plan?.adopted ? plan.revision : 0;
-	doc.lastSeenPlanCompleted = doc.planEligible ? (plan?.completed ?? 0) : 0;
+	doc.lastSeenPlanCompleted = unfinished ? plan.completed : 0;
 }
 
 function startGoalClock(doc: StoredGoalState, plan: LinkedPlanProgress | null, nowMs: number): void {

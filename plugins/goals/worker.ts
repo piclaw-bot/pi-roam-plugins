@@ -197,33 +197,67 @@ function isIdle(live: Pick<LiveState, "run" | "compactions"> | undefined): boole
 }
 
 class GoalDestinationChanged extends Error {}
+class GoalDestinationUnavailable extends Error {}
 
+type ContinuationAdmission = {
+	readonly convId: ConversationId;
+	readonly prompt: string;
+	readonly requestId: string;
+	readonly session: SessionId;
+	readonly linkedPlan: LinkedPlanProgress | null;
+	readonly revision: number;
+	readonly currentMain: () => ConversationId | null;
+	readonly selectModel: (
+		conversation: Conversation,
+		rejected: readonly ModelChoice[],
+		convId: ConversationId,
+	) => Promise<ContinuationModel>;
+	readonly prepareModel: (conversation: Conversation, choice: ModelChoice, convId: ConversationId) => Promise<boolean>;
+};
+
+/** Only an identified, unadmitted (or rolled-back) switch can hand work off once. */
 export async function admitGoalContinuation(
 	open: OpenHarness,
-	args: {
-		readonly convId: ConversationId;
-		readonly prompt: string;
-		readonly requestId: string;
-		readonly session: SessionId;
-		readonly linkedPlan: LinkedPlanProgress | null;
-		readonly revision: number;
-		readonly isMain: () => boolean;
-		readonly selectModel: (
-			conversation: Conversation,
-			rejected: readonly ModelChoice[],
-		) => Promise<ContinuationModel>;
-		readonly prepareModel: (conversation: Conversation, choice: ModelChoice) => Promise<boolean>;
-	},
+	args: ContinuationAdmission,
 ): Promise<SessionGoalSnapshot | null> {
-	const { convId, prompt, requestId, session, linkedPlan, revision, isMain, selectModel, prepareModel } = args;
-	const currentDestination = () => !open.closing && isMain();
+	let destination = args.convId;
+	for (let attempt = 0; attempt < 2; attempt++) {
+		try {
+			return await admitAtDestination(open, args, destination);
+		} catch (error) {
+			if (error instanceof ConversationBusy || error instanceof GoalDestinationUnavailable) return null;
+			if (!(error instanceof GoalDestinationChanged)) throw error;
+			const next = args.currentMain();
+			if (open.closing || next === null || next === destination) return null;
+			destination = next;
+		}
+	}
+	return null;
+}
+
+async function admitAtDestination(
+	open: OpenHarness,
+	args: ContinuationAdmission,
+	convId: ConversationId,
+): Promise<SessionGoalSnapshot | null> {
+	const { prompt, requestId, session, linkedPlan, revision, currentMain, selectModel, prepareModel } = args;
+	const currentDestination = () => {
+		if (open.closing) return false;
+		const main = currentMain();
+		if (main === null) return false; // Unknown or ended: do not guess or retry.
+		if (main !== convId) throw new GoalDestinationChanged();
+		return true;
+	};
 	const conv = await open.durable.conversation(convId, BACKGROUND_CONTEXT);
-	if (!conv || !currentDestination()) return null;
+	if (!conv) {
+		currentDestination(); // A vanished old main can still hand off to the selected destination.
+		return null;
+	}
 	const [current, live] = await Promise.all([
 		open.durable.snapshot(SessionGoalDoc, BACKGROUND_CONTEXT),
 		open.durable.snapshot(LiveDoc, convId, BACKGROUND_CONTEXT),
 	]);
-	if (!currentDestination() || current?.status !== "active" || current.revision !== revision || !isIdle(live))
+	if (current?.status !== "active" || current.revision !== revision || !isIdle(live) || !currentDestination())
 		return null;
 
 	// Budget recheck before model selection: tokens charged since the
@@ -254,8 +288,7 @@ export async function admitGoalContinuation(
 	const rejected: ModelChoice[] = [];
 	// At most one attempt for each possible configured choice: goal, global, conversation, session.
 	for (let attempt = 0; attempt < 4; attempt++) {
-		const selected = await selectModel(conv, rejected);
-		if (!currentDestination()) return null;
+		const selected = await selectModel(conv, rejected, convId);
 		if (selected.kind !== "change") {
 			model = selected;
 			break;
@@ -265,64 +298,56 @@ export async function admitGoalContinuation(
 			open.durable.snapshot(SessionGoalDoc, BACKGROUND_CONTEXT),
 			open.durable.snapshot(LiveDoc, convId, BACKGROUND_CONTEXT),
 		]);
-		if (!currentDestination() || before?.status !== "active" || before.revision !== revision || !isIdle(currentRun))
+		if (before?.status !== "active" || before.revision !== revision || !isIdle(currentRun) || !currentDestination())
 			return null;
 		if (budgetLimitReason(before) !== null) return transitionIfBudgetLimited();
-		if (await prepareModel(conv, selected.choice)) {
+		if (await prepareModel(conv, selected.choice, convId)) {
 			model = selected;
 			break;
 		}
 		// A grant can change (or the model can fail to load) while Pi Roam applies the choice.
 		rejected.push(selected.choice);
 	}
-	if (!currentDestination()) return null;
 	const draft = inputDraft({ kind: "plugin", plugin: goalsPlugin.name, name: "Goals" }, prompt, []);
-	try {
-		return await open.durable.commit(async (tx) => {
-			const doc = await tx.doc(SessionGoalDoc);
-			if (
-				doc.status !== "active" ||
-				doc.revision !== revision ||
-				!isIdle(await tx.doc(LiveDoc, convId)) ||
-				!currentDestination()
-			)
-				return null;
-			// Final budget recheck in the admission commit itself: a limit
-			// crossed during model selection must not queue another turn.
-			const limit = budgetLimitReason(doc);
-			if (limit !== null) {
-				doc.status = "budget_limited";
-				doc.stopReason = limit;
-				doc.revision += 1;
-				doc.updatedAtMs = Date.now();
-				return toSnapshot(session, doc, linkedPlan);
-			}
-			if (model.kind === "unavailable") {
-				doc.status = "blocked";
-				doc.stopReason = "Goals could not verify an available continuation model.";
-				doc.revision += 1;
-				doc.updatedAtMs = Date.now();
-				return toSnapshot(session, doc, linkedPlan);
-			}
-			if (model.kind === "change") {
-				// Keep the verified model and admission in the same Durable commit.
-				await configure(tx, convId, {
-					model: { provider: model.choice.provider, modelId: model.choice.model },
-					thinkingLevel: model.choice.thinking,
-				});
-			}
-			if (!currentDestination()) throw new GoalDestinationChanged();
-			await conv.admit(tx, { ...draft, whenBusy: "reject", requestId });
-			// Roll back the input if the main changed during the transactional admission.
-			if (!currentDestination()) throw new GoalDestinationChanged();
+	return open.durable.commit(async (tx) => {
+		const doc = await tx.doc(SessionGoalDoc);
+		if (
+			doc.status !== "active" ||
+			doc.revision !== revision ||
+			!isIdle(await tx.doc(LiveDoc, convId)) ||
+			!currentDestination()
+		)
 			return null;
-		}, BACKGROUND_CONTEXT);
-	} catch (error) {
-		// Idle-only admission raced a turn starting: that turn's boundary
-		// evaluation owns the next continuation.
-		if (error instanceof ConversationBusy || error instanceof GoalDestinationChanged) return null;
-		throw error;
-	}
+		// Final budget recheck in the admission commit itself: a limit
+		// crossed during model selection must not queue another turn.
+		const limit = budgetLimitReason(doc);
+		if (limit !== null) {
+			doc.status = "budget_limited";
+			doc.stopReason = limit;
+			doc.revision += 1;
+			doc.updatedAtMs = Date.now();
+			return toSnapshot(session, doc, linkedPlan);
+		}
+		if (model.kind === "unavailable") {
+			doc.status = "blocked";
+			doc.stopReason = "Goals could not verify an available continuation model.";
+			doc.revision += 1;
+			doc.updatedAtMs = Date.now();
+			return toSnapshot(session, doc, linkedPlan);
+		}
+		if (model.kind === "change") {
+			// Keep the verified model and admission in the same Durable commit.
+			await configure(tx, convId, {
+				model: { provider: model.choice.provider, modelId: model.choice.model },
+				thinkingLevel: model.choice.thinking,
+			});
+		}
+		if (!currentDestination()) throw new GoalDestinationUnavailable();
+		await conv.admit(tx, { ...draft, whenBusy: "reject", requestId });
+		// Roll back the input if the main changed during the transactional admission.
+		if (!currentDestination()) throw new GoalDestinationUnavailable();
+		return null;
+	}, BACKGROUND_CONTEXT);
 }
 
 function sameModel(choice: ModelChoice | null | undefined, expected: ModelChoice): boolean {
@@ -609,8 +634,8 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 				session,
 				linkedPlan,
 				revision: snap.revision,
-				isMain: () => harness.value === open && currentMain() === convId,
-				selectModel: async (conversation, rejected) => {
+				currentMain: () => (harness.value === open ? currentMain() : null),
+				selectModel: async (conversation, rejected, convId) => {
 					const withDeadline = () => withAbortSignal(AbortSignal.timeout(1_000), BACKGROUND_CONTEXT);
 					return selectContinuationModel({
 						override: snap.modelOverride,
@@ -644,7 +669,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 						},
 					});
 				},
-				prepareModel: async (conversation, choice) => {
+				prepareModel: async (conversation, choice, convId) => {
 					const context = withAbortSignal(AbortSignal.timeout(8_000), BACKGROUND_CONTEXT);
 					try {
 						if (!sameModel(await runningModel(conversation, context), choice)) {
@@ -867,7 +892,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 			const publish = (snap: SessionGoalSnapshot) => {
 				const current = cell.value;
 				if (shouldPublishGoalSnapshot(current.revision, snap.revision, current.tokensUsed, snap.tokensUsed))
-					cell.set(snap);
+					cell.set(snap.revision === current.revision ? { ...current, tokensUsed: snap.tokensUsed } : snap);
 			};
 
 			const refreshCell = async (ctx: Context): Promise<SessionGoalSnapshot> => {

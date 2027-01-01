@@ -9,6 +9,7 @@ import { TEST_MODEL_PROVIDER, TEST_PLACES, testHarness, testServer } from "@eare
 import {
 	CODEMODE_TOOL_NAME,
 	ConversationBusy,
+	type ConversationId,
 	fauxAssistantMessage,
 	fauxToolCall,
 	LiveDoc,
@@ -313,36 +314,38 @@ it("admission rechecks budgets, staleness, busyness, and model availability", as
 	const run = async (
 		doc: StoredGoalState,
 		overrides: {
-			live?: () => Partial<LiveState>;
+			live?: (id: ConversationId) => Partial<LiveState>;
 			admitError?: Error;
-			isMain?: () => boolean;
-			selectModel?: () => Promise<never>;
+			currentMain?: () => ConversationId | null;
+			selectModel?: Parameters<typeof admitGoalContinuation>[1]["selectModel"];
 			prepareModel?: () => Promise<boolean>;
 		} = {},
 	) => {
-		const admitted: unknown[] = [];
+		const admitted: { id: ConversationId; draft: unknown }[] = [];
 		const open = {
 			closing: false,
 			durable: {
-				conversation: async () => ({
+				conversation: async (id: ConversationId) => ({
 					admit: async (_tx: unknown, draft: unknown) => {
 						if (overrides.admitError) throw overrides.admitError;
-						admitted.push(draft);
+						admitted.push({ id, draft });
 					},
 				}),
-				snapshot: async (token: unknown) => (token === LiveDoc ? (overrides.live?.() ?? {}) : doc),
-				commit: async (fn: (tx: { doc: (token: unknown) => Promise<unknown> }) => Promise<unknown>) =>
-					fn({ doc: async (token) => (token === LiveDoc ? (overrides.live?.() ?? {}) : doc) }),
+				snapshot: async (token: unknown, id: ConversationId) =>
+					token === LiveDoc ? (overrides.live?.(id) ?? {}) : doc,
+				commit: async (
+					fn: (tx: { doc: (token: unknown, id: ConversationId) => Promise<unknown> }) => Promise<unknown>,
+				) => fn({ doc: async (token, id) => (token === LiveDoc ? (overrides.live?.(id) ?? {}) : doc) }),
 			},
 		};
 		const result = await admitGoalContinuation(open as unknown as Parameters<typeof admitGoalContinuation>[0], {
-			convId: "conv" as never,
+			convId: 1 as ConversationId,
 			session: "session" as never,
 			prompt: "Continue",
 			requestId: "req",
 			linkedPlan: null,
 			revision: 3,
-			isMain: overrides.isMain ?? (() => true),
+			currentMain: overrides.currentMain ?? (() => 1 as ConversationId),
 			selectModel: overrides.selectModel ?? (async () => ({ kind: "current" }) as never),
 			prepareModel: overrides.prepareModel ?? (async () => true),
 		});
@@ -398,7 +401,7 @@ it("admission rechecks budgets, staleness, busyness, and model availability", as
 		const doc = makeDoc();
 		let main = true;
 		const switched = await run(doc, {
-			isMain: () => main,
+			currentMain: () => (main ? (1 as ConversationId) : null),
 			selectModel: async () => {
 				if (phase === "select") main = false;
 				return { kind: "change", choice } as never;
@@ -411,6 +414,41 @@ it("admission rechecks budgets, staleness, busyness, and model availability", as
 		});
 		assert.equal(switched.result, null);
 		assert.deepEqual(switched.admitted, []);
+		assert.equal(doc.status, "active");
+	}
+
+	// Hold model selection, then promote another conversation. An idle new main gets exactly one admission;
+	// a busy new main, a replaced goal, or a second switch does not queue or retry.
+	for (const scenario of ["idle", "busy", "replaced", "second switch"] as const) {
+		const doc = makeDoc();
+		const selected = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const oldMain = 1 as ConversationId;
+		const newMain = 2 as ConversationId;
+		let main = oldMain;
+		const selection: ConversationId[] = [];
+		const pending = run(doc, {
+			currentMain: () => main,
+			live: (id) => (id === newMain && scenario === "busy" ? { run: {} as never } : {}),
+			selectModel: async (_conversation, _rejected, id) => {
+				selection.push(id);
+				if (id === oldMain) {
+					selected.resolve();
+					await release.promise;
+				} else if (scenario === "second switch") main = 3 as ConversationId;
+				return { kind: "current" };
+			},
+		});
+		await selected.promise;
+		main = newMain;
+		if (scenario === "replaced") doc.revision += 1;
+		release.resolve();
+		const result = await pending;
+		assert.deepEqual(selection, scenario === "busy" || scenario === "replaced" ? [oldMain] : [oldMain, newMain]);
+		assert.deepEqual(
+			result.admitted.map(({ id }) => id),
+			scenario === "idle" ? [newMain] : [],
+		);
 		assert.equal(doc.status, "active");
 	}
 
@@ -611,6 +649,38 @@ it("leaves a Plan finished before the goal started out of completion and progres
 	evaluateTurnBoundary(replaced, 0, plan(10, 2, 3), 1_030_000);
 	assert.equal(replaced.consecutiveNoProgress, 0);
 	assert.equal(evaluateTurnBoundary(replaced, 0, plan(11, 3, 3), 1_040_000).nextStatus, "complete");
+});
+
+it("distinguishes the unadopted template from a missing Plan and ignores out-of-order evidence", () => {
+	const plan = (revision: number, completed: number, total = 5) => ({
+		adopted: true,
+		revision,
+		completed,
+		total,
+		percent: (completed / total) * 100,
+		nextStep: completed < total ? "next" : null,
+	});
+	const unadopted = { ...plan(0, 4), adopted: false };
+	const next = emptyStoredGoalState();
+	applyPaneSetGoalMutation(next, { objective: "Add a checklist" }, unadopted, 1000);
+	assert.equal(next.lastSeenPlanCompleted, 0, "template rows are not evidence");
+	assert.equal(evaluateTurnBoundary(next, 0, plan(1, 1, 1), 2000).nextStatus, "complete");
+
+	const ordered = emptyStoredGoalState();
+	applyPaneSetGoalMutation(ordered, { objective: "Keep working" }, plan(7, 2), 1000);
+	assert.equal(evaluateTurnBoundary(ordered, 0, plan(9, 3), 2000).nextStatus, "active");
+	assert.equal(evaluateTurnBoundary(ordered, 0, plan(8, 5), 3000).nextStatus, "active");
+	assert.equal(ordered.lastSeenPlanRevision, 9);
+	assert.equal(ordered.lastSeenPlanCompleted, 3);
+	assert.equal(ordered.consecutiveNoProgress, 0);
+	assert.equal(evaluateTurnBoundary(ordered, 0, plan(10, 5), 4000).nextStatus, "complete");
+
+	const unknown = emptyStoredGoalState();
+	applyPaneSetGoalMutation(unknown, { objective: "Unread checklist" }, null, 1000);
+	evaluateTurnBoundary(unknown, 0, plan(9, 5), 2000);
+	evaluateTurnBoundary(unknown, 0, plan(8, 2), 3000);
+	assert.equal(unknown.planEligible, false, "older unfinished evidence cannot seed eligibility");
+	assert.equal(unknown.lastSeenPlanCompleted, 0);
 });
 
 it("pane pause only pauses active goals, checkpoint never resurrects terminal goals, resume preserves budgets (#201)", () => {

@@ -606,12 +606,37 @@ it("uses the Plan worker’s real checklist to complete a goal", async (test) =>
 						const saved = await linked.update({ plan: [{ step: "Verify output", status }] }, call);
 						assert.equal(saved.ok, true);
 					}, context);
-				await savePlan("completed");
+				// The unadopted template proves there is no saved checklist. A Plan created and completed
+				// in the first turn can finish the goal without an earlier read of its pending steps.
+				harness.respond([
+					async () => {
+						await savePlan("completed");
+						return fauxAssistantMessage("Created and finished a checklist in this turn.");
+					},
+				]);
+				await harness.host.root(async (call) => {
+					const goal = await call.get(SessionGoal, { session: harness.session });
+					assert.ok(goal.goal && goal.setGoal);
+					const watch = await goal.goal.watch(call);
+					try {
+						await goal.setGoal({ objective: "Adopt a checklist", maxTurns: 1 }, call);
+						const signal = AbortSignal.any([test.signal, AbortSignal.timeout(15_000)]);
+						const finished = await until(
+							goal.goal,
+							(value) => value.turnsUsed === 1,
+							withAbortSignal(signal, call),
+						);
+						assert.equal(finished.status, "complete");
+					} finally {
+						await watch.stop();
+					}
+				}, context);
+
 				let oldPrompt = "";
 				harness.respond([
 					async (request) => {
 						oldPrompt = JSON.stringify(
-							request.messages.find((message) =>
+							request.messages.findLast((message) =>
 								JSON.stringify(message).includes("Autonomous Goal Continuation"),
 							),
 						);
