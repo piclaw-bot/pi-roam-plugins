@@ -34,7 +34,31 @@ import { NotifyPaneCloseRequests, serveNotifyPaneClose } from "./pane-close.work
 import { notifyPlugin } from "./plugin.ts";
 
 /** Ends that are not a failure: the operator stopped or reset the run, there was nothing to do, or it may be continued. */
-const QUIET_ENDS: readonly string[] = ["aborted", "reset", "nothing_to_answer", "turn_limit"];
+const QUIET_ENDS = ["aborted", "reset", "nothing_to_answer", "turn_limit"] as const;
+
+type UnansweredReason = Extract<RunEnd, { readonly kind: "unanswered" }>["reason"];
+
+function safeFailureSummary(reason: UnansweredReason): string {
+	switch (reason) {
+		case "faulted":
+			return "Generation failed: an internal task failed.";
+		case "interrupted":
+			return "Generation failed: the host stopped while the model was answering.";
+		case "model_error":
+			return "Generation failed: the model could not answer.";
+		case "no_model":
+			return "Generation failed: no model is configured.";
+		case "orphaned":
+			return "Generation failed: a required task became unavailable.";
+		case "restart_limit":
+			return "Generation failed: the restart limit was reached.";
+		case "aborted":
+		case "reset":
+		case "nothing_to_answer":
+		case "turn_limit":
+			return "Generation did not complete.";
+	}
+}
 
 /** The alert for a finished run, or `null` when it deserves none. */
 export async function runTransition(
@@ -43,9 +67,17 @@ export async function runTransition(
 	context: Context,
 ): Promise<{ readonly kind: "completed" | "failed"; readonly summary: string } | null> {
 	if (end.kind === "unanswered") {
-		if (QUIET_ENDS.includes(end.reason)) return null;
-		return { kind: "failed", summary: end.detail?.slice(0, 300) || "Generation failed." };
+		if (QUIET_ENDS.some((reason) => reason === end.reason)) return null;
+		if (end.reason === "model_error" && end.detail && end.last) {
+			const final = await api.entry(AssistantEntry, end.last, context);
+			const message = final?.byTaskId === end.taskId ? final.model?.[0] : undefined;
+			if (message?.role === "assistant" && message.stopReason === "error" && message.errorMessage === end.detail) {
+				return { kind: "failed", summary: end.detail.slice(0, 300) || safeFailureSummary("model_error") };
+			}
+		}
+		return { kind: "failed", summary: safeFailureSummary(end.reason) };
 	}
+	// A cut answer did not finish all of its post-answer work. It is not a reliable completion notification.
 	if (end.cut !== undefined || end.reason !== "answer") return null;
 	const answer = (await api.entry(AssistantEntry, end.answer, context))?.model?.[0];
 	if (answer?.role !== "assistant" || answer.stopReason !== "stop") return null;
