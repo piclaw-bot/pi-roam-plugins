@@ -1101,6 +1101,7 @@ it("imports a full-size batch through Hydra's real remote execution environment"
 
 it("runs the configured Graph preview and imports only original MIME on apply", async () => {
 	const archive = await make(ArchiveKind, "Graph fixture");
+	const graphMime = "X-Original-To: private@example.net\r\nX-Mailer: Delivery\r\n\r\nGraph body only.\r\n";
 	const oldFetch = globalThis.fetch;
 	const oldToken = process.env.ROAM_CRM_GRAPH_FIXTURE;
 	const calls: string[] = [];
@@ -1113,7 +1114,7 @@ it("runs the configured Graph preview and imports only original MIME on apply", 
 		calls.push(url);
 		assert.equal(new Headers(init?.headers).get("authorization"), "Bearer test-access-token");
 		return url.endsWith("/$value")
-			? new Response(MIME)
+			? new Response(graphMime)
 			: Response.json({
 					value: Array.from({ length: matches }, (_, index) => ({
 						id: index === 0 ? "graph-fixture" : `graph-fixture-${index}`,
@@ -1158,7 +1159,17 @@ it("runs the configured Graph preview and imports only original MIME on apply", 
 				.data as JsonObject;
 			assert.equal((applied.export as JsonObject).exported, 1);
 			assert.equal(calls.filter((url) => url.endsWith("/$value")).length, 1);
-			assert.equal((await ref.raw!({ messageId: 1 }, ctx)).text, MIME);
+			assert.equal((await ref.raw!({ messageId: 1 }, ctx)).text, graphMime);
+			const assertGraphProjection = async () => {
+				const visible = (await ref.search!({ query: "Graph body only.", field: "body" }, ctx)).data as JsonValue[];
+				assert.equal(visible.length, 1);
+				assert.equal((visible[0] as JsonObject).snippet, "Graph body only.…");
+				assert.deepEqual((await ref.search!({ query: "private@example.net", field: "body" }, ctx)).data, []);
+			};
+			await assertGraphProjection();
+			assert.equal(((await ref.reindex!({}, ctx)).data as JsonObject).reindexed, 1);
+			await assertGraphProjection();
+			assert.equal((await ref.raw!({ messageId: 1 }, ctx)).text, graphMime);
 			const data = JSON.parse(await readFile(join(folder, "export", "manifest.json"), "utf8"));
 			assert.equal(data.entries[0].graphImmutableId, "graph-fixture");
 			assert.doesNotMatch(JSON.stringify(applied), /test-access-token/);

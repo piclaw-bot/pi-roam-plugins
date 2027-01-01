@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, type TestContext } from "node:test";
 import { gzipSync } from "node:zlib";
 import { CrmStore, sha256 } from "../crm-store.ts";
-import { parseMessage } from "../mail-import.ts";
+import { importFile, parseMessage } from "../mail-import.ts";
 import { importUploads, reindex } from "../operations.ts";
 import { CrmDatabase } from "../sqlite.ts";
 import type { UploadBatch } from "../upload-batch.ts";
@@ -16,6 +16,7 @@ const MIME = Buffer.from(
 	`From: Real Sender <sender@example.org>\r\nTo: ${OWN}\r\nCc: other@example.org\r\nSubject: Actual subject\r\nDate: Tue, 15 Dec 2026 14:30:00 +0000\r\nMessage-ID: <synthetic@example.org>\r\n\r\nActual body.\r\n`,
 );
 const NOTE = Buffer.from("Projet: Réunion de synthèse\nContact de référence: prose-only@example.org\n");
+const LABELLED = Buffer.from("Project: review\nDate: TBD\nAction: call again – résumé\n");
 const PLAIN = Buffer.from("Deuxième note. Il reste du café.\r\n");
 const FILES = ["1234abcd-note.txt", "5678abcd-no-extension", "9012abcd-message.eml"];
 
@@ -52,11 +53,12 @@ function rows(store: CrmStore) {
 				hash: string;
 				metadata: string | null;
 				bulk: number;
+				session_upload: number;
 			},
 			[]
 		>(
 			`SELECT addr_from AS "from", from_name AS name, addr_to AS "to", direction, message_id AS id, thread_id AS thread,
-		subject, sent_at AS date, body_text AS body, raw_sha256 AS hash, upload_metadata AS metadata, is_bulk AS bulk FROM messages ORDER BY messages.id`,
+		subject, sent_at AS date, body_text AS body, raw_sha256 AS hash, upload_metadata AS metadata, is_bulk AS bulk, session_upload FROM messages ORDER BY messages.id`,
 		)
 		.all();
 }
@@ -148,6 +150,159 @@ it("merges evidence only into missing mail fields, preserving parsed identities,
 	);
 	assert.equal((await reindex(store)).reindexed, 3);
 	assert.deepEqual(rows(store), [full, incomplete, named]);
+});
+
+it("keeps grouped and mixed To/Cc recipients ahead of conflicting supplements", async (t) => {
+	const store = open(t);
+	store.addIdentity(OWN);
+	store.addIdentity('"owner, alias"@example.net');
+	const groupOnly = Buffer.from(
+		[
+			"From: Ada Sender <SENDER@example.org>",
+			"To: Review Team: Alice Example <ALICE@example.org>, OWNER@example.net;",
+			"Subject: Group only",
+			"",
+			"The group is part of the mail envelope.",
+		].join("\r\n"),
+	);
+	const mixed = Buffer.from(
+		[
+			"From: Person Sender <OTHER-SENDER@example.org>",
+			"To: Ordinary Viewer <VIEWER@example.org>, To Team: Bob Example <BOB@example.org>;",
+			'Cc: Copy Team: Carol Example <CAROL@example.org>, "OWNER, alias"@example.net;, Another Viewer <ANOTHER@example.org>',
+			"",
+			"A mixed recipient list.",
+		].join("\r\n"),
+	);
+	const outgoing = Buffer.from(
+		`From: Registered <${OWN.toUpperCase()}>\r\nTo: Review Team: Ada Recipient <ADA@example.org>;\r\n\r\nOutgoing fixture.`,
+	);
+	const conflict = { to: ["unrelated@example.org"], subject: "Metadata subject" };
+	assert.equal(
+		(await importUploads(store, batch([groupOnly, conflict], [mixed, conflict], [outgoing, conflict]))).total
+			.imported,
+		3,
+	);
+	const before = rows(store);
+	assert.deepEqual(
+		before.map(({ from, name, to, direction, metadata }) => [
+			from,
+			name,
+			to,
+			direction,
+			metadata && JSON.parse(metadata),
+		]),
+		[
+			["sender@example.org", "Ada Sender", `alice@example.org, ${OWN}`, "in", null],
+			[
+				"other-sender@example.org",
+				"Person Sender",
+				'viewer@example.org, bob@example.org, carol@example.org, "owner, alias"@example.net, another@example.org',
+				"in",
+				{ subject: "Metadata subject" },
+			],
+			[OWN, "Registered", "ada@example.org", "out", { subject: "Metadata subject" }],
+		],
+	);
+	const contacts = () =>
+		store.db
+			.query<{ email: string; name: string }, []>("SELECT email, name FROM contacts ORDER BY email")
+			.all()
+			.map(({ email, name }) => [email, name]);
+	const expectedContacts = [
+		["ada@example.org", "Ada Recipient"],
+		["alice@example.org", "Alice Example"],
+		["another@example.org", "Another Viewer"],
+		["bob@example.org", "Bob Example"],
+		["carol@example.org", "Carol Example"],
+		["other-sender@example.org", "Person Sender"],
+		["sender@example.org", "Ada Sender"],
+		["viewer@example.org", "Ordinary Viewer"],
+	];
+	assert.deepEqual(contacts(), expectedContacts);
+	assert.equal((await reindex(store)).reindexed, 3);
+	assert.deepEqual(rows(store), before);
+	assert.deepEqual(contacts(), expectedContacts);
+	for (const [i, raw] of [groupOnly, mixed, outgoing].entries()) {
+		assert.deepEqual(store.getRaw(i + 1), new Uint8Array(raw));
+		assert.equal(before[i]!.hash, sha256(raw));
+	}
+});
+
+it("uses upload provenance, not extension or supplemental fields, to recover labelled notes", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "crm-note-source-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const path = join(dir, "crm.sqlite");
+	const stored = open(t);
+	stored.addIdentity(OWN);
+	const note = batch([LABELLED]);
+	note.files[0]!.name = "f84b015d-note.eml";
+	assert.equal((await importUploads(stored, note)).total.imported, 1);
+	const mail = Buffer.from("X-Original-To: private@example.net\r\nX-Mailer: Delivery\r\n\r\nOnly this body.\r\n");
+	const extensionless = batch([mail]);
+	extensionless.files[0]!.name = "f84b015d-mail";
+	assert.equal((await importUploads(stored, extensionless)).total.imported, 1);
+	const store = new CrmStore(path);
+	try {
+		const archive = join(dir, "f84b015d-note.eml");
+		writeFileSync(archive, LABELLED);
+		assert.equal((await importFile(store, archive)).imported, 1);
+		store.addIdentity(OWN);
+		assert.equal((await importUploads(store, note)).total.duplicates, 1);
+		assert.equal((await importFile(stored, archive)).duplicates, 1);
+		const comments = Buffer.from(
+			"List-Post: <mailto:private@example.net>\r\nComments: private@example.net\r\nKeywords: hidden tokens\r\n\r\nPublic projection.\r\n",
+		);
+		writeFileSync(archive, mail);
+		assert.equal((await importFile(store, archive)).imported, 1);
+		writeFileSync(archive, comments);
+		assert.equal((await importFile(store, archive)).imported, 1);
+		assert.deepEqual(
+			rows(store).map(({ body, session_upload }) => [body, session_upload]),
+			[
+				[null, 0],
+				["Only this body.\n", 0],
+				["Public projection.\n", 0],
+			],
+		);
+		const before = rows(store);
+		assert.equal((await reindex(store)).reindexed, 3);
+		assert.deepEqual(rows(store), before);
+		assert.equal(store.search({ query: "private@example.net", field: "body", includeBulk: true }).length, 0);
+		for (const [i, raw] of [LABELLED, mail, comments].entries()) {
+			assert.deepEqual(store.getRaw(i + 1), new Uint8Array(raw));
+			assert.equal(before[i]!.hash, sha256(raw));
+		}
+	} finally {
+		store.close();
+	}
+	const uploaded = rows(stored);
+	assert.deepEqual(
+		uploaded.map(({ body, session_upload, metadata }) => [body, session_upload, metadata]),
+		[
+			[LABELLED.toString(), 1, null],
+			["Only this body.\n", 1, null],
+		],
+	);
+	assert.deepEqual(
+		[uploaded[0]?.from, uploaded[0]?.to, uploaded[0]?.date, uploaded[0]?.direction],
+		[null, null, null, null],
+	);
+	assert.equal((await reindex(stored)).reindexed, 2);
+	assert.deepEqual(rows(stored), uploaded);
+	assert.equal(stored.search({ query: "Action: call again", field: "body" }).length, 1);
+	assert.equal(stored.search({ query: "private@example.net", field: "body" }).length, 0);
+	assert.deepEqual(stored.getRaw(1), new Uint8Array(LABELLED));
+	assert.deepEqual(stored.getRaw(2), new Uint8Array(mail));
+	const moreLabels = Buffer.from(
+		"Subject: Suivi\nDate: 2027-01-02\nReceived: TBD\nPrecedence: future\n\nKeep this discussion searchable.",
+	);
+	const another = batch([moreLabels]);
+	another.files[0]!.name = "f84b015d-follow-up";
+	assert.equal((await importUploads(stored, another)).total.imported, 1);
+	assert.equal((await reindex(stored)).reindexed, 3);
+	assert.equal(rows(stored)[2]?.body, moreLabels.toString());
+	assert.equal(rows(stored)[2]?.subject, "Suivi");
 });
 
 it("stores and reindexes headerless Unicode text without fabricating envelope fields or extracting prose addresses", async (t) => {
@@ -296,15 +451,30 @@ it("does not reindex a replacement of the same raw bytes with different metadata
 	const store = open(t);
 	store.addIdentity(OWN);
 	await importUploads(store, batch([NOTE, { subject: "Before replacement" }]));
-	const count = await store.reindex(async (_raw, metadata) => {
-		assert.equal(metadata?.subject, "Before replacement");
+	const count = await store.reindex(async (_raw, upload) => {
+		assert.equal(upload?.metadata?.subject, "Before replacement");
 		assert.ok(store.dropMessage(1));
 		assert.equal((await importUploads(store, batch([NOTE, { subject: "After replacement" }]))).total.imported, 1);
-		return { subject: metadata?.subject };
+		return { subject: upload?.metadata?.subject };
 	});
 	assert.equal(count, 0);
 	assert.equal(rows(store)[0]?.subject, "After replacement");
 	assert.deepEqual(store.getRaw(1), new Uint8Array(NOTE));
+});
+
+it("does not reindex the same raw bytes after the source changes without metadata", async (t) => {
+	const store = open(t);
+	store.addIdentity(OWN);
+	await importUploads(store, batch([LABELLED]));
+	const count = await store.reindex((_raw, upload) => {
+		assert.deepEqual(upload, {});
+		assert.ok(store.dropMessage(1));
+		assert.deepEqual(store.putRaw(LABELLED, {}, "f84b015d-note.eml"), { id: 1, inserted: true });
+		return { bodyText: LABELLED.toString() };
+	});
+	assert.equal(count, 0);
+	assert.equal(rows(store)[0]?.body, null);
+	assert.equal(rows(store)[0]?.session_upload, 0);
 });
 
 it("rejects unsafe supplemental values even when parser fields could replace them", () => {
@@ -348,11 +518,11 @@ it("rejects unsafe supplemental values even when parser fields could replace the
 	assert.throws(() => normalizeUploadMetadata({}, 0), /supply at least one/);
 });
 
-it("migrates a populated V1 archive, reindexes it and leaves legacy repairs to V0", async (t) => {
+it("migrates V0, V1 and V2 archives without guessing the provenance of older mail", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "crm-version-fixture-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const sql = readFileSync(new URL("./fixtures/archive-v1.sql", import.meta.url), "utf8");
-	for (const version of [0, 1, 3]) {
+	for (const version of [0, 1, 2, 4]) {
 		const path = join(dir, `v${version}.sqlite`);
 		const before = new CrmDatabase(path);
 		try {
@@ -363,37 +533,72 @@ it("migrates a populated V1 archive, reindexes it and leaves legacy repairs to V
 				.prepare(
 					"INSERT INTO messages (message_id,raw_sha256,raw_gz,raw_bytes,source_file,subject) VALUES (?,?,?,?,?,?)",
 				)
-				.run("synthetic@example.org", sha256(MIME), gzipSync(MIME), MIME.byteLength, "original.eml", "Stale index");
+				.run(
+					"synthetic@example.org",
+					sha256(MIME),
+					gzipSync(MIME),
+					MIME.byteLength,
+					"f84b015d-original.eml",
+					"Stale index",
+				);
 			if (version === 0)
 				before.exec("ALTER TABLE messages DROP COLUMN from_name; ALTER TABLE contacts DROP COLUMN kind;");
+			const classic = Buffer.from("X-Original-To: private@example.net\r\nX-Mailer: Delivery\r\n\r\nPrior body.\r\n");
+			before
+				.prepare("INSERT INTO messages (raw_sha256,raw_gz,raw_bytes,source_file,body_text) VALUES (?,?,?,?,?)")
+				.run(sha256(classic), gzipSync(classic), classic.byteLength, "old-export.eml", "Prior body.\n");
+			if (version === 2) {
+				before.exec("ALTER TABLE messages ADD COLUMN upload_metadata TEXT");
+				before
+					.prepare(
+						"INSERT INTO messages (raw_sha256,raw_gz,raw_bytes,source_file,upload_metadata) VALUES (?,?,?,?,?)",
+					)
+					.run(
+						sha256(LABELLED),
+						gzipSync(LABELLED),
+						LABELLED.byteLength,
+						"f84b015d-note.eml",
+						'{"subject":"Old supplemental subject"}',
+					);
+			}
 			assert.ok(
 				!before
 					.query<{ name: string }, []>("PRAGMA table_info(messages)")
 					.all()
-					.some(({ name }) => name === "upload_metadata"),
+					.some(({ name }) => name === "session_upload"),
 			);
 		} finally {
 			before.close();
 		}
-		if (version === 3) {
+		if (version === 4) {
 			assert.throws(() => new CrmStore(path), /newer version/);
 			continue;
 		}
 		for (let openCount = 0; openCount < 2; openCount++) {
 			const store = new CrmStore(path);
 			try {
-				assert.equal(store.db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version, 2);
+				assert.equal(store.db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version, 3);
 				assert.equal(
 					store.db.query<{ stage: string }, []>("SELECT stage FROM pipelines").get()!.stage,
 					version === 0 ? "declined" : "pitched",
 				);
-				assert.equal((await reindex(store)).reindexed, 1);
+				assert.equal((await reindex(store)).reindexed, version === 2 ? 3 : 2);
 				const row = rows(store)[0]!;
 				assert.deepEqual(
 					[row.subject, row.direction, row.hash, row.metadata],
 					["Actual subject", "in", sha256(MIME), null],
 				);
 				assert.deepEqual(store.getRaw(1), new Uint8Array(MIME));
+				assert.deepEqual(
+					rows(store).map(({ session_upload }) => session_upload),
+					version === 2 ? [0, 0, 1] : [0, 0],
+				);
+				assert.equal(rows(store)[1]?.body, "Prior body.\n");
+				if (version === 2) {
+					assert.equal(rows(store)[2]?.subject, "Old supplemental subject");
+					assert.equal(rows(store)[2]?.body, LABELLED.toString());
+					assert.deepEqual(store.getRaw(3), new Uint8Array(LABELLED));
+				}
 			} finally {
 				store.close();
 			}

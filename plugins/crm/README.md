@@ -28,7 +28,7 @@ Preview the canonical destination with `request.dryRun: true`. After approval of
 
 Each archive has one SQLite file in its private data folder. SQLite WAL and foreign keys are enabled. Treat the database, staged imports, and any Graph MIME export as private data. A server operator can use SQLite’s supported online backup method or stop the Pi before copying the archive folder; agents have no direct database tool. Deleting the archive Thing cuts off Pi Roam access; the operator can still back up or remove its files on disk.
 
-To move an existing CRM archive, create the destination Thing and note its SQLite path. With both apps stopped and the old database checkpointed, place a backup of the old SQLite file at the destination path before importing new data. The plugin upgrades the copied schema on first open. Back up the archive before upgrading to CRM 0.4.0: it writes SQLite schema version 2. Earlier CRM releases cannot open that schema. To roll back, restore the pre-upgrade backup. It does not import the old application’s settings or read `CRM_DB`.
+To move an existing CRM archive, create the destination Thing and note its SQLite path. With both apps stopped and the old database checkpointed, place a backup of the old SQLite file at the destination path before importing new data. The plugin upgrades the copied schema on first open. Back up the archive before upgrading to CRM 0.4.0: it writes SQLite schema version 3. Earlier CRM releases cannot open that schema. To roll back, restore the pre-upgrade backup. It does not import the old application’s settings or read `CRM_DB`.
 
 ## Workflows for agents
 

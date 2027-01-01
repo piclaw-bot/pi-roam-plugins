@@ -3,7 +3,7 @@
 ## [0.4.0] - 2027-01-01
 
 - Import selected session uploads, including `.eml`, plain text and extensionless files, on local and Hydra machines. Require person-authored file mentions, archive Ingest, registered identities and machine Work. Preserve original bytes and deduplicate alongside staged and Graph imports.
-- Parse mail headers automatically and accept optional, evidence-based supplements for missing fields. Preserve used supplements across reindex. SQLite schema version 2 requires restoring a pre-upgrade backup to roll back to an older CRM release.
+- Parse mail headers automatically and accept optional, evidence-based supplements for missing fields. Preserve used supplements across reindex. Reindex session uploads with their original parsing policy, including grouped recipients and leading labels in plain notes. Staged and Graph mail keep their existing projections. SQLite schema version 3 requires restoring a pre-upgrade backup to roll back.
 
 ## [0.3.0] - 2027-01-01
 

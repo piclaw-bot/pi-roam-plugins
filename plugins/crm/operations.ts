@@ -481,9 +481,9 @@ export async function graphSync(crm: CrmStore, root: string, args: Args<"graphSy
 
 export async function reindex(crm: CrmStore, signal?: AbortSignal) {
 	const identities = new Set(crm.identities());
-	const count = await crm.reindex(async (bytes, metadata) => {
-		const parsed = await parseMessage(bytes, { identities });
-		return metadata ? mergeUploadMetadata(parsed, metadata, identities).derived : parsed;
+	const count = await crm.reindex(async (bytes, upload) => {
+		const parsed = await parseMessage(bytes, { identities, sessionUpload: upload !== undefined });
+		return upload?.metadata ? mergeUploadMetadata(parsed, upload.metadata, identities).derived : parsed;
 	}, signal);
 	return { reindexed: count, services: markServices(crm) };
 }
