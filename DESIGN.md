@@ -217,3 +217,4 @@ When implementing `plugins/<slug>/`:
 | #16 | `mail` | `rcarmo.mail` | `BRIDGE` | `assets/icons/{light,dark}/mail.svg` | `"inbox"` |
 | #17 | `astgrep` | `rcarmo.astgrep` | `DEV` | `assets/icons/{light,dark}/astgrep.svg` | `"search"` |
 | #18 | `autoresearch` | `rcarmo.autoresearch` | `LAB` | `assets/icons/{light,dark}/autoresearch.svg` | `"auto_awesome"` |
+| #488 | `elyx` | `rcarmo.elyx` | `STUDIO` | `assets/icons/{light,dark}/elyx.svg` | `"edit_square"` |

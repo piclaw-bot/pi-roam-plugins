@@ -57,6 +57,7 @@ Mark the visible content with `data-selectable` and enable both `user-select: te
 - [Compact Markdown](compact-markdown/README.md): render short read-only Markdown in Dream, Gitea Tracker, Mindmap and Notify.
 - [Cron and time zones](cron/README.md): pure calendar calculation for Scheduler and Restic.
 - [DOM change filter](dom-observer/README.md): check added and removed subtrees before rescanning the page in PowerToys and Subscriptions.
+- [Elyx design blueprints](elyx/README.md): prototype session panes and Thing views in light and dark with Elanor OKLCH tokens, Niphra typography and reusable controls.
 - [File revision guard](file-revision/README.md): bounded `noFollow` UTF-8 snapshots, path-bound SHA-256 revisions and per-target save serialisation.
 - [Markdown properties](markdown-properties/README.md): edit YAML and append tags inline with Editor and Flint.
 - [Markdown source](markdown-source/README.md): edit a local draft with undo, save shortcuts and Markdown colours in Plan, Editor, Flint and Webhooks; edit Live preview tables in Editor and Flint.
