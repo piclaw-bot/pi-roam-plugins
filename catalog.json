@@ -547,7 +547,7 @@
       "pluginName": "rcarmo.images",
       "packageName": "@rcarmo/pi-roam-plugin-images",
       "title": "Images",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Offline image inspection, editing, SVG rasterisation and GIF tools for session agents.",
       "icon": "image",
       "iconSvg": "plugins/images/icon.svg",
@@ -571,7 +571,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.images"
       },
-      "updatedAt": "2026-12-27",
+      "updatedAt": "2027-01-01",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"

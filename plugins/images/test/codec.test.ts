@@ -87,6 +87,25 @@ it("rasterises transparent Inter SVG and composites escaped text", async () => {
 	assert.notDeepEqual(label.bytes, rendered.bytes);
 });
 
+it("applies the median over the full window it is given", async () => {
+	const dot = new PNG({ width: 7, height: 7 });
+	for (let i = 0; i < dot.data.length; i += 4) dot.data[i + 3] = 255;
+	const centre = (3 * 7 + 3) * 4;
+	dot.data.fill(255, centre, centre + 3);
+	const median = async (median_size?: number) => {
+		const result = await run(
+			req("png", "png", { action: "median", median_size }),
+			PNG.sync.write(dot),
+			undefined,
+			undefined,
+		);
+		return PNG.sync.read(Buffer.from(result.bytes!)).data[centre];
+	};
+	assert.equal(await median(1), 255, "a window of one pixel changes nothing");
+	assert.equal(await median(), 0, "the default 3-pixel window removes a lone pixel");
+	assert.equal(await median(3), 0);
+});
+
 it("preserves animation timings and extracts different PNG frames", async () => {
 	const animated = await run(
 		req("png", "gif", { action: "spritesheet_to_gif", frame_count: 2, delay: [50, 90], loop: 2 }),
