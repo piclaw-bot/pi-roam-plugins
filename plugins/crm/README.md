@@ -10,7 +10,9 @@ Enable `rcarmo.crm` in **Settings → This Pi → Plugins**. A workspace editor 
 
 [![Synthetic CRM archive settings showing native rows and privacy guidance.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/crm-archive-desktop.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/crm-archive-desktop.png)
 
-A server operator can put `.eml` files or mbox exports in the archive’s private **imports** folder using server filesystem access. The plugin does not expose server paths or direct database access. Register the mailbox’s own addresses with the agent before importing. Import creates unreviewed contacts and keeps raw bytes, including attachments. A repeat import deduplicates on Message-ID and on the raw bytes’ SHA-256 digest.
+Attach `.eml` files to a Pi Roam session and ask its agent to import the selected files into a specific archive. The agent needs archive Ingest and Work on the conversation’s machine, including a remote Hydra machine. Each batch accepts up to four files, 16 MiB each and 24 MiB in total. See `rcarmo.crm:agent-guide` in Docs for the selection and retry rules.
+
+A server operator can still stage `.eml` files or mbox exports in the archive’s private **imports** folder. Register the mailbox’s own addresses with the agent before either import. CRM keeps the original bytes, including attachments, and creates unreviewed contacts. Repeat imports deduplicate on Message-ID and on the raw bytes’ SHA-256 digest. The plugin does not expose server paths or direct database access.
 
 An optional Graph sync reads an operator-staged `graph/graph.json` in the archive’s private Graph folder. It previews rule matches before downloading MIME and refuses to apply more than 100 matches, so every selected header can be reviewed. See the [agent guide](docs/agent-guide.md) for staging, authentication and limits. CRM cannot send mail or change the remote mailbox.
 

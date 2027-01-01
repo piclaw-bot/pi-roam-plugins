@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.0] - 2027-01-01
+
+- Import selected `.eml` uploads from the current Pi Roam conversation, including on Hydra machines. Require a matching person-authored file mention, archive Ingest, registered identities and machine Work. Preserve original bytes and deduplicate alongside staged and Graph imports.
+
 ## [0.3.0] - 2027-01-01
 
 - Add a read-only Browse view on the CRM archive Thing: archive counts, contacts, organisations and pipelines with search, and a record view with recent mail headers for contacts. It uses the existing archive Read grant; editing still goes through agents and tools.

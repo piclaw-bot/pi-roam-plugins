@@ -198,7 +198,6 @@ export async function importFile(
 	sourceName = path,
 ): Promise<ImportResult> {
 	const identities = new Set(store.identities());
-	const result: ImportResult = { file: sourceName, seen: 0, imported: 0, duplicates: 0, failed: 0 };
 
 	const isMbox = await looksLikeMbox(path);
 	const source = isMbox
@@ -207,6 +206,28 @@ export async function importFile(
 				yield await readFile(path, { signal });
 			})();
 
+	return importMessages(store, source, sourceName, identities, signal);
+}
+
+/** Import one original .eml from bytes, without sniffing or writing a staged file. */
+export function importEmlBytes(
+	store: CrmStore,
+	raw: Uint8Array,
+	sourceName: string,
+	identities: Set<string>,
+	signal?: AbortSignal,
+): Promise<ImportResult> {
+	return importMessages(store, [raw], sourceName, identities, signal);
+}
+
+async function importMessages(
+	store: CrmStore,
+	source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+	sourceName: string,
+	identities: Set<string>,
+	signal?: AbortSignal,
+): Promise<ImportResult> {
+	const result: ImportResult = { file: sourceName, seen: 0, imported: 0, duplicates: 0, failed: 0 };
 	for await (const raw of source) {
 		signal?.throwIfAborted();
 		result.seen++;
