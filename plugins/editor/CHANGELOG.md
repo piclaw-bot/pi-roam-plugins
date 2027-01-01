@@ -2,7 +2,7 @@
 
 ## [1.2.1] - 2027-01-01
 
-- Save editable UTF-8 files up to 2 MiB without closing the Pi Roam connection. Incomplete saves leave the file and draft unchanged.
+- Save editable UTF-8 files up to 2 MiB without closing the Pi Roam connection. If an upload part is missing, Editor leaves the file and draft unchanged.
 
 ## [1.2.0] - 2027-01-01
 

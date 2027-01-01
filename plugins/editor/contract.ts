@@ -360,7 +360,7 @@ export const EditorService = editorPlugin.remote("service", {
 			}),
 			EditorMarkdownAssetSchema,
 		),
-		// Staging does not access the file. Only finalization checks admission and writes it.
+		// The first part checks admission and path reach. Finalization rechecks both and writes the file.
 		savePart: method(
 			obj({
 				...saveTarget,
