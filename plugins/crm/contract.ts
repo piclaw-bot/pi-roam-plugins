@@ -290,3 +290,5 @@ export const OrgKindThing = crmPlugin.thing("org", {
 });
 export type OrgId = IdOf<typeof OrgKindThing>;
 export const OrgId = str<OrgId>();
+
+export const ArchiveView = crmPlugin.view("browse");

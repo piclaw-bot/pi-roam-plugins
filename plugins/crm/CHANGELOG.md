@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.0] - 2027-01-01
+
+- Add a read-only Browse view on the CRM archive Thing: archive counts, contacts, organisations and pipelines with search, and a record view with recent mail headers for contacts. It uses the existing archive Read grant; editing still goes through agents and tools.
+
 ## [0.2.1] - 2026-12-29
 
 - Mark the plugin experimental and say so at the top of its README. No behaviour change.

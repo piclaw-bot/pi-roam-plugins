@@ -7,7 +7,7 @@
       "pluginName": "rcarmo.crm",
       "packageName": "@rcarmo/pi-roam-plugin-crm",
       "title": "CRM",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "description": "Track contacts, organisations and pipelines with a searchable archive of original email.",
       "icon": "group",
       "iconSvg": "plugins/crm/icon.svg",
@@ -35,7 +35,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.crm"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2027-01-01",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"

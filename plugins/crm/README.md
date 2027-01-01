@@ -6,7 +6,7 @@ Before you write to someone, see what you last discussed and who owes a reply, f
 
 ## Set up an archive
 
-Enable `rcarmo.crm` in **Settings → This Pi → Plugins**. A workspace editor can add **CRM archive** using **+ New**. Sharing the workspace can give access to its archive, including message bodies and attachments embedded in MIME. Use a private workspace for a private mailbox. People and agents in that workspace can reach the archive. You read and update records by asking such an agent; the archive’s Settings shows only its ID and sharing notes.
+Enable `rcarmo.crm` in **Settings → This Pi → Plugins**. A workspace editor can add **CRM archive** using **+ New**. Sharing the workspace can give access to its archive, including message bodies and attachments embedded in MIME. Use a private workspace for a private mailbox. People and agents in that workspace can reach the archive. Open the archive’s **Browse** view to search contacts, organisations and pipelines and read a record with its recent mail headers; it is read-only and needs archive Read. You update records by asking such an agent; the archive’s Settings shows its ID and sharing notes.
 
 [![Synthetic CRM archive settings showing native rows and privacy guidance.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/crm-archive-desktop.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/crm-archive-desktop.png)
 
