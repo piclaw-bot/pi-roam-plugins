@@ -406,7 +406,7 @@
     },
     "plugins/turnstile": {
       "name": "@rcarmo/pi-roam-plugin-turnstile",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "dependencies": {
         "@simplewebauthn/browser": "14.2.0",
         "@simplewebauthn/server": "14.2.1",
