@@ -14,7 +14,8 @@ export const RUNNING = {
 	StartedAt: "2027-01-01T11:00:00Z",
 };
 export const EXITED = { ...RUNNING, Status: "exited", Running: false };
-export const CREATED = { ...EXITED, Status: "created" };
+export const CREATED = { ...EXITED, Status: "created", StartedAt: "0001-01-01T00:00:00Z" };
+export const PULLED_IMAGE_ID = `sha256:${"a".repeat(64)}`;
 export const CHECK = { Test: ["CMD", "check"], Interval: 1_000_000_000, Timeout: 1_000_000_000, Retries: 1 };
 const json = (body: unknown, status = 200) => ({ status, bodyText: JSON.stringify(body) });
 
@@ -25,6 +26,8 @@ type Reply = PortainerLowLevelResponse;
 export function upgradeFixture(
 	options: {
 		readonly old?: Payload;
+		readonly createdImage?: string;
+		readonly refuse?: Readonly<Record<string, number>>;
 		readonly mountReplacement?: readonly Payload[];
 		readonly health?: readonly (Payload | number)[];
 		readonly healthElapsedMs?: number;
@@ -50,6 +53,8 @@ export function upgradeFixture(
 		const transition = `${req.method} ${path}`;
 		requests.push(transition);
 		if (req.method !== "GET" && path !== "/images/create") writes.push(`${transition}${url.search}`);
+		const refusal = options.refuse?.[transition];
+		if (refusal !== undefined) return json({ message: "raw refusal body" }, refusal);
 		let reply: Reply;
 		switch (transition) {
 			case "GET /api/stacks":
@@ -65,9 +70,9 @@ export function upgradeFixture(
 				reply = oldExists
 					? json({
 							Mounts: [],
-							HostConfig: {},
 							RestartCount: 0,
 							...old,
+							HostConfig: { AutoRemove: false, ...(old?.HostConfig as Payload) },
 							Id: "old-web",
 							Name: `/${oldName}`,
 							Image: "sha256:old-image",
@@ -75,6 +80,9 @@ export function upgradeFixture(
 							Config: { Image: "web:1", ...(old?.Config as Payload) },
 						})
 					: json({}, 404);
+				break;
+			case "GET /images/web%3A2/json":
+				reply = json({ Id: PULLED_IMAGE_ID });
 				break;
 			case "POST /images/create":
 				old = { ...old, ...options.afterPull };
@@ -132,6 +140,7 @@ export function upgradeFixture(
 						: json({
 								Id: "new-web",
 								Name: "/web",
+								Image: options.createdImage ?? PULLED_IMAGE_ID,
 								State: replacementState,
 								RestartCount: 0,
 								Config: created,

@@ -230,12 +230,14 @@ function handleMockPortainerRequest(
 			bodyText: JSON.stringify({
 				Id: "a1b2c3d4e5f61111222233334444555566667777888899990000ccccddddeeee",
 				Name: "/uptime-kuma",
+				State: RUNNING,
 				Config: {
 					Hostname: "kuma-host",
 					Image: "louislam/uptime-kuma:1",
 					Env: FIXTURE_CONTAINER_ENV,
 				},
 				HostConfig: {
+					AutoRemove: false,
 					RestartPolicy: { Name: "unless-stopped" },
 					Binds: ["/srv/kuma:/app/data"],
 					PortBindings: { "3001/tcp": [{ HostIp: "0.0.0.0", HostPort: "3001" }] },

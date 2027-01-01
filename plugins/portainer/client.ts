@@ -1325,6 +1325,22 @@ function upgradeRuntime(inspected: JsonRecord): unknown {
 	return [upgradeState(inspected), StartedAt, FinishedAt, Status, inspected.RestartCount];
 }
 
+function neverStarted(inspected: JsonRecord): boolean {
+	const state = asObjectRecord(inspected.State);
+	return (
+		upgradeState(inspected) === "stopped" &&
+		state.Status === "created" &&
+		state.StartedAt === "0001-01-01T00:00:00Z" &&
+		inspected.RestartCount === 0
+	);
+}
+
+function definiteUpgradeRefusal(error: unknown): boolean {
+	return error instanceof PortainerRequestError && (error.status === 400 || error.status === 409);
+}
+
+type UpgradeBudget = ReturnType<typeof outboundLifetime>;
+
 function noHealthCheck(check: unknown): boolean {
 	const test = asStringArray(asObjectRecord(check).Test);
 	return check == null || test[0] === "NONE";
@@ -1343,7 +1359,7 @@ function sameUpgradeMounts(previous: JsonRecord, replacement: JsonRecord): boole
 				mounts.has(target) ||
 				typeof mount.Type !== "string" ||
 				typeof mount.RW !== "boolean" ||
-				(mount.Type === "volume" && (typeof source !== "string" || !source))
+				((mount.Type === "volume" || mount.Type === "bind") && (typeof source !== "string" || !source))
 			)
 				return undefined;
 			mounts.set(target, [mount.Type, source, mount.RW, mount.Propagation]);
@@ -1352,7 +1368,12 @@ function sameUpgradeMounts(previous: JsonRecord, replacement: JsonRecord): boole
 	};
 	const before = list(previous);
 	const after = list(replacement);
-	return !!before && !!after && [...before].every(([target, mount]) => isDeepStrictEqual(after.get(target), mount));
+	return (
+		!!before &&
+		!!after &&
+		before.size === after.size &&
+		[...before].every(([target, mount]) => isDeepStrictEqual(after.get(target), mount))
+	);
 }
 
 function splitDockerImageReference(image: string): { readonly fromImage: string; readonly tag?: string } {
@@ -1673,12 +1694,17 @@ export class PortainerClient {
 		containerId: string,
 		force: boolean,
 		removeVolumes = force,
+		signal?: AbortSignal,
 	): Promise<void> {
-		await this.#request({
-			method: "DELETE",
-			path: `/api/endpoints/${endpointId}/docker/containers/${encodeURIComponent(containerId)}`,
-			query: { force, v: removeVolumes },
-		});
+		await this.#request(
+			{
+				method: "DELETE",
+				path: `/api/endpoints/${endpointId}/docker/containers/${encodeURIComponent(containerId)}`,
+				query: { force, v: removeVolumes },
+			},
+			undefined,
+			signal,
+		);
 	}
 
 	async execContainer(
@@ -1862,15 +1888,12 @@ export class PortainerClient {
 		id: string,
 		name: string,
 		check: unknown,
+		budget: UpgradeBudget,
 	): Promise<
-		| { readonly status: "healthy" | "running" | "starting" | "unknown" }
+		| { readonly status: "healthy" | "running"; readonly startedAt: string }
+		| { readonly status: "starting" | "unknown" }
 		| { readonly status: "failed"; readonly reason: string }
 	> {
-		const budget = outboundLifetime(this.#options?.signal, {
-			ms: (noHealthCheck(check) ? 15 : healthWaitSec(check)) * 1000,
-			message: "Replacement health verification timed out.",
-			...(this.#options?.upgradeNow ? { now: this.#options.upgradeNow } : {}),
-		});
 		let runningSince: { at: number; startedAt: string } | undefined;
 		let pending: "starting" | "unknown" = "unknown";
 		try {
@@ -1892,18 +1915,22 @@ export class PortainerClient {
 					const restarts = replacement.RestartCount;
 					const failure = replacementFailure(replacement);
 					if (failure) return { status: "failed", reason: failure };
-					if (runtime === "running" && restarts === 0) {
-						if (health === "healthy") return { status: "healthy" };
+					if (
+						runtime === "running" &&
+						restarts === 0 &&
+						typeof state.StartedAt === "string" &&
+						Number.isFinite(Date.parse(state.StartedAt))
+					) {
+						if (health === "healthy") return { status: "healthy", startedAt: state.StartedAt };
 						if (
 							state.Health == null &&
 							noHealthCheck(check) &&
-							noHealthCheck(asObjectRecord(replacement.Config).Healthcheck) &&
-							typeof state.StartedAt === "string" &&
-							Number.isFinite(Date.parse(state.StartedAt))
+							noHealthCheck(asObjectRecord(replacement.Config).Healthcheck)
 						) {
 							if (runningSince?.startedAt !== state.StartedAt)
 								runningSince = { at: budget.now(), startedAt: state.StartedAt };
-							if (budget.now() - runningSince.at >= UPGRADE_SETTLE_SEC * 1000) return { status: "running" };
+							if (budget.now() - runningSince.at >= UPGRADE_SETTLE_SEC * 1000)
+								return { status: "running", startedAt: state.StartedAt };
 						} else runningSince = undefined;
 						pending = health === "starting" ? "starting" : "unknown";
 					} else {
@@ -1918,9 +1945,27 @@ export class PortainerClient {
 		} catch (error) {
 			if (budget.deadlineExceeded() && !this.#options?.signal?.aborted) return { status: pending };
 			throw error;
-		} finally {
-			budget.close();
 		}
+	}
+
+	async #upgradeNameVacant(endpointId: number, name: string, oldId: string, backupName: string): Promise<boolean> {
+		const { body } = await this.#request({
+			method: "GET",
+			path: `/api/endpoints/${endpointId}/docker/containers/json`,
+			query: { all: 1 },
+		});
+		if (!Array.isArray(body)) return false;
+		let backupFound = false;
+		for (const raw of body) {
+			const row = asObjectRecord(raw);
+			const names = asStringArray(row.Names);
+			if (!Array.isArray(row.Names) || names.length !== row.Names.length || names.length === 0) return false;
+			if (names.some((candidate) => normalizeContainerName(candidate) === name)) return false;
+			if (row.Id === oldId && names.some((candidate) => normalizeContainerName(candidate) === backupName)) {
+				backupFound = true;
+			}
+		}
+		return backupFound;
 	}
 
 	async upgradeContainer(
@@ -1963,8 +2008,8 @@ export class PortainerClient {
 			) {
 				throw invalid("args", "This container belongs to a stack; use stack.pull_and_update instead.");
 			}
-			if (asObjectRecord(inspected.HostConfig).AutoRemove === true) {
-				throw invalid("args", "Cannot upgrade an auto-remove container without destroying the rollback target.");
+			if (asObjectRecord(inspected.HostConfig).AutoRemove !== false) {
+				throw invalid("args", "Cannot upgrade without verifying AutoRemove is off. The original was not stopped.");
 			}
 			const originalState = upgradeState(inspected);
 			if (originalState !== "running" && originalState !== "stopped") {
@@ -1987,6 +2032,12 @@ export class PortainerClient {
 				);
 			}
 			await this.pullImage(endpointId, targetImage);
+			const targetImageId = (await this.inspectImage(endpointId, targetImage)).Id;
+			if (typeof targetImageId !== "string" || !/^sha256:[a-f0-9]{64}$/.test(targetImageId)) {
+				throw invalid("args", "Could not verify the pulled image ID. No container was stopped.");
+			}
+			const matchesImage = (candidate: JsonRecord) =>
+				candidate.Image === targetImageId && asObjectRecord(candidate.Config).Image === targetImage;
 
 			const now = await this.#inspectUpgradeContainer(endpointId, oldId, currentName);
 			if (
@@ -1995,7 +2046,6 @@ export class PortainerClient {
 				!isDeepStrictEqual(now.Config, inspected.Config) ||
 				!isDeepStrictEqual(now.HostConfig, inspected.HostConfig) ||
 				!sameUpgradeMounts(inspected, now) ||
-				!sameUpgradeMounts(now, inspected) ||
 				!isDeepStrictEqual(body, buildContainerCreateSpec(now, targetImage))
 			) {
 				throw invalid("args", "The original container changed during the image pull. No container was stopped.");
@@ -2020,9 +2070,24 @@ export class PortainerClient {
 				previous_container_deleted: status === "upgraded",
 				...(detail ? { detail } : {}),
 			});
-			const stoppedBackup = async () => {
-				const backup = await this.#inspectUpgradeContainer(endpointId, oldId, backupName);
+			const stoppedBackup = async (budget?: UpgradeBudget) => {
+				const backup = await this.#inspectUpgradeContainer(endpointId, oldId, backupName, budget);
 				if (upgradeState(backup) !== "stopped") throw new Error("The original backup is not verified stopped.");
+			};
+			const restoreOriginal = async (reason: string) => {
+				stage = "restore_original_name";
+				await stoppedBackup();
+				await this.renameContainer(endpointId, oldId, currentName);
+				const renamed = await this.#inspectUpgradeContainer(endpointId, oldId, currentName);
+				if (upgradeState(renamed) !== "stopped") throw new Error("The original is not verified stopped.");
+				if (wasRunning) {
+					stage = "restart_original";
+					await this.startContainer(endpointId, oldId);
+					if (upgradeState(await this.#inspectUpgradeContainer(endpointId, oldId, currentName)) !== "running") {
+						throw new Error("Could not verify that the original restarted.");
+					}
+				}
+				return outcome("rolled_back", reason);
 			};
 			const rollback = async (
 				replacementId: string,
@@ -2049,19 +2114,7 @@ export class PortainerClient {
 				} catch (error) {
 					if (!(error instanceof PortainerRequestError && error.status === 404)) throw error;
 				}
-				stage = "restore_original_name";
-				await stoppedBackup();
-				await this.renameContainer(endpointId, oldId, currentName);
-				const renamed = await this.#inspectUpgradeContainer(endpointId, oldId, currentName);
-				if (upgradeState(renamed) !== "stopped") throw new Error("The original is not verified stopped.");
-				if (wasRunning) {
-					stage = "restart_original";
-					await this.startContainer(endpointId, oldId);
-					if (upgradeState(await this.#inspectUpgradeContainer(endpointId, oldId, currentName)) !== "running") {
-						throw new Error("Could not verify that the original restarted.");
-					}
-				}
-				return outcome("rolled_back", reason);
+				return await restoreOriginal(reason);
 			};
 			try {
 				if (wasRunning) await this.stopContainer(endpointId, oldId, input.timeout_sec);
@@ -2072,7 +2125,15 @@ export class PortainerClient {
 				await stoppedBackup();
 
 				stage = "create_replacement";
-				const created = await this.createContainer(endpointId, currentName, body);
+				let created: JsonRecord;
+				try {
+					created = await this.createContainer(endpointId, currentName, body);
+				} catch (error) {
+					if (!definiteUpgradeRefusal(error)) throw error;
+					stage = "verify_name_after_create_refusal";
+					if (!(await this.#upgradeNameVacant(endpointId, currentName, oldId, backupName))) throw error;
+					return await restoreOriginal("Docker refused to create the replacement.");
+				}
 				if (
 					typeof created.Id !== "string" ||
 					!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(created.Id) ||
@@ -2084,38 +2145,77 @@ export class PortainerClient {
 				stage = "verify_replacement";
 				const replacement = await this.#inspectUpgradeContainer(endpointId, replacementId, currentName);
 				newId = replacementId;
-				if (upgradeState(replacement) !== "stopped" || asObjectRecord(replacement.Config).Image !== targetImage) {
+				if (!neverStarted(replacement) || !matchesImage(replacement)) {
 					throw new Error("Could not verify the stopped replacement and its image.");
 				}
 				if (!sameUpgradeMounts(inspected, replacement)) {
 					return await rollback(
 						newId,
 						"The replacement did not mount the original sources; it was not started.",
-						(fresh) => upgradeState(fresh) === "stopped" && !sameUpgradeMounts(inspected, fresh),
+						(fresh) => matchesImage(fresh) && neverStarted(fresh) && !sameUpgradeMounts(inspected, fresh),
 					);
 				}
 				if (!wasRunning) return outcome("stopped", "The replacement and original backup were left stopped.");
 
 				stage = "start_replacement";
-				await this.startContainer(endpointId, newId);
+				try {
+					await this.startContainer(endpointId, newId);
+				} catch (error) {
+					if (!definiteUpgradeRefusal(error)) throw error;
+					return await rollback(
+						newId,
+						"Docker refused to start the stopped replacement.",
+						(fresh) => matchesImage(fresh) && neverStarted(fresh),
+					);
+				}
 				stage = "check_replacement_health";
-				const verified = await this.#replacementHealth(
-					endpointId,
-					newId,
-					currentName,
-					asObjectRecord(replacement.Config).Healthcheck,
-				);
-				if (verified.status === "failed") {
-					return await rollback(newId, verified.reason, (fresh) => replacementFailure(fresh) === verified.reason);
+				const check = asObjectRecord(replacement.Config).Healthcheck;
+				const budget = outboundLifetime(this.#options?.signal, {
+					ms: (noHealthCheck(check) ? 15 : healthWaitSec(check)) * 1000,
+					message: "Replacement health verification timed out.",
+					...(this.#options?.upgradeNow ? { now: this.#options.upgradeNow } : {}),
+				});
+				try {
+					const verified = await this.#replacementHealth(endpointId, newId, currentName, check, budget);
+					if (verified.status === "failed") {
+						return await rollback(
+							newId,
+							verified.reason,
+							(fresh) => matchesImage(fresh) && replacementFailure(fresh) === verified.reason,
+						);
+					}
+					if (!("startedAt" in verified)) {
+						health = verified.status;
+						return outcome("needs_review", "Replacement health was not verified. No container was removed.");
+					}
+					stage = "verify_before_removing_backup";
+					budget.check();
+					await stoppedBackup(budget);
+					budget.check();
+					const fresh = await this.#inspectUpgradeContainer(endpointId, newId, currentName, budget);
+					budget.check();
+					const state = asObjectRecord(fresh.State);
+					const readinessMatches =
+						verified.status === "healthy"
+							? asObjectRecord(state.Health).Status === "healthy"
+							: state.Health == null && noHealthCheck(asObjectRecord(fresh.Config).Healthcheck);
+					if (
+						!matchesImage(fresh) ||
+						!sameUpgradeMounts(inspected, fresh) ||
+						!readinessMatches ||
+						upgradeState(fresh) !== "running" ||
+						fresh.RestartCount !== 0 ||
+						state.StartedAt !== verified.startedAt
+					) {
+						throw new Error("Replacement changed before backup removal.");
+					}
+					health = verified.status;
+					stage = "remove_backup";
+					await this.deleteContainer(endpointId, oldId, false, false, budget.signal);
+					return outcome("upgraded");
+				} finally {
+					budget.close();
 				}
-				health = verified.status;
-				if (health === "starting" || health === "unknown") {
-					return outcome("needs_review", "Replacement health was not verified. No container was removed.");
-				}
-				stage = "remove_backup";
-				await stoppedBackup();
-				await this.deleteContainer(endpointId, oldId, false, false);
-				return outcome("upgraded");
 			} catch {
 				// Do not infer whether a failed or cancelled write took effect, and do not continue under another authority.
 				this.#options?.signal?.throwIfAborted();
