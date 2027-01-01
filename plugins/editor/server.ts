@@ -50,6 +50,7 @@ import {
 } from "./contract.ts";
 import { serveCopilot } from "./copilot.server.ts";
 import { canWriteEditorFile, computeContentSha256, decodeEditableUtf8, readEditorSnapshot } from "./file-ops.ts";
+import { SaveParts } from "./save-parts.ts";
 
 async function valueOnce<T>(member: Watchable<T>, ctx: Context): Promise<T> {
 	const watched = await member.watch(ctx);
@@ -137,6 +138,7 @@ export default defineFacet((host, self) => {
 
 	serveCopilot(host);
 	const searchPool = new WorkspaceSearchPool();
+	const saveParts = new SaveParts();
 	// One guard across clients of this service, keyed by canonical machine and path.
 	const saving = new Set<string>();
 
@@ -327,9 +329,16 @@ export default defineFacet((host, self) => {
 					}
 				},
 
-				saveFile: async ({ workspace, machine, path, content, expectedSha256 }, callCtx) => {
+				savePart: async ({ upload, index, text }, callCtx) => {
+					if (!callCtx.principal) throw forbidden("rcarmo.editor: authentication required");
+					saveParts.add(JSON.stringify(callerOfPrincipal(callCtx.principal)), upload, index, text);
+					return { received: true as const };
+				},
+
+				saveFile: async ({ workspace, machine, path, content: sent, upload, expectedSha256 }, callCtx) => {
 					if (!callCtx.principal) throw forbidden("rcarmo.editor: authentication required");
 					const caller = callerOfPrincipal(callCtx.principal);
+					const content = upload ? saveParts.take(JSON.stringify(caller), upload) + sent : sent;
 					const { reach, machineHost } = await resolveMachineAndReach(workspace, machine, caller, callCtx);
 					const resolvedPath = await reachablePath(machineHost, reach, workspace, path, callCtx);
 

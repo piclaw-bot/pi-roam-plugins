@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.2] - 2027-01-01
+
+- Save files between 1 and 2 MiB. They opened, but saving closed the connection to Pi Roam.
+
 ## [1.1.1] - 2027-01-01
 
 - Include the selected Markdown range in the **Send to Agent** preview from **Live preview**, with the same privacy checks as Source.

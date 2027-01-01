@@ -71,6 +71,12 @@ export { messages } from "./messages.ts";
 
 /** Maximum UTF-8 file size editable in-browser (2 MiB). */
 export const EDITOR_MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * The most text one call of a save carries, in characters. Pi Roam closes the connection on a message over 1 MiB, and
+ * a character can take six bytes as JSON.
+ */
+export const EDITOR_SAVE_PART_CHARS = 128 * 1024;
+const SaveUploadId = str({ min: 16, max: 64 });
 
 /** Maximum relative Markdown image size read into a Blob URL (16 MiB). */
 export const EDITOR_MAX_IMAGE_BYTES = 16 * 1024 * 1024;
@@ -339,12 +345,19 @@ export const EditorService = editorPlugin.remote("service", {
 			}),
 			EditorMarkdownAssetSchema,
 		),
+		// Text ahead of a save that is too long for one call; `saveFile` with the same `upload` writes it.
+		savePart: method(
+			obj({ upload: SaveUploadId, index: int({ min: 0, max: 64 }), text: str({ max: EDITOR_SAVE_PART_CHARS }) }),
+			obj({ received: lit(true) }),
+		),
 		saveFile: method(
 			obj({
 				workspace: WorkspaceId,
 				machine: MachineId,
 				path: str({ min: 1, max: 4096 }),
+				/** The whole text, or its end when earlier parts were sent as `upload`. */
 				content: str({ max: EDITOR_MAX_BYTES }),
+				upload: opt(SaveUploadId),
 				expectedSha256: str({ min: 16, max: 64 }),
 				expectedMtimeMs: opt(num()),
 				// Legacy callers may send force; a save still checks expectedSha256.

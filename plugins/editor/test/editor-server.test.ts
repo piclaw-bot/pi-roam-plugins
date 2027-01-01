@@ -34,6 +34,8 @@ import {
 	classifyLivePreviewLinkHref,
 	decodeSentinelImagePath,
 	EDITOR_FILE_EXTENSIONS,
+	EDITOR_MAX_BYTES,
+	EDITOR_SAVE_PART_CHARS,
 	EditorFontSizePreference,
 	EditorLineWrapPreference,
 	EditorLivePreviewPreference,
@@ -54,6 +56,7 @@ import {
 } from "../contract.ts";
 import { editorPaneRoute, encodeShowPartSpot } from "../contract.web.ts";
 import { computeContentSha256, decodeEditableUtf8, readEditorSnapshot } from "../file-ops.ts";
+import { SaveParts, saveInParts, savePartsOf } from "../save-parts.ts";
 
 it("bounds excerpts to an explicit primary range and omits common credential text", () => {
 	const doc = Text.of(["hidden", "selected", "tail"]);
@@ -70,6 +73,27 @@ it("bounds excerpts to an explicit primary range and omits common credential tex
 	assert.equal(mayShareExcerpt("/work/.env.local", "anything"), false);
 	assert.equal(mayShareExcerpt("/work/conf.yml", "password: not-for-sharing"), false);
 	assert.equal(mayShareExcerpt("/work/app.ts", "const value = 42;"), true);
+});
+
+it("keeps the parts of a long save in order, whole characters and apart by caller", () => {
+	const text = `${"a".repeat(EDITOR_SAVE_PART_CHARS - 1)}🚀${"b".repeat(EDITOR_SAVE_PART_CHARS)}`;
+	const parts = savePartsOf(text);
+	assert.equal(parts.length, 3);
+	assert.equal(parts.join(""), text);
+	assert.ok(parts.every((part) => part.length <= EDITOR_SAVE_PART_CHARS && part.isWellFormed()));
+	assert.deepEqual(savePartsOf(""), [""]);
+
+	const kept = new SaveParts();
+	kept.add("ann", "upload-1", 0, "one ");
+	kept.add("ann", "upload-1", 1, "two");
+	assert.throws(() => kept.take("bob", "upload-1"), /did not arrive/, "another caller cannot take them");
+	assert.equal(kept.take("ann", "upload-1"), "one two");
+	assert.throws(() => kept.take("ann", "upload-1"), /did not arrive/, "parts are used once");
+	kept.add("ann", "upload-2", 0, "one");
+	assert.throws(() => kept.add("ann", "upload-2", 2, "three"), /did not arrive/, "a gap is refused");
+	for (let n = 3; n <= 7; n++) kept.add("ann", `upload-${n}`, 0, "kept");
+	assert.throws(() => kept.take("ann", "upload-3"), /did not arrive/, "the oldest of too many is dropped");
+	assert.equal(kept.take("ann", "upload-7"), "kept");
 });
 
 it("bounds snapshot reads, rejects size changes and closes the reader on every path", async () => {
@@ -376,6 +400,30 @@ it("exposes rcarmo__editor__open in Code Mode and opens workspace files cleanly"
 				const result = await editor.saveFile(current, call);
 				assert.equal(result.ok, true);
 				assert.equal(await readFile(path, "utf8"), "local draft");
+
+				// Pi Roam closes the connection on a message over 1 MiB, so longer saves travel in parts.
+				let revision = result.sha256;
+				for (const content of ["line of text\n".repeat(150_000), "\u{1F680}é\n".repeat(260_000)]) {
+					assert.ok(
+						Buffer.byteLength(content) > 1.7 * 1024 * 1024 && Buffer.byteLength(content) <= EDITOR_MAX_BYTES,
+					);
+					const large = await saveInParts(editor, { ...target, content, expectedSha256: revision }, call);
+					assert.equal(large.ok, true);
+					revision = large.sha256;
+					assert.ok((await readFile(path, "utf8")) === content, "a large save arrives whole");
+				}
+				await assert.rejects(
+					saveInParts(editor, { ...target, content: "é".repeat(1_100_000), expectedSha256: revision }, call),
+					/2 MiB/,
+				);
+				await assert.rejects(
+					editor.saveFile(
+						{ ...target, content: "end", upload: "never-sent-upload", expectedSha256: revision },
+						call,
+					),
+					/did not arrive/,
+				);
+				assert.equal(computeContentSha256(await readFile(path, "utf8")), revision, "refused saves change nothing");
 
 				if (process.platform !== "win32" && process.getuid?.() !== 0) {
 					const permissionPath = join(folder, "permissions.txt");

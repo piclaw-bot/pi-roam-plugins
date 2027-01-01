@@ -174,6 +174,7 @@ it("registers FileViewer, toggles Wrap & Vim inline in the toolbar, detects conc
 									size: 24,
 									base64: btoa('<svg viewBox="0 0 10 10"/>'),
 								}),
+								savePart: async () => ({ received: true as const }),
 								saveFile: async ({ path, content, expectedSha256 }) => {
 									if (expectedSha256 !== diskSha) {
 										return {
@@ -391,6 +392,7 @@ it("debounces workspace file typeahead, caches LRU queries, opens selected files
 									size: 0,
 									base64: "",
 								}),
+								savePart: async () => ({ received: true as const }),
 								saveFile: async () => {
 									throw new Error("unused");
 								},
@@ -569,6 +571,7 @@ it("falls back to Read-only mode when machine Use tick is absent and renders Edi
 									size: 0,
 									base64: "",
 								}),
+								savePart: async () => ({ received: true as const }),
 								saveFile: async () => {
 									throw new Error("forbidden");
 								},
@@ -645,6 +648,7 @@ function openEditorPreferences() {
 								readFile: unexpectedFileOperation,
 								resolveMarkdownTarget: unexpectedFileOperation,
 								readMarkdownAsset: unexpectedFileOperation,
+								savePart: async () => ({ received: true as const }),
 								saveFile: unexpectedFileOperation,
 							}),
 							{ admit: () => constant(allow({})) },
@@ -814,6 +818,7 @@ it("switches one buffer between Source and Live preview, with editable propertie
 									size: 28,
 									base64: btoa('<svg viewBox="0 0 20 20"/>'),
 								}),
+								savePart: async () => ({ received: true as const }),
 								saveFile: async () => {
 									throw new Error("unused");
 								},
@@ -1024,6 +1029,7 @@ it("resolves relative workspace links, #anchor headings, and relative embedded i
 										base64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"></svg>'),
 									};
 								},
+								savePart: async () => ({ received: true as const }),
 								saveFile: async () => {
 									throw new Error("unused");
 								},
@@ -1265,6 +1271,7 @@ async function openMarkdownEditor(initial: string, writable = true, filesNavigat
 									size: 0,
 									base64: "",
 								}),
+								savePart: async () => ({ received: true as const }),
 								saveFile: async ({ path, content, expectedSha256, expectedMtimeMs }) => {
 									assert.equal(writable, true);
 									assert.equal(path, spot.path);
@@ -1899,6 +1906,7 @@ for (const surface of ["Files", "Editor"])
 										kind: "file" as const,
 									}),
 									readMarkdownAsset: unused,
+									savePart: async () => ({ received: true as const }),
 									saveFile: unused,
 									readFile: async () => ({
 										machine: testMachine,
@@ -2108,6 +2116,7 @@ it("binds identical Files paths to their own machine and workspace, never to a s
 							() => ({
 								findFiles: unused,
 								resolveMarkdownTarget: unused,
+								savePart: async () => ({ received: true as const }),
 								saveFile: unused,
 								readMarkdownAsset: unused,
 								readFile: async ({ workspace, machine, path }) => {
