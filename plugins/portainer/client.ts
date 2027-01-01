@@ -2,6 +2,8 @@
 // Executes exclusively on the Pi Roam server via `node:http` / `node:https` so API keys never enter
 // worker memory, browser bundles, transcripts, or subprocess command-line arguments.
 
+import { randomUUID } from "node:crypto";
+import { posix } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { invalid, type JsonValue } from "@earendil-works/pi-roam/v1";
@@ -1149,72 +1151,91 @@ function buildContainerComposeService(container: JsonRecord): string {
 	return `${lines.join("\n")}\n`;
 }
 
-/** Docker reports `/data` for a mount that was asked for as `/data/`. */
-function mountPath(path: string): string {
-	return path.replace(/\/+$/, "");
+/** Docker cleans POSIX mount targets before listing the resolved mounts. */
+function upgradeMountTarget(value: unknown): string {
+	if (typeof value !== "string" || !value.startsWith("/") || value.includes(":")) throw unresolvedUpgradeMounts();
+	return posix.normalize(value).replace(/\/+$/, "") || "/";
 }
 
-/**
- * The original host settings, which already hold every bind and mount someone asked for, options included. Docker lists
- * anonymous volumes only among the container's mounts, so those are added. Repeating the others would be refused as a
- * duplicate mount point.
- */
-function buildUpgradeMountConfig(container: JsonRecord): JsonRecord {
-	const hostConfig = { ...asObjectRecord(container.HostConfig) };
-	// Volumes taken from another container come with `VolumesFrom`.
-	if (asStringArray(hostConfig.VolumesFrom).length > 0) return hostConfig;
-
-	const binds = asStringArray(hostConfig.Binds).map((bind) => `${bind.replace(/\/+(?=:|$)/g, "")}:`);
-	const requested = Array.isArray(hostConfig.Mounts) ? hostConfig.Mounts : [];
-	const targets = new Set(requested.map((mount) => mountPath(String(asObjectRecord(mount).Target ?? ""))));
-	const anonymous: JsonRecord[] = [];
-	for (const rawMount of Array.isArray(container.Mounts) ? container.Mounts : []) {
-		const mount = asObjectRecord(rawMount);
-		const name = typeof mount.Name === "string" ? mount.Name : "";
-		const destination = typeof mount.Destination === "string" ? mountPath(mount.Destination) : "";
-		if (mount.Type !== "volume" || !name || !destination) continue;
-		if (targets.has(destination) || binds.some((bind) => bind.includes(`:${destination}:`))) continue;
-		anonymous.push({
-			Type: "volume",
-			Source: name,
-			Target: destination,
-			...(mount.RW === false ? { ReadOnly: true } : {}),
-		});
-	}
-	if (anonymous.length > 0) hostConfig.Mounts = [...requested, ...anonymous];
-	return hostConfig;
-}
-
-/** The entries of `own` that the image does not set the same way. */
-function withoutInherited(own: unknown, inherited: unknown): JsonRecord {
-	const defaults = asObjectRecord(inherited);
-	return Object.fromEntries(
-		Object.entries(asObjectRecord(own)).filter(
-			([key, value]) => !(Object.hasOwn(defaults, key) && isDeepStrictEqual(defaults[key], value)),
-		),
+function unresolvedUpgradeMounts(): Error {
+	return invalid(
+		"args",
+		"Cannot verify the container's original mounts; no container was stopped. Review the mounts in Portainer.",
 	);
 }
 
-/**
- * A container's own settings, without what it only took from the image it was made from. Docker reports both together;
- * copying all of them would keep the old image's command, variables and labels on top of the new image.
- */
-function ownContainerConfig(config: JsonRecord, imageConfig: JsonRecord): JsonRecord {
-	const own: JsonRecord = { ...config };
-	const inherits = (field: string) => isDeepStrictEqual(config[field] ?? null, imageConfig[field] ?? null);
-	for (const field of ["User", "WorkingDir", "StopSignal", "Healthcheck", "Shell", "OnBuild"]) {
-		if (inherits(field)) delete own[field];
+/** Keep requested options and pin anonymous mount sources to the volumes Docker actually attached. */
+function buildUpgradeMountConfig(container: JsonRecord): JsonRecord {
+	const hostConfig = { ...asObjectRecord(container.HostConfig) };
+	for (const key of ["Binds", "Mounts", "VolumesFrom"]) {
+		if (hostConfig[key] != null && !Array.isArray(hostConfig[key])) throw unresolvedUpgradeMounts();
 	}
-	// The image's command belongs to its entrypoint: with an entrypoint of its own, the container keeps both.
-	if (inherits("Entrypoint")) {
-		delete own.Entrypoint;
-		if (inherits("Cmd")) delete own.Cmd;
+	const inherits = asStringArray(hostConfig.VolumesFrom).length > 0;
+	const mounted = new Map<string, JsonRecord>();
+	for (const raw of Array.isArray(container.Mounts) ? container.Mounts : []) {
+		const mount = asObjectRecord(raw);
+		const target = upgradeMountTarget(mount.Destination);
+		if (mounted.has(target)) throw unresolvedUpgradeMounts();
+		mounted.set(target, mount);
 	}
-	const imageEnv = new Set(asStringArray(imageConfig.Env));
-	own.Env = asStringArray(config.Env).filter((entry) => !imageEnv.has(entry));
-	for (const field of ["Labels", "ExposedPorts", "Volumes"])
-		own[field] = withoutInherited(config[field], imageConfig[field]);
-	return own;
+	const requested = new Set<string>();
+	const claim = (value: unknown): JsonRecord | undefined => {
+		const target = upgradeMountTarget(value);
+		if (requested.has(target)) throw unresolvedUpgradeMounts();
+		requested.add(target);
+		return mounted.get(target);
+	};
+	const volumeName = (mount: JsonRecord | undefined) => {
+		const name = mount?.Name;
+		if (mount?.Type !== "volume" || typeof name !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) {
+			throw unresolvedUpgradeMounts();
+		}
+		return name;
+	};
+	if (Array.isArray(hostConfig.Binds)) {
+		hostConfig.Binds = hostConfig.Binds.map((value: unknown) => {
+			if (typeof value !== "string") throw unresolvedUpgradeMounts();
+			const [first, second, mode, ...rest] = value.split(":");
+			if (!first || rest.length > 0) throw unresolvedUpgradeMounts();
+			if (second?.startsWith("/")) {
+				const mount = claim(second);
+				if (mount?.Type === "volume" && volumeName(mount) !== first) throw unresolvedUpgradeMounts();
+				return value;
+			}
+			if (mode !== undefined || (second !== undefined && !/^[a-zA-Z,]+$/.test(second))) {
+				throw unresolvedUpgradeMounts();
+			}
+			return `${volumeName(claim(first))}:${value}`;
+		});
+	}
+	for (const path of Object.keys(asObjectRecord(hostConfig.Tmpfs))) claim(path);
+	const mounts = (Array.isArray(hostConfig.Mounts) ? hostConfig.Mounts : []).map((raw: unknown) => {
+		const mount = asObjectRecord(raw);
+		const attached = claim(mount.Target);
+		if (mount.Type !== "volume") return mount;
+		const name = volumeName(attached);
+		if (mount.Source === undefined || mount.Source === "") return { ...mount, Source: name };
+		if (mount.Source !== name) throw unresolvedUpgradeMounts();
+		return mount;
+	});
+	for (const [target, mount] of [...mounted].sort(([a], [b]) => a.localeCompare(b))) {
+		if (requested.has(target)) continue;
+		// This can be inherited or anonymous. Do not create a competing mount. Verify the replacement before start.
+		if (inherits) continue;
+		// A non-volume without a corresponding request cannot be recreated with its original options.
+		mounts.push({
+			Type: "volume",
+			Source: volumeName(mount),
+			Target: target,
+			...(mount.RW === false ? { ReadOnly: true } : {}),
+		});
+	}
+	// A declared volume with no observed source could otherwise become a new empty volume.
+	for (const path of Object.keys(asObjectRecord(asObjectRecord(container.Config).Volumes))) {
+		if (!mounted.has(upgradeMountTarget(path))) throw unresolvedUpgradeMounts();
+	}
+	if (mounts.length > 0) hostConfig.Mounts = mounts;
+	return hostConfig;
 }
 
 const UPGRADE_POLL_MS = 1_000;
@@ -1261,24 +1282,77 @@ function buildUpgradeNetworkingConfig(container: JsonRecord): JsonRecord | undef
 	return Object.keys(endpointsConfig).length > 0 ? { EndpointsConfig: endpointsConfig } : undefined;
 }
 
-function buildContainerCreateSpec(
-	container: JsonRecord,
-	imageConfig: JsonRecord | null,
-	targetImage: string,
-): { name: string; body: JsonRecord } {
-	const config = asObjectRecord(container.Config);
-	const rawName = typeof container.Name === "string" ? normalizeContainerName(container.Name) : "";
-	const name =
-		rawName || normalizeContainerName(typeof config.Hostname === "string" ? config.Hostname : "") || "container";
+function buildContainerCreateSpec(container: JsonRecord, targetImage: string): JsonRecord {
 	const hostConfig = buildUpgradeMountConfig(container);
-	const body: JsonRecord = {
-		...(imageConfig ? ownContainerConfig(config, imageConfig) : config),
-		Image: targetImage,
-	};
+	const body: JsonRecord = { ...asObjectRecord(container.Config), Image: targetImage };
 	if (Object.keys(hostConfig).length > 0) body.HostConfig = hostConfig;
 	const networkingConfig = buildUpgradeNetworkingConfig(container);
 	if (networkingConfig) body.NetworkingConfig = networkingConfig;
-	return { name, body };
+	return body;
+}
+
+/** Lock both identities: a second call may resolve the replacement under the original name mid-upgrade. */
+const upgrading = new Set<string>();
+
+function upgradeName(inspected: JsonRecord): string | undefined {
+	const name = typeof inspected.Name === "string" ? normalizeContainerName(inspected.Name) : "";
+	return /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name) ? name : undefined;
+}
+
+function upgradeState(inspected: JsonRecord): "running" | "stopped" | "restarting" | "unknown" {
+	const state = asObjectRecord(inspected.State);
+	if (state.Paused !== false) return "unknown";
+	if (state.Restarting === true || state.Status === "restarting") return "restarting";
+	if (state.Restarting !== false) return "unknown";
+	if (state.Running === true && state.Status === "running") return "running";
+	if (state.Running === false && ["created", "exited", "dead"].includes(String(state.Status))) return "stopped";
+	return "unknown";
+}
+
+function replacementFailure(inspected: JsonRecord): string | undefined {
+	const runtime = upgradeState(inspected);
+	const health = asObjectRecord(asObjectRecord(inspected.State).Health).Status;
+	const restarts = inspected.RestartCount;
+	if (runtime === "restarting" || (runtime === "running" && typeof restarts === "number" && restarts > 0)) {
+		return "The replacement keeps restarting.";
+	}
+	if (runtime === "stopped") return "The replacement was not running after start.";
+	if (runtime === "running" && health === "unhealthy") return "The replacement failed its health check.";
+}
+
+function upgradeRuntime(inspected: JsonRecord): unknown {
+	const { StartedAt, FinishedAt, Status } = asObjectRecord(inspected.State);
+	return [upgradeState(inspected), StartedAt, FinishedAt, Status, inspected.RestartCount];
+}
+
+function noHealthCheck(check: unknown): boolean {
+	const test = asStringArray(asObjectRecord(check).Test);
+	return check == null || test[0] === "NONE";
+}
+
+/** Compare the mounted sources and access mode, not the path Docker uses for its volume storage. */
+function sameUpgradeMounts(previous: JsonRecord, replacement: JsonRecord): boolean {
+	const list = (inspect: JsonRecord) => {
+		if (!Array.isArray(inspect.Mounts)) return undefined;
+		const mounts = new Map<string, readonly unknown[]>();
+		for (const raw of inspect.Mounts) {
+			const mount = asObjectRecord(raw);
+			const target = upgradeMountTarget(mount.Destination);
+			const source = mount.Type === "volume" ? mount.Name : mount.Source;
+			if (
+				mounts.has(target) ||
+				typeof mount.Type !== "string" ||
+				typeof mount.RW !== "boolean" ||
+				(mount.Type === "volume" && (typeof source !== "string" || !source))
+			)
+				return undefined;
+			mounts.set(target, [mount.Type, source, mount.RW, mount.Propagation]);
+		}
+		return mounts;
+	};
+	const before = list(previous);
+	const after = list(replacement);
+	return !!before && !!after && [...before].every(([target, mount]) => isDeepStrictEqual(after.get(target), mount));
 }
 
 function splitDockerImageReference(image: string): { readonly fromImage: string; readonly tag?: string } {
@@ -1317,6 +1391,7 @@ export class PortainerClient {
 				readonly transport?: PortainerHttpTransport;
 				readonly timeoutMs?: number;
 				readonly upgradePollMs?: number;
+				readonly upgradeNow?: () => number;
 		  }
 		| undefined;
 
@@ -1328,6 +1403,7 @@ export class PortainerClient {
 			readonly timeoutMs?: number;
 			/** The pause between looks at an upgraded container; only tests shorten it. */
 			readonly upgradePollMs?: number;
+			readonly upgradeNow?: () => number;
 		},
 	) {
 		this.#config = config;
@@ -1337,14 +1413,12 @@ export class PortainerClient {
 	async #request(
 		req: PortainerApiRequestInput,
 		purpose?: Exclude<ResponsePurpose, "public-response">,
+		signal = this.#options?.signal,
 	): Promise<InternalPortainerResponse> {
 		return requestPortainerApiInternal(
 			this.#config,
-			{
-				...req,
-				timeoutMs: req.timeoutMs ?? this.#options?.timeoutMs,
-			},
-			this.#options,
+			{ ...req, timeoutMs: req.timeoutMs ?? this.#options?.timeoutMs },
+			{ ...this.#options, signal },
 			purpose,
 		);
 	}
@@ -1504,13 +1578,26 @@ export class PortainerClient {
 		return Array.isArray(res.body) ? (res.body as JsonRecord[]) : [];
 	}
 
-	async inspectContainer(endpointId: number, containerId: string): Promise<JsonRecord> {
+	async inspectContainer(
+		endpointId: number,
+		containerId: string,
+		budget?: { readonly signal: AbortSignal; readonly remainingMs: () => number },
+	): Promise<JsonRecord> {
 		const res = await this.#request(
 			{
 				method: "GET",
 				path: `/api/endpoints/${endpointId}/docker/containers/${encodeURIComponent(containerId)}/json`,
+				...(budget
+					? {
+							timeoutMs: Math.min(
+								budget.remainingMs(),
+								this.#options?.timeoutMs ?? DEFAULT_PORTAINER_REQUEST_TIMEOUT_MS,
+							),
+						}
+					: {}),
 			},
 			"container-inspect",
+			budget?.signal,
 		);
 		return asObjectRecord(res.body);
 	}
@@ -1757,45 +1844,82 @@ export class PortainerClient {
 		return null;
 	}
 
-	/** The settings baked into the image a container was made from, or `null` if the image is gone. */
-	async #imageConfig(endpointId: number, imageId: string): Promise<JsonRecord | null> {
-		if (!imageId) return null;
-		try {
-			// An image's `Config` has the container's shape, and its variables are needed as stored to compare them.
-			const res = await this.#request(
-				{
-					method: "GET",
-					path: `/api/endpoints/${endpointId}/docker/images/${encodeURIComponent(imageId)}/json`,
-				},
-				"container-inspect",
-			);
-			return asObjectRecord(asObjectRecord(res.body).Config);
-		} catch (err) {
-			if (err instanceof PortainerRequestError && err.status === 404) return null;
-			throw err;
+	async #inspectUpgradeContainer(
+		endpointId: number,
+		containerId: string,
+		name: string,
+		budget?: { readonly signal: AbortSignal; readonly remainingMs: () => number },
+	): Promise<JsonRecord> {
+		const inspected = await this.inspectContainer(endpointId, containerId, budget);
+		if (inspected.Id !== containerId || upgradeName(inspected) !== name) {
+			throw new Error("Could not verify the expected container ID and name.");
 		}
+		return inspected;
 	}
 
-	/**
-	 * Watches a started replacement until it proves itself: a health check has to pass, anything else has to stay up for
-	 * a few seconds. Throws if it stops, restarts or turns unhealthy. Answers `starting` if the longest wait ends first.
-	 */
-	async #replacementHealth(endpointId: number, containerId: string): Promise<"healthy" | "running" | "starting"> {
-		for (let waitedSec = 0; ; waitedSec += 1) {
-			const replacement = await this.inspectContainer(endpointId, containerId);
-			const state = asObjectRecord(replacement.State);
-			const restarts = typeof replacement.RestartCount === "number" ? replacement.RestartCount : 0;
-			if (state.Running !== true) throw new Error("The replacement was not running after start.");
-			if (state.Restarting === true || restarts > 0) throw new Error("The replacement keeps restarting.");
-			const health = asObjectRecord(state.Health).Status;
-			if (health === "unhealthy") throw new Error("The replacement failed its health check.");
-			if (health === "healthy") return "healthy";
-			if (health === "starting") {
-				if (waitedSec >= healthWaitSec(asObjectRecord(replacement.Config).Healthcheck)) return "starting";
-			} else if (waitedSec >= UPGRADE_SETTLE_SEC) {
-				return "running";
+	async #replacementHealth(
+		endpointId: number,
+		id: string,
+		name: string,
+		check: unknown,
+	): Promise<
+		| { readonly status: "healthy" | "running" | "starting" | "unknown" }
+		| { readonly status: "failed"; readonly reason: string }
+	> {
+		const budget = outboundLifetime(this.#options?.signal, {
+			ms: (noHealthCheck(check) ? 15 : healthWaitSec(check)) * 1000,
+			message: "Replacement health verification timed out.",
+			...(this.#options?.upgradeNow ? { now: this.#options.upgradeNow } : {}),
+		});
+		let runningSince: { at: number; startedAt: string } | undefined;
+		let pending: "starting" | "unknown" = "unknown";
+		try {
+			for (;;) {
+				budget.check();
+				let replacement: JsonRecord | undefined;
+				try {
+					replacement = await this.#inspectUpgradeContainer(endpointId, id, name, budget);
+					budget.check();
+				} catch (error) {
+					budget.check();
+					if (!(error instanceof PortainerRequestError && error.retriable)) throw error;
+					pending = "unknown";
+				}
+				if (replacement) {
+					const runtime = upgradeState(replacement);
+					const state = asObjectRecord(replacement.State);
+					const health = asObjectRecord(state.Health).Status;
+					const restarts = replacement.RestartCount;
+					const failure = replacementFailure(replacement);
+					if (failure) return { status: "failed", reason: failure };
+					if (runtime === "running" && restarts === 0) {
+						if (health === "healthy") return { status: "healthy" };
+						if (
+							state.Health == null &&
+							noHealthCheck(check) &&
+							noHealthCheck(asObjectRecord(replacement.Config).Healthcheck) &&
+							typeof state.StartedAt === "string" &&
+							Number.isFinite(Date.parse(state.StartedAt))
+						) {
+							if (runningSince?.startedAt !== state.StartedAt)
+								runningSince = { at: budget.now(), startedAt: state.StartedAt };
+							if (budget.now() - runningSince.at >= UPGRADE_SETTLE_SEC * 1000) return { status: "running" };
+						} else runningSince = undefined;
+						pending = health === "starting" ? "starting" : "unknown";
+					} else {
+						runningSince = undefined;
+						pending = "unknown";
+					}
+				} else runningSince = undefined;
+				await delay(Math.min(this.#options?.upgradePollMs ?? UPGRADE_POLL_MS, budget.remainingMs()), undefined, {
+					signal: budget.signal,
+				});
 			}
-			await delay(this.#options?.upgradePollMs ?? UPGRADE_POLL_MS, undefined, { signal: this.#options?.signal });
+		} catch (error) {
+			if (budget.deadlineExceeded() && !this.#options?.signal?.aborted) return { status: pending };
+			throw error;
+		} finally {
+			budget.close();
 		}
 	}
 
@@ -1811,134 +1935,197 @@ export class PortainerClient {
 	): Promise<JsonRecord> {
 		const container = await this.resolveContainer(endpointId, input);
 		const oldId = typeof container.Id === "string" ? container.Id : "";
-		if (!oldId) throw new Error(`Container on environment ${endpointId} has no ID.`);
-
-		const composeProject = extractComposeLabelStack(container);
-		if (composeProject) {
-			throw invalid("args", `Container belongs to Compose stack ${composeProject}; use stack.pull_and_update.`);
+		if (!oldId || (input.container_id && !oldId.startsWith(input.container_id.trim()))) {
+			throw invalid("args", "The original container has no verified ID for this request.");
 		}
-
+		if (extractComposeLabelStack(container)) {
+			throw invalid("args", "This container belongs to a Compose stack; use stack.pull_and_update instead.");
+		}
 		const inspected = await this.inspectContainer(endpointId, oldId);
-		const currentName = normalizeContainerName(
-			typeof inspected.Name === "string" ? inspected.Name : (asStringArray(container.Names)[0] ?? oldId),
-		);
-		const labels = asObjectRecord(asObjectRecord(inspected.Config).Labels);
-		const stackName =
-			labels["com.docker.swarm.service.name"] ||
-			(await this.resolveContainerStack(endpointId, container, inspected));
-		if (stackName) {
-			throw invalid(
-				"args",
-				`Container ${currentName} belongs to Compose stack ${stackName}; use stack.pull_and_update or stack.update instead.`,
-			);
+		const currentName = upgradeName(inspected);
+		if (
+			!currentName ||
+			inspected.Id !== oldId ||
+			(input.name && normalizeContainerName(input.name) !== currentName)
+		) {
+			throw invalid("args", "Could not verify the original container ID and name. Refresh before retrying.");
 		}
-
-		if (asObjectRecord(inspected.HostConfig).AutoRemove === true) {
-			throw invalid("args", "Cannot upgrade an auto-remove container without destroying the rollback target.");
-		}
-		const wasRunning =
-			typeof asObjectRecord(inspected.State).Running === "boolean"
-				? asObjectRecord(inspected.State).Running === true
-				: container.State === "running";
-		const currentImage =
-			typeof asObjectRecord(inspected.Config).Image === "string"
-				? String(asObjectRecord(inspected.Config).Image)
-				: String(container.Image ?? "");
-		const targetImage = requireText(input.image ?? currentImage, "image", "container.upgrade");
-		const currentImageConfig = await this.#imageConfig(
-			endpointId,
-			typeof inspected.Image === "string" ? inspected.Image : "",
-		);
-		const pullOutput = await this.pullImage(endpointId, targetImage);
-
-		const backupName = `${currentName}-backup-${Date.now().toString(36)}`;
-		let stoppedOld = false;
-		let renamedOld = false;
-		const rollbackFailures: string[] = [];
-
+		const address = [normalizePortainerBaseUrl(this.#config.baseUrl), endpointId];
+		const locks = [JSON.stringify([...address, "id", oldId]), JSON.stringify([...address, "name", currentName])];
+		if (locks.some((key) => upgrading.has(key)))
+			throw invalid("args", "An upgrade of this container is already in progress.");
+		for (const key of locks) upgrading.add(key);
 		try {
-			if (wasRunning) {
-				await this.stopContainer(endpointId, oldId, input.timeout_sec);
-				stoppedOld = true;
+			const labels = asObjectRecord(asObjectRecord(inspected.Config).Labels);
+			if (
+				Object.hasOwn(labels, "com.docker.swarm.service.name") ||
+				(await this.resolveContainerStack(endpointId, container, inspected))
+			) {
+				throw invalid("args", "This container belongs to a stack; use stack.pull_and_update instead.");
 			}
-			await this.renameContainer(endpointId, oldId, backupName);
-			renamedOld = true;
+			if (asObjectRecord(inspected.HostConfig).AutoRemove === true) {
+				throw invalid("args", "Cannot upgrade an auto-remove container without destroying the rollback target.");
+			}
+			const originalState = upgradeState(inspected);
+			if (originalState !== "running" && originalState !== "stopped") {
+				throw invalid("args", "Cannot upgrade a paused, restarting or unverified original container.");
+			}
+			const wasRunning = originalState === "running";
+			const image = asObjectRecord(inspected.Config).Image;
+			const currentImage = requireText(
+				typeof image === "string" ? image : undefined,
+				"current image",
+				"container.upgrade",
+			);
+			const targetImage = requireText(input.image ?? currentImage, "image", "container.upgrade");
+			const body = buildContainerCreateSpec(inspected, targetImage);
+			if (!sameUpgradeMounts(inspected, inspected)) throw unresolvedUpgradeMounts();
+			if (Buffer.byteLength(JSON.stringify(body)) > MAX_PORTAINER_BODY_BYTES) {
+				throw invalid(
+					"args",
+					"The replacement configuration exceeds the request size limit. No container was stopped.",
+				);
+			}
+			await this.pullImage(endpointId, targetImage);
 
-			const createSpec = buildContainerCreateSpec(inspected, currentImageConfig, targetImage);
-			const created = await this.createContainer(endpointId, currentName, createSpec.body);
-			const newId = typeof created.Id === "string" ? created.Id : "";
-			if (!newId) {
-				throw new Error(`Portainer did not return a new container ID for ${currentName}.`);
+			const now = await this.#inspectUpgradeContainer(endpointId, oldId, currentName);
+			if (
+				!isDeepStrictEqual(upgradeRuntime(inspected), upgradeRuntime(now)) ||
+				now.Image !== inspected.Image ||
+				!isDeepStrictEqual(now.Config, inspected.Config) ||
+				!isDeepStrictEqual(now.HostConfig, inspected.HostConfig) ||
+				!sameUpgradeMounts(inspected, now) ||
+				!sameUpgradeMounts(now, inspected) ||
+				!isDeepStrictEqual(body, buildContainerCreateSpec(now, targetImage))
+			) {
+				throw invalid("args", "The original container changed during the image pull. No container was stopped.");
 			}
 
-			let health: "healthy" | "running" | "starting" | null = null;
-			try {
-				if (wasRunning) {
-					await this.startContainer(endpointId, newId);
-					health = await this.#replacementHealth(endpointId, newId);
-				}
-			} catch (startErr) {
-				try {
-					await this.deleteContainer(endpointId, newId, true, false);
-				} catch {
-					rollbackFailures.push("could not remove the replacement");
-				}
-				throw startErr;
-			}
-
-			let previousContainerDeleted = true;
-			let previousContainerDeleteError: string | null = null;
-			try {
-				if (health === "starting") {
-					throw new Error(
-						`The replacement's health check has not passed yet. The stopped original was kept as ${backupName}.`,
-					);
-				}
-				await this.deleteContainer(endpointId, oldId, input.force === true);
-			} catch (delErr) {
-				previousContainerDeleted = false;
-				previousContainerDeleteError = delErr instanceof Error ? delErr.message : String(delErr);
-			}
-
-			return {
-				ok: true,
+			const backupName = `${currentName}-backup-${randomUUID()}`;
+			let stage = "stop_original";
+			let newId: string | undefined;
+			let health: "healthy" | "running" | "starting" | "unknown" | undefined;
+			const outcome = (status: "upgraded" | "stopped" | "rolled_back" | "needs_review", detail?: string) => ({
+				ok: status === "upgraded" || status === "stopped",
+				outcome: status,
+				stage,
 				endpoint_id: endpointId,
 				name: currentName,
 				old_id: oldId,
-				new_id: newId,
+				...(newId ? { new_id: newId } : {}),
 				current_image: currentImage,
 				target_image: targetImage,
-				pull_output: pullOutput,
 				backup_name: backupName,
 				...(health ? { health } : {}),
-				previous_container_deleted: previousContainerDeleted,
-				...(previousContainerDeleteError ? { previous_container_delete_error: previousContainerDeleteError } : {}),
+				previous_container_deleted: status === "upgraded",
+				...(detail ? { detail } : {}),
+			});
+			const stoppedBackup = async () => {
+				const backup = await this.#inspectUpgradeContainer(endpointId, oldId, backupName);
+				if (upgradeState(backup) !== "stopped") throw new Error("The original backup is not verified stopped.");
 			};
-		} catch (err) {
-			if (renamedOld) {
-				try {
-					await this.renameContainer(endpointId, oldId, currentName);
-				} catch {
-					rollbackFailures.push("could not restore the original name");
+			const rollback = async (
+				replacementId: string,
+				reason: string,
+				stillFailed: (current: JsonRecord) => boolean,
+			) => {
+				stage = "verify_rollback_targets";
+				await stoppedBackup();
+				let replacement = await this.#inspectUpgradeContainer(endpointId, replacementId, currentName);
+				if (!stillFailed(replacement))
+					throw new Error("Could not confirm the replacement is still in the expected failed state.");
+				const state = upgradeState(replacement);
+				if (state === "running" || state === "restarting") {
+					stage = "stop_replacement";
+					await this.stopContainer(endpointId, replacementId, input.timeout_sec);
+					replacement = await this.#inspectUpgradeContainer(endpointId, replacementId, currentName);
 				}
-			}
-			if (stoppedOld) {
+				if (upgradeState(replacement) !== "stopped") throw new Error("The replacement is not verified stopped.");
+				stage = "remove_replacement";
+				await this.deleteContainer(endpointId, replacementId, false, false);
 				try {
+					await this.inspectContainer(endpointId, replacementId);
+					throw new Error("The replacement still exists.");
+				} catch (error) {
+					if (!(error instanceof PortainerRequestError && error.status === 404)) throw error;
+				}
+				stage = "restore_original_name";
+				await stoppedBackup();
+				await this.renameContainer(endpointId, oldId, currentName);
+				const renamed = await this.#inspectUpgradeContainer(endpointId, oldId, currentName);
+				if (upgradeState(renamed) !== "stopped") throw new Error("The original is not verified stopped.");
+				if (wasRunning) {
+					stage = "restart_original";
 					await this.startContainer(endpointId, oldId);
-				} catch {
-					rollbackFailures.push("could not restart the original container");
+					if (upgradeState(await this.#inspectUpgradeContainer(endpointId, oldId, currentName)) !== "running") {
+						throw new Error("Could not verify that the original restarted.");
+					}
 				}
+				return outcome("rolled_back", reason);
+			};
+			try {
+				if (wasRunning) await this.stopContainer(endpointId, oldId, input.timeout_sec);
+				const stopped = await this.#inspectUpgradeContainer(endpointId, oldId, currentName);
+				if (upgradeState(stopped) !== "stopped") throw new Error("The original is not verified stopped.");
+				stage = "name_backup";
+				await this.renameContainer(endpointId, oldId, backupName);
+				await stoppedBackup();
+
+				stage = "create_replacement";
+				const created = await this.createContainer(endpointId, currentName, body);
+				if (
+					typeof created.Id !== "string" ||
+					!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(created.Id) ||
+					created.Id === oldId
+				) {
+					throw new Error("Docker did not acknowledge a distinct replacement ID.");
+				}
+				const replacementId = created.Id;
+				stage = "verify_replacement";
+				const replacement = await this.#inspectUpgradeContainer(endpointId, replacementId, currentName);
+				newId = replacementId;
+				if (upgradeState(replacement) !== "stopped" || asObjectRecord(replacement.Config).Image !== targetImage) {
+					throw new Error("Could not verify the stopped replacement and its image.");
+				}
+				if (!sameUpgradeMounts(inspected, replacement)) {
+					return await rollback(
+						newId,
+						"The replacement did not mount the original sources; it was not started.",
+						(fresh) => upgradeState(fresh) === "stopped" && !sameUpgradeMounts(inspected, fresh),
+					);
+				}
+				if (!wasRunning) return outcome("stopped", "The replacement and original backup were left stopped.");
+
+				stage = "start_replacement";
+				await this.startContainer(endpointId, newId);
+				stage = "check_replacement_health";
+				const verified = await this.#replacementHealth(
+					endpointId,
+					newId,
+					currentName,
+					asObjectRecord(replacement.Config).Healthcheck,
+				);
+				if (verified.status === "failed") {
+					return await rollback(newId, verified.reason, (fresh) => replacementFailure(fresh) === verified.reason);
+				}
+				health = verified.status;
+				if (health === "starting" || health === "unknown") {
+					return outcome("needs_review", "Replacement health was not verified. No container was removed.");
+				}
+				stage = "remove_backup";
+				await stoppedBackup();
+				await this.deleteContainer(endpointId, oldId, false, false);
+				return outcome("upgraded");
+			} catch {
+				// Do not infer whether a failed or cancelled write took effect, and do not continue under another authority.
+				this.#options?.signal?.throwIfAborted();
+				return outcome(
+					"needs_review",
+					"Could not verify this stage. Automatic actions stopped; inspect the exact containers before retrying.",
+				);
 			}
-			const reason = err instanceof Error ? err.message : "request failed";
-			const rollback =
-				rollbackFailures.length > 0
-					? ` Rollback incomplete (${rollbackFailures.join("; ")}). Inspect original container ${oldId} (backup name ${backupName}).`
-					: renamedOld || stoppedOld
-						? " Original container restored."
-						: " Check container state before retrying.";
-			throw new Error(
-				`Failed to upgrade container ${currentName} on environment ${endpointId}: ${reason}${rollback}`,
-			);
+		} finally {
+			for (const key of locks) upgrading.delete(key);
 		}
 	}
 
@@ -1954,8 +2141,10 @@ export class PortainerClient {
 		const results: JsonRecord[] = [];
 		let upgraded = 0;
 		let failed = 0;
+		let pending = 0;
+		let stopped = 0;
 
-		for (const rawName of input.names) {
+		for (const rawName of new Set(input.names.map(normalizeContainerName))) {
 			const name = normalizeContainerName(rawName);
 			if (!name) continue;
 			try {
@@ -1965,11 +2154,17 @@ export class PortainerClient {
 					...(input.timeout_sec !== undefined ? { timeout_sec: input.timeout_sec } : {}),
 					...(input.force !== undefined ? { force: input.force } : {}),
 				});
-				upgraded += 1;
-				results.push({ ...result, name, ok: true });
+				results.push({ ...result, name });
+				if (result.outcome === "upgraded") upgraded += 1;
+				else if (result.outcome === "stopped") stopped += 1;
+				else if (result.outcome === "needs_review") {
+					pending += 1;
+					break;
+				} else failed += 1;
 			} catch (err) {
+				this.#options?.signal?.throwIfAborted();
 				failed += 1;
-				results.push({ name, ok: false, error: err instanceof Error ? err.message : String(err) });
+				results.push({ name, ok: false, error: err instanceof Error ? err.message : "Upgrade refused." });
 			}
 		}
 
@@ -1978,7 +2173,9 @@ export class PortainerClient {
 			total: results.length,
 			upgraded,
 			failed,
-			ok: failed === 0,
+			pending,
+			stopped,
+			ok: failed === 0 && pending === 0,
 			results,
 		};
 	}
@@ -2204,10 +2401,10 @@ export async function runPortainerWorkflow(
 	});
 
 	const redact = makeSecretRedactor(config);
-	const finish = (result: unknown, endpointId?: number): PortainerWorkflowResult => ({
+	const finish = (result: unknown, endpointId?: number, summary?: string): PortainerWorkflowResult => ({
 		workflow,
 		...(endpointId !== undefined ? { endpointId } : {}),
-		summary: formatWorkflowSummary(workflow, endpointId),
+		summary: summary ?? formatWorkflowSummary(workflow, endpointId),
 		result: redactJson(publicEnvironmentView((result ?? null) as JsonValue), redact),
 	});
 
@@ -2407,33 +2604,40 @@ export async function runPortainerWorkflow(
 
 		case "container.upgrade": {
 			const endpointId = requirePositiveInt(call.endpoint_id, "endpoint_id", workflow);
-			return finish(
-				await client.upgradeContainer(endpointId, {
-					...(call.container_id !== undefined ? { container_id: call.container_id } : {}),
-					...(call.name !== undefined ? { name: call.name } : {}),
-					...(call.image !== undefined ? { image: call.image } : {}),
-					...(call.timeout_sec !== undefined ? { timeout_sec: call.timeout_sec } : {}),
-					...(call.force !== undefined ? { force: call.force } : {}),
-				}),
-				endpointId,
-			);
+			const result = await client.upgradeContainer(endpointId, {
+				...(call.container_id !== undefined ? { container_id: call.container_id } : {}),
+				...(call.name !== undefined ? { name: call.name } : {}),
+				...(call.image !== undefined ? { image: call.image } : {}),
+				...(call.timeout_sec !== undefined ? { timeout_sec: call.timeout_sec } : {}),
+				...(call.force !== undefined ? { force: call.force } : {}),
+			});
+			const summary =
+				result.outcome === "needs_review"
+					? "Upgrade needs review. Inspect the exact containers before retrying."
+					: result.outcome === "rolled_back"
+						? "Upgrade failed; the original container was restored."
+						: result.outcome === "stopped"
+							? "Replacement left stopped; original backup retained."
+							: undefined;
+			return finish(result, endpointId, summary);
 		}
 
 		case "container.upgrade_many": {
 			const endpointId = requirePositiveInt(call.endpoint_id, "endpoint_id", workflow);
-			const names = (call.names ?? []).map((n) => normalizeContainerName(n)).filter(Boolean);
-			if (names.length === 0) {
-				throw invalid("args", `Workflow ${workflow} requires non-empty \`names\`.`);
-			}
-			return finish(
-				await client.upgradeManyContainers(endpointId, {
-					names,
-					...(call.image !== undefined ? { image: call.image } : {}),
-					...(call.timeout_sec !== undefined ? { timeout_sec: call.timeout_sec } : {}),
-					...(call.force !== undefined ? { force: call.force } : {}),
-				}),
-				endpointId,
-			);
+			const names = (call.names ?? []).map(normalizeContainerName).filter(Boolean);
+			if (names.length === 0) throw invalid("args", `Workflow ${workflow} requires non-empty \`names\`.`);
+			const result = await client.upgradeManyContainers(endpointId, {
+				names,
+				...(call.image !== undefined ? { image: call.image } : {}),
+				...(call.timeout_sec !== undefined ? { timeout_sec: call.timeout_sec } : {}),
+				...(call.force !== undefined ? { force: call.force } : {}),
+			});
+			const summary = result.pending
+				? "Batch paused for upgrade review. Remaining containers were not attempted."
+				: result.failed || result.stopped
+					? "Review individual upgrade outcomes."
+					: undefined;
+			return finish(result, endpointId, summary);
 		}
 
 		case "container.delete": {

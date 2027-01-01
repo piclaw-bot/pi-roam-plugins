@@ -2,9 +2,8 @@
 
 ## [1.2.4] - 2027-01-01
 
-- `container.upgrade` runs the new image’s own command, variables and labels. It used to copy the old image’s defaults onto the new container.
-- Upgrade containers with named volumes or `--mount` binds, which failed with a duplicate mount point. Mount options are kept.
-- Remove the original container only after the replacement passes its health check, or stays up for five seconds without one. Otherwise restore the original.
+- Standalone upgrades copy the inspected container settings and verify existing mount sources before starting the replacement.
+- Keep the original when readiness cannot be verified or a response is lost. Roll back confirmed failures without forcing removal or deleting volumes.
 
 ## [1.2.3] - 2027-01-01
 
