@@ -78,7 +78,20 @@ export const EDITOR_MAX_BYTES = 2 * 1024 * 1024;
  * a character can take six bytes as JSON.
  */
 export const EDITOR_SAVE_PART_CHARS = 128 * 1024;
-const SaveUploadId = str({ min: 16, max: 64 });
+const MAX_STAGED_PARTS = Math.ceil(EDITOR_MAX_BYTES / (EDITOR_SAVE_PART_CHARS - 1)) - 1;
+const SaveUploadSchema = obj({
+	id: str({ min: 16, max: 64 }),
+	parts: int({ min: 1, max: MAX_STAGED_PARTS }),
+});
+export type EditorSaveUpload = Static<typeof SaveUploadSchema>;
+const saveTarget = {
+	workspace: WorkspaceId,
+	machine: MachineId,
+	path: str({ min: 1, max: 4096 }),
+	expectedSha256: str({ min: 16, max: 64 }),
+};
+const SaveTargetSchema = obj(saveTarget);
+export type EditorSaveTarget = Static<typeof SaveTargetSchema>;
 
 /** Maximum relative Markdown image size read into a Blob URL (16 MiB). */
 export const EDITOR_MAX_IMAGE_BYTES = 16 * 1024 * 1024;
@@ -347,20 +360,22 @@ export const EditorService = editorPlugin.remote("service", {
 			}),
 			EditorMarkdownAssetSchema,
 		),
-		// Text ahead of a save that is too long for one call; `saveFile` with the same `upload` writes it.
+		// Staging does not access the file. Only finalization checks admission and writes it.
 		savePart: method(
-			obj({ upload: SaveUploadId, index: int({ min: 0, max: 64 }), text: str({ max: EDITOR_SAVE_PART_CHARS }) }),
+			obj({
+				...saveTarget,
+				upload: SaveUploadSchema,
+				index: int({ min: 0, max: MAX_STAGED_PARTS - 1 }),
+				text: str({ min: 1, max: EDITOR_SAVE_PART_CHARS }),
+			}),
 			obj({ received: lit(true) }),
 		),
 		saveFile: method(
 			obj({
-				workspace: WorkspaceId,
-				machine: MachineId,
-				path: str({ min: 1, max: 4096 }),
-				/** The whole text, or its end when earlier parts were sent as `upload`. */
+				...saveTarget,
+				/** The whole text, or its bounded tail when earlier parts were staged. */
 				content: str({ max: EDITOR_MAX_BYTES }),
-				upload: opt(SaveUploadId),
-				expectedSha256: str({ min: 16, max: 64 }),
+				upload: opt(SaveUploadSchema),
 				expectedMtimeMs: opt(num()),
 				// Legacy callers may send force; a save still checks expectedSha256.
 				force: opt(bool()),

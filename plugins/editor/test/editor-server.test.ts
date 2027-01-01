@@ -84,16 +84,69 @@ it("keeps the parts of a long save in order, whole characters and apart by calle
 	assert.deepEqual(savePartsOf(""), [""]);
 
 	const kept = new SaveParts();
-	kept.add("ann", "upload-1", 0, "one ");
-	kept.add("ann", "upload-1", 1, "two");
-	assert.throws(() => kept.take("bob", "upload-1"), /did not arrive/, "another caller cannot take them");
-	assert.equal(kept.take("ann", "upload-1"), "one two");
-	assert.throws(() => kept.take("ann", "upload-1"), /did not arrive/, "parts are used once");
-	kept.add("ann", "upload-2", 0, "one");
-	assert.throws(() => kept.add("ann", "upload-2", 2, "three"), /did not arrive/, "a gap is refused");
-	for (let n = 3; n <= 7; n++) kept.add("ann", `upload-${n}`, 0, "kept");
-	assert.throws(() => kept.take("ann", "upload-3"), /did not arrive/, "the oldest of too many is dropped");
-	assert.equal(kept.take("ann", "upload-7"), "kept");
+	const target = {
+		workspace: ids.workspace("upload"),
+		machine: ids.thing("upload-machine", Machine),
+		path: "/file.txt",
+		expectedSha256: "initial-revision",
+	};
+	const upload = { id: "fixture-upload-1", parts: 2 };
+	const add = (index: number, chunk = "part") => kept.add("ann", target, upload, index, chunk);
+	const finish = (tail = "tail") => kept.take("ann", target, upload, tail);
+	add(0, "one ");
+	add(1, "two ");
+	assert.throws(() => kept.take("bob", target, upload, "tail"), /did not arrive/);
+	assert.equal(finish(), "one two tail");
+	assert.throws(() => finish(), /did not arrive/, "parts are used once");
+	add(0);
+	assert.throws(() => finish(), /did not arrive/, "a valid prefix missing its last staged part is refused");
+	assert.throws(() => add(1), /did not arrive/, "refused finalization discards its staged parts");
+	add(0);
+	assert.throws(() => add(0), /did not arrive/, "duplicate index invalidates the upload");
+	add(0);
+	assert.throws(() => add(2), /did not arrive/, "gaps and indexes beyond the declared count are refused");
+	add(0);
+	add(1);
+	assert.throws(() => add(2), /did not arrive/, "an extra part invalidates a complete upload");
+	add(0);
+	assert.throws(() => kept.take("ann", target, { ...upload, parts: 1 }, "tail"), /did not arrive/);
+	add(0);
+	assert.throws(
+		() => kept.add("ann", { ...target, expectedSha256: "another-revision" }, upload, 1, "part"),
+		/did not arrive/,
+	);
+	add(0);
+	add(1);
+	assert.throws(() => finish("a".repeat(EDITOR_SAVE_PART_CHARS + 1)), /did not arrive/);
+
+	for (let n = 2; n <= 6; n++) kept.add("ann", target, { id: `fixture-upload-${n}`, parts: 1 }, 0, "kept");
+	assert.throws(() => kept.take("ann", target, { id: "fixture-upload-2", parts: 1 }, "tail"), /did not arrive/);
+	assert.equal(kept.take("ann", target, { id: "fixture-upload-6", parts: 1 }, "tail"), "kepttail");
+
+	const large = { id: "fixture-upload-bytes", parts: 6 };
+	const chunk = "界".repeat(EDITOR_SAVE_PART_CHARS);
+	for (let index = 0; index < 5; index++) kept.add("ann", target, large, index, chunk);
+	assert.throws(() => kept.add("ann", target, large, 5, chunk), /2 MiB/, "staging is capped by bytes");
+	const tailLimit = { ...large, parts: 5 };
+	for (let index = 0; index < 5; index++) kept.add("ann", target, tailLimit, index, chunk);
+	assert.throws(() => kept.take("ann", target, tailLimit, chunk), /2 MiB/, "the tail shares the byte budget");
+});
+
+it("expires an incomplete upload even if more parts keep arriving", (test) => {
+	test.mock.timers.enable({ apis: ["setTimeout"] });
+	const kept = new SaveParts();
+	const target = {
+		workspace: ids.workspace("upload"),
+		machine: ids.thing("upload-machine", Machine),
+		path: "/file.txt",
+		expectedSha256: "initial-revision",
+	};
+	const upload = { id: "fixture-expired-upload", parts: 2 };
+	kept.add("ann", target, upload, 0, "first");
+	test.mock.timers.tick(59_000);
+	kept.add("ann", target, upload, 1, "second");
+	test.mock.timers.tick(1_000);
+	assert.throws(() => kept.take("ann", target, upload, "end"), /did not arrive/);
 });
 
 it("bounds excerpts to the visible body without changing file line numbers", () => {
@@ -435,7 +488,7 @@ it("exposes rcarmo__editor__open in Code Mode and opens workspace files cleanly"
 
 				// Pi Roam closes the connection on a message over 1 MiB, so longer saves travel in parts.
 				let revision = result.sha256;
-				for (const content of ["line of text\n".repeat(150_000), "\u{1F680}é\n".repeat(260_000)]) {
+				for (const content of ["line of text\n".repeat(150_000), "🚀é\n ".repeat(EDITOR_MAX_BYTES / 8)]) {
 					assert.ok(
 						Buffer.byteLength(content) > 1.7 * 1024 * 1024 && Buffer.byteLength(content) <= EDITOR_MAX_BYTES,
 					);
@@ -448,14 +501,23 @@ it("exposes rcarmo__editor__open in Code Mode and opens workspace files cleanly"
 					saveInParts(editor, { ...target, content: "é".repeat(1_100_000), expectedSha256: revision }, call),
 					/2 MiB/,
 				);
+				const stagedTarget = { ...target, expectedSha256: revision };
+				const partial = { id: "missing-final-staged-part", parts: 2 };
+				await editor.savePart({ ...stagedTarget, upload: partial, index: 0, text: "valid prefix" }, call);
 				await assert.rejects(
-					editor.saveFile(
-						{ ...target, content: "end", upload: "never-sent-upload", expectedSha256: revision },
-						call,
-					),
+					editor.saveFile({ ...stagedTarget, content: "end", upload: partial }, call),
 					/did not arrive/,
 				);
-				assert.equal(computeContentSha256(await readFile(path, "utf8")), revision, "refused saves change nothing");
+				const otherPath = join(folder, "other-target.txt");
+				await writeFile(otherPath, await readFile(path));
+				const crossed = { id: "cross-target-fixture-upload", parts: 1 };
+				await editor.savePart({ ...stagedTarget, upload: crossed, index: 0, text: "prefix" }, call);
+				await assert.rejects(
+					editor.saveFile({ ...stagedTarget, path: otherPath, content: "end", upload: crossed }, call),
+					/did not arrive/,
+				);
+				assert.equal(computeContentSha256(await readFile(otherPath)), revision);
+				assert.equal(computeContentSha256(await readFile(path)), revision, "refused saves change nothing");
 
 				if (process.platform !== "win32" && process.getuid?.() !== 0) {
 					const permissionPath = join(folder, "permissions.txt");

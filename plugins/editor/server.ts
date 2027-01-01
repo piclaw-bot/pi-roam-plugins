@@ -42,6 +42,7 @@ import {
 	EditorLivePreviewPreference,
 	EditorPanePreference,
 	EditorProseFontPreference,
+	type EditorSaveTarget,
 	EditorService,
 	EditorTabSizePreference,
 	EditorVimPreference,
@@ -144,6 +145,16 @@ export default defineFacet((host, self) => {
 				}
 				const machineHost = await connectMachineInWorkspace(things, keep.value, workspace, machine, callCtx);
 				return { machine, reach, machineHost };
+			};
+
+			const writableTarget = async (
+				{ workspace, machine, path }: EditorSaveTarget,
+				caller: Caller,
+				callCtx: Ctx<PiRoamPrincipal>,
+			) => {
+				const { reach, machineHost } = await resolveMachineAndReach(workspace, machine, caller, callCtx);
+				if (reach.kind !== "use") throw forbidden("rcarmo.editor: machine Use access is required to save files.");
+				return { machineHost, resolvedPath: await reachablePath(machineHost, reach, workspace, path, callCtx) };
 			};
 
 			return {
@@ -309,26 +320,23 @@ export default defineFacet((host, self) => {
 					}
 				},
 
-				savePart: async ({ upload, index, text }, callCtx) => {
+				savePart: async ({ upload, index, text, ...target }, callCtx) => {
 					if (!callCtx.principal) throw forbidden("rcarmo.editor: authentication required");
-					saveParts.add(JSON.stringify(callerOfPrincipal(callCtx.principal)), upload, index, text);
+					const caller = callerOfPrincipal(callCtx.principal);
+					if (index === 0) await writableTarget(target, caller, callCtx);
+					saveParts.add(JSON.stringify(caller), target, upload, index, text);
 					return { received: true as const };
 				},
 
 				saveFile: async ({ workspace, machine, path, content: sent, upload, expectedSha256 }, callCtx) => {
 					if (!callCtx.principal) throw forbidden("rcarmo.editor: authentication required");
 					const caller = callerOfPrincipal(callCtx.principal);
-					const content = upload ? saveParts.take(JSON.stringify(caller), upload) + sent : sent;
-					const { reach, machineHost } = await resolveMachineAndReach(workspace, machine, caller, callCtx);
-					const resolvedPath = await reachablePath(machineHost, reach, workspace, path, callCtx);
-
-					if (reach.kind !== "use") {
-						throw forbidden("rcarmo.editor: machine Use access is required to save files.");
-					}
-
+					const target = { workspace, machine, path, expectedSha256 };
+					const content = upload ? saveParts.take(JSON.stringify(caller), target, upload, sent) : sent;
 					const encoded = new TextEncoder().encode(content);
 					if (encoded.byteLength > EDITOR_MAX_BYTES)
 						throw invalid("args", "File exceeds the 2 MiB editor size limit.");
+					const { machineHost, resolvedPath } = await writableTarget(target, caller, callCtx);
 					const key = `${machineHost.env.id}\0${resolvedPath}`;
 					if (saving.has(key)) throw invalid("args", "A save is already in progress for this file. Try again.");
 					saving.add(key);
