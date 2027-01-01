@@ -44,7 +44,7 @@
       "pluginName": "rcarmo.crm",
       "packageName": "@rcarmo/pi-roam-plugin-crm",
       "title": "CRM",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "description": "Track contacts, organisations and pipelines with a searchable archive of original email.",
       "icon": "group",
       "iconSvg": "plugins/crm/icon.svg",
@@ -56,6 +56,7 @@
         "web"
       ],
       "requires": [
+        "pi.environments",
         "pi.harness",
         "pi.transcript"
       ],
