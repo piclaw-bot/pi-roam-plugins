@@ -14,6 +14,7 @@ import {
 	RepositoryKindV1,
 	RepositoryKindV2,
 	RepositoryKindV3,
+	RepositoryKindV4,
 	type RepositorySummaryV2,
 	ResticDraft,
 } from "../contract.ts";
@@ -23,6 +24,7 @@ const RELEASED_FINGERPRINT = "2307606f30301114";
 // Fingerprint computed by importing the untouched contract.ts at c6c63a1 (Restic 0.2.0).
 const SNAPSHOT_TOOLS_FINGERPRINT = "8cf660e74af86f42";
 const SCHEDULE_FINGERPRINT = "7197899b03762924";
+const ROTATION_FINGERPRINT = "2b33232525898100";
 const password = "synthetic-restic-upgrade-317b9f";
 const retention = { keepLast: 1, keepDaily: 0, keepWeekly: 0, keepMonthly: 0 };
 
@@ -60,7 +62,7 @@ async function applyServer(server: TestServer) {
 	assert.deepEqual(loaded.report.failed, []);
 }
 
-test("keeps earlier wire fingerprints and evolves the same repository to version 4", () => {
+test("keeps earlier wire fingerprints and evolves the same repository to version 5", () => {
 	assert.equal(RepositoryKindV1.contract.version, 1);
 	assert.equal(RepositoryKindV1.contract.fingerprint, RELEASED_FINGERPRINT);
 	assert.equal(RepositoryKindV2.contract.version, 2);
@@ -70,7 +72,9 @@ test("keeps earlier wire fingerprints and evolves the same repository to version
 	assert.equal(RepositoryKindV3.contract.version, 3);
 	assert.equal(RepositoryKindV3.contract.fingerprint, SCHEDULE_FINGERPRINT);
 	assert.equal(RepositoryKind.contract.name, RepositoryKindV3.contract.name);
-	assert.equal(RepositoryKind.contract.version, 4);
+	assert.equal(RepositoryKindV4.contract.version, 4);
+	assert.equal(RepositoryKindV4.contract.fingerprint, ROTATION_FINGERPRINT);
+	assert.equal(RepositoryKind.contract.version, 5);
 });
 
 test(

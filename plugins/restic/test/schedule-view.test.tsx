@@ -1,13 +1,19 @@
 // roam-test: server shared/test/scheme.node.ts
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type PersonId } from "@earendil-works/pi-roam/v1";
+import { allow, constant, BACKGROUND_CONTEXT as context, type PersonId } from "@earendil-works/pi-roam/v1";
 import { Machine } from "@earendil-works/pi-roam/v1/environments";
 import { DESKTOP, ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import { useThing } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { fixturePage, standIn, standInValue } from "../../../shared/test/component.ts";
-import { RepositoryKind, type RepositorySummary, type ScheduleAudit, type ScheduleStatus } from "../contract.ts";
+import {
+	RepositoryKind,
+	type RepositorySummary,
+	ResticDraft,
+	type ScheduleAudit,
+	type ScheduleStatus,
+} from "../contract.ts";
 import web, { RepositorySettings } from "../web.tsx";
 
 const workspace = ids.workspace("schedule-preview");
@@ -73,6 +79,12 @@ it("updates schedule Settings without losing the draft, and hides editing when E
 				],
 			},
 			serve: [
+				{
+					serve: (host) =>
+						host.serve(ResticDraft, () => ({ stageCredential: unexpected, dropCredential: unexpected }), {
+							admit: () => constant(allow({})),
+						}),
+				},
 				standIn(RepositoryKind, ({ self }) => ({
 					summary: () => sample.watch(self),
 					schedule: () => timing.watch(self),
@@ -101,7 +113,10 @@ it("updates schedule Settings without losing the draft, and hides editing when E
 							nextAt,
 							last: null,
 							running: false,
-							autoRotate: input.autoRotate,
+							autoRotate: input.rotation !== undefined,
+							...(input.rotation
+								? { rotationHost: input.rotation.host, rotationMaxDeletes: input.rotation.maxDeletes }
+								: {}),
 						});
 						return revision;
 					},
@@ -140,6 +155,19 @@ it("updates schedule Settings without losing the draft, and hides editing when E
 	assert.equal(rotate.getAttribute("aria-checked"), "false");
 	await page.user.click(rotate);
 	assert.equal(rotate.getAttribute("aria-checked"), "true");
+	const host = page.screen.getByRole("textbox", { name: "Exact snapshot host" });
+	await page.user.type(host, "build-box");
+	for (const viewport of [DESKTOP, PHONE]) {
+		for (const scheme of ["light", "dark"] as const) {
+			await page.behavior.setViewport(viewport, scheme);
+			assert.equal(document.activeElement === host, true);
+			assert.ok(document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+		}
+	}
+	assert.ok(page.screen.getAllByText("/srv/restic/projects").length);
+	assert.ok(page.screen.getAllByText("/srv/projects").length);
+	assert.ok(page.screen.getByText("Untagged"));
+	assert.ok(page.screen.getByText("32"));
 	await page.user.click(page.screen.getByRole("button", { name: "Enable backup schedule" }));
 	const pause = await page.screen.findByRole("button", { name: "Pause backup schedule" });
 	assert.deepEqual(submitted[0], {
@@ -147,11 +175,24 @@ it("updates schedule Settings without losing the draft, and hides editing when E
 		timezone: "UTC",
 		expectedRevision: 7,
 		expectedSchedule: null,
-		autoRotate: true,
+		rotation: { host: "build-box", maxDeletes: 32 },
 	});
 	await waitFor(() => assert.equal((pause as HTMLButtonElement).disabled, false));
 	await page.user.click(pause);
 	await page.screen.findByText("Not scheduled");
+	timing.set({
+		cron: "30 4 * * *",
+		timezone: "UTC",
+		revision: paused,
+		configRevision: 7,
+		nextAt: null,
+		last: { at: nextAt, outcome: "rotation-failed" },
+		running: false,
+		autoRotate: false,
+		rotationDisarmed: "Deletion cap exceeded; rotation needs a fresh review.",
+	});
+	await page.screen.findByRole("alert");
+	assert.ok(page.screen.getByText("Deletion cap exceeded; rotation needs a fresh review."));
 	assert.deepEqual(submitted[1], { expectedSchedule: revision });
 	page.behavior.setTicks(repository, ["read"]);
 	await waitFor(() => assert.equal(page.screen.queryByRole("button", { name: "Enable backup schedule" }), null));
