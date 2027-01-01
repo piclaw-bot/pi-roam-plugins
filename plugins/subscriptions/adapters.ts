@@ -1561,3 +1561,110 @@ export async function fetchMiniMaxSubscriptionUsage(
 		})),
 	};
 }
+
+// ---------------------------------------------------------------------------
+// 12. Z.AI GLM Coding Plan (`https://api.z.ai/api/monitor/usage/quota/limit` & `open.bigmodel.cn`)
+// ---------------------------------------------------------------------------
+
+// Z.AI does not document this endpoint; its ZCode client reads it, so the schema follows
+// https://github.com/zai-org/ZCode/blob/main/docs/bigmodel-coding-plan-usage-quota.md
+const zaiLimitSchema = obj({
+	type: str(),
+	unit: int(),
+	number: int(),
+	percentage: num({ min: 0 }),
+	usage: opt(union([num({ min: 0 }), nul()])),
+	currentValue: opt(union([num({ min: 0 }), nul()])),
+	nextResetTime: opt(union([int({ min: 0 }), nul()])),
+});
+const zaiPayloadSchema = obj({
+	code: int(),
+	success: opt(bool()),
+	data: opt(
+		union([
+			obj({
+				level: opt(union([str(), nul()])),
+				limits: opt(union([arr(zaiLimitSchema), nul()])),
+			}),
+			nul(),
+		]),
+	),
+});
+
+type ZaiLimit = Static<typeof zaiLimitSchema>;
+
+// `unit` 3 counts hours, 6 weeks and 5 months. Plans since 2026-07 report credits, older ones tokens.
+const ZAI_PROMPT_TYPES = new Set(["TOKENS_LIMIT", "CREDIT_LIMIT"]);
+const ZAI_FIVE_HOURS = { unit: 3, number: 5, durationSeconds: 5 * 3600 };
+const ZAI_WEEK = { unit: 6, number: 1, durationSeconds: 7 * 86400 };
+
+function zaiPromptLimit(limits: readonly ZaiLimit[], span: typeof ZAI_FIVE_HOURS): ZaiLimit | undefined {
+	return limits.find((l) => ZAI_PROMPT_TYPES.has(l.type) && l.unit === span.unit && l.number === span.number);
+}
+
+function zaiWindow(limit: ZaiLimit, durationSeconds: number, unrecognized: string): Omit<UsageWindow, "kind"> {
+	const reset = limit.nextResetTime ? new Date(limit.nextResetTime) : null;
+	if (reset && !Number.isFinite(reset.getTime())) throw new SubscriptionUsageError(unrecognized);
+	// `percentage` is a rounded integer, so 100 does not prove the window is exhausted.
+	return {
+		limitName: "GLM Coding Plan",
+		meteredFeature: null,
+		usedPercent: limit.percentage,
+		durationSeconds,
+		resetsAt: reset?.toISOString() ?? null,
+	};
+}
+
+export async function fetchZaiCodingPlanUsage(
+	apiKey: string,
+	fetcher: Fetcher = fetch,
+	region: "global" | "cn" = "global",
+): Promise<SubscriptionUsage> {
+	const label = region === "cn" ? "Z.AI Coding CN" : "Z.AI";
+	const host = region === "cn" ? "https://open.bigmodel.cn" : "https://api.z.ai";
+	const msgs = subscriptionUsageMessages(label);
+	// This endpoint takes the raw key: a `Bearer` prefix fails authentication.
+	const payload = await fetchSubscriptionUsageJson(
+		`${host}/api/monitor/usage/quota/limit`,
+		{ headers: { Authorization: apiKey, Accept: "application/json" } },
+		zaiPayloadSchema,
+		msgs,
+		fetcher,
+	);
+	if (payload.code === 401) throw new SubscriptionAccessError(msgs.rejected);
+	if (payload.code !== 200 || payload.success === false) {
+		throw new SubscriptionUsageError(`${label} usage is unavailable (code ${payload.code}). Try again later.`);
+	}
+	const limits = payload.data?.limits ?? [];
+	const fiveHours = zaiPromptLimit(limits, ZAI_FIVE_HOURS);
+	const week = zaiPromptLimit(limits, ZAI_WEEK);
+	if (!fiveHours && !week) {
+		throw new SubscriptionAccessError(`${label} reports no GLM Coding Plan for this API key. Use a Coding Plan key.`);
+	}
+	// The weekly window covers the 5-hour one, so it is the account's summary when the plan has it.
+	const windows: UsageWindow[] = [
+		...(fiveHours
+			? [
+					{
+						...zaiWindow(fiveHours, ZAI_FIVE_HOURS.durationSeconds, msgs.unrecognized),
+						kind: week ? "secondary" : "primary",
+					} as const,
+				]
+			: []),
+		...(week ? [{ ...zaiWindow(week, ZAI_WEEK.durationSeconds, msgs.unrecognized), kind: "primary" } as const] : []),
+	];
+	const tools = limits.find((l) => l.type === "TIME_LIMIT");
+	const details =
+		tools && tools.usage != null && tools.currentValue != null
+			? [{ label: "Tool calls this month", value: `${tools.currentValue} of ${tools.usage}` }]
+			: [];
+	const level = payload.data?.level?.trim();
+	return {
+		plan: level ? `GLM Coding ${level.charAt(0).toUpperCase()}${level.slice(1)}` : null,
+		checkedAt: new Date().toISOString(),
+		allowed: null,
+		limitReached: null,
+		windows,
+		...(details.length > 0 ? { details } : {}),
+	};
+}

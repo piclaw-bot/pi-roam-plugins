@@ -27,6 +27,7 @@ import {
 	fetchOpenRouterUsage,
 	fetchRadiusUsage,
 	fetchXaiSubscriptionUsage,
+	fetchZaiCodingPlanUsage,
 } from "../adapters.ts";
 import { estimatedTimeToHitLimitSeconds, RailPanelPreference, usageWindowTiming } from "../contract.ts";
 import { createSubscriptionService } from "../service.ts";
@@ -630,6 +631,79 @@ it("reads the MiniMax M Plan windows by region, and refusals MiniMax sends with 
 		await assert.rejects(answer({ base_resp: { status_code } }), new RegExp(`code ${status_code}`));
 	}
 	await assert.rejects(answer({ base_resp: { status_code: 0 }, model_remains: [] }), /unrecognized/);
+});
+
+it("reads the Z.AI GLM Coding Plan windows by region with the raw key", async () => {
+	// The example response of ZCode's quota documentation, with the weekly row a Pro plan adds.
+	const fiveHours = { type: "TOKENS_LIMIT", unit: 3, number: 5, percentage: 15, nextResetTime: 1796731215319 };
+	const week = { type: "TOKENS_LIMIT", unit: 6, number: 1, percentage: 53, nextResetTime: 1797274352477 };
+	const tools = {
+		type: "TIME_LIMIT",
+		unit: 5,
+		number: 1,
+		usage: 1000,
+		currentValue: 128,
+		remaining: 872,
+		percentage: 12,
+		nextResetTime: 1798000000000,
+		usageDetails: [{ modelCode: "search-prime", usage: 100 }],
+	};
+	const read = (limits: object[], region?: "global" | "cn", level: string | null = "pro") =>
+		fetchZaiCodingPlanUsage(
+			"id.secret",
+			async (url, init) => {
+				const host = region === "cn" ? "open.bigmodel.cn" : "api.z.ai";
+				assert.equal(url, `https://${host}/api/monitor/usage/quota/limit`);
+				assert.equal(new Headers(init.headers).get("Authorization"), "id.secret", "no Bearer prefix");
+				return jsonResponse({ code: 200, msg: "ok", success: true, data: { level, limits } });
+			},
+			region,
+		);
+
+	for (const region of [undefined, "cn"] as const) {
+		const usage = await read([fiveHours, week, tools], region);
+		assert.equal(usage.plan, "GLM Coding Pro");
+		assert.equal(usage.limitReached, null);
+		assert.deepEqual(usage.details, [{ label: "Tool calls this month", value: "128 of 1000" }]);
+		assert.deepEqual(usage.windows, [
+			{
+				limitName: "GLM Coding Plan",
+				meteredFeature: null,
+				usedPercent: 15,
+				durationSeconds: 18_000,
+				resetsAt: new Date(fiveHours.nextResetTime).toISOString(),
+				kind: "secondary",
+			},
+			{
+				limitName: "GLM Coding Plan",
+				meteredFeature: null,
+				usedPercent: 53,
+				durationSeconds: 604_800,
+				resetsAt: new Date(week.nextResetTime).toISOString(),
+				kind: "primary",
+			},
+		]);
+	}
+
+	// Some accounts report no weekly row, and credit plans name the rows CREDIT_LIMIT.
+	const lite = await read([{ ...fiveHours, type: "CREDIT_LIMIT", nextResetTime: undefined }], undefined, null);
+	assert.equal(lite.plan, null);
+	assert.equal(lite.details, undefined);
+	assert.deepEqual(
+		lite.windows.map((w) => [w.durationSeconds, w.kind, w.resetsAt]),
+		[[18_000, "primary", null]],
+	);
+
+	// A key without a Coding Plan reports only unknown rows or none.
+	await assert.rejects(read([tools]), SubscriptionAccessError);
+	await assert.rejects(read([{ ...fiveHours, number: 4 }]), SubscriptionAccessError);
+	await assert.rejects(read([{ ...fiveHours, percentage: -1 }]), /unrecognized/);
+
+	const answer = (body: object, status = 200) =>
+		fetchZaiCodingPlanUsage("id.secret", async () => jsonResponse(body, status));
+	await assert.rejects(answer({}, 401), SubscriptionAccessError);
+	await assert.rejects(answer({ code: 401, success: false }), SubscriptionAccessError);
+	await assert.rejects(answer({ code: 500, success: false }), /code 500/);
 });
 
 it("selects a confirmed exhausted or sooner forecast window without guessing a reset", () => {

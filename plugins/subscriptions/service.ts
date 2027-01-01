@@ -17,6 +17,7 @@ import {
 	fetchOpenRouterUsage,
 	fetchRadiusUsage,
 	fetchXaiSubscriptionUsage,
+	fetchZaiCodingPlanUsage,
 } from "./adapters.ts";
 import type { StewardMaskingLabel, SubscriptionAccount, SubscriptionProvider, SubscriptionUsage } from "./contract.ts";
 import { SubscriptionAccessError, SubscriptionUsageError } from "./window-math.ts";
@@ -137,6 +138,10 @@ async function queryProvider(
 			return fetchMoonshotUsage(cred.token, fetchUsage, "global");
 		case "moonshotai-cn":
 			return fetchMoonshotUsage(cred.token, fetchUsage, "cn");
+		case "zai":
+			return fetchZaiCodingPlanUsage(cred.token, fetchUsage, "global");
+		case "zai-coding-cn":
+			return fetchZaiCodingPlanUsage(cred.token, fetchUsage, "cn");
 	}
 }
 
