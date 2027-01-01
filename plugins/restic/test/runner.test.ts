@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from "@earendil-works/pi-roam/v1";
-import { parseProgress, parseSnapshots, pruneResticPreview, type ResticEnv, resticArgs, runRestic } from "../runner.ts";
+import {
+	parseProgress,
+	parseSnapshots,
+	pruneResticPreview,
+	type ResticEnv,
+	resticArgs,
+	runRestic,
+	SNAPSHOT_JSON_CAP,
+} from "../runner.ts";
 
 const credential = { password: "correct horse battery", env: { AWS_SECRET_ACCESS_KEY: "shhh-secret" } };
 const input = { repository: "s3:server/bucket", credential, platform: "posix" as const };
@@ -273,13 +281,47 @@ it("previews the whole repository and applies only explicit reviewed full IDs", 
 	);
 });
 
+it("lists and previews a repository with thousands of snapshots", async () => {
+	// The shape and size Restic 0.18 writes for one snapshot of one path.
+	const snapshots = Array.from({ length: 2000 }, (_, n) => {
+		const id = n.toString(16).padStart(64, "0");
+		return {
+			time: new Date(1_750_000_000_000 + n * 86_400_000).toISOString(),
+			parent: id,
+			tree: id,
+			paths: ["/srv/data"],
+			hostname: "host",
+			username: "root",
+			program_version: "restic 0.18.0",
+			summary: { files_new: 0, files_unmodified: 1, data_blobs: 0, padding: "x".repeat(300) },
+			id,
+			short_id: id.slice(0, 8),
+		};
+	});
+	const list = await runRestic(
+		fakeEnv({ stdout: JSON.stringify(snapshots) }).env,
+		"snapshots",
+		{ ...input, snapshotLimit: 200 },
+		context,
+	);
+	assert.equal(list.snapshots?.length, 200);
+	assert.equal(list.snapshots?.[0]?.id, snapshots.at(-1)?.id, "the newest snapshots are kept");
+
+	const due = snapshots.slice(0, 900);
+	const preview = JSON.stringify([{ keep: snapshots.slice(900), remove: due }]);
+	assert.deepEqual(
+		await pruneResticPreview(fakeEnv({ stdout: preview }).env, { ...input, retention }, context),
+		due.map(({ id }) => id),
+	);
+});
+
 it("rejects incomplete or malformed prune previews and local repository aliases", async () => {
 	for (const stdout of [
 		'[{"remove":[{"id":"abcdef12"}]}]',
 		"[{}]",
 		'[{"remove":{}}]',
 		"[",
-		`[${" ".repeat(262144)}]`,
+		`[${" ".repeat(SNAPSHOT_JSON_CAP)}]`,
 	]) {
 		await assert.rejects(
 			pruneResticPreview(fakeEnv({ stdout }).env, { ...input, retention }, context),

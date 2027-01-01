@@ -78,7 +78,13 @@ export interface ResticEnv {
 /** Fixed diagnostics safe to show in the UI and history. */
 export class ResticRunError extends Error {}
 
+/** How much of a run's progress and summary output is kept: only its end matters. */
 const OUTPUT_CAP = 256 * 1024;
+/**
+ * The most a snapshot list or retention preview may hold. It is read whole or refused, and Restic writes 700 bytes or
+ * more for each snapshot in the repository, so this leaves room for many thousands.
+ */
+export const SNAPSHOT_JSON_CAP = 16 * 1024 * 1024;
 const RUN_TIMEOUT_SECONDS = 6 * 60 * 60;
 
 const MAX_PRUNE_IDS = 1000;
@@ -541,7 +547,7 @@ export async function runRestic(env: ResticEnv, kind: RunKind, input: RunInput, 
 					if (kind === "snapshots" || preview) {
 						if (stdoutOverflow) return;
 						stdoutBytes += Buffer.byteLength(text);
-						if (stdoutBytes > OUTPUT_CAP) {
+						if (stdoutBytes > SNAPSHOT_JSON_CAP) {
 							stdoutOverflow = true;
 							return;
 						}
