@@ -20,6 +20,12 @@ Import Pi Roam controls from `@earendil-works/pi-roam/v1/web` and Elanor control
 | Show why content is missing | Pi Roam `ErrorLine` for a failed action or `NotAvailable` for unavailable content. Use Elanor `EmptyState` for a view with no content. | [Viewer](../plugins/viewer/viewer-view.tsx) |
 | Edit collaborative plain text or Markdown | Pi Roam `TextEditor` with `useCollabText`. | [Host component source](https://github.com/earendil-works/pi/blob/v1.11.0/apps/roam/src/api/v1/web/text-editor.ts) |
 
+### Pane chrome
+
+A session side pane uses the host tab’s title. A Thing main view keeps its instance identity, with `TitleRow` when needed. In data panes, put domain actions before Send to Agent, [RefreshAction](resource-dashboard/README.md#refresh-a-reading), Settings and the primary action. Keep a card’s Send action on the card. Show errors with `ErrorLine` outside the action group so the controls stay in place.
+
+Keep the workspace file typeahead and Open button together in row 1. Thing and session-state editors and route-bound viewers omit them. Let toolbar groups wrap based on the pane’s width; test at 390 px and at desktop widths. Use the host’s UI font for controls and its code font for paths or identifiers.
+
 ### Search and path completion
 
 `SearchField` limits query length. [Office](../plugins/office/office-controls.tsx) uses Elanor `Search` for long document queries. [Dream](../plugins/dream/dream-pane.tsx) and [Mindmap](../plugins/mindmap/mindmap-view.tsx) use [DraftSearch](draft-keys/README.md) to keep a query when another pane consumes Escape. [Webterm](../plugins/webterm/webterm-view.tsx) handles Enter and Shift+Enter to step through matches and Escape to return to the terminal. Use Pi Roam’s `FolderPicker` from `@earendil-works/pi-roam/v1/web/files` to browse folders on a selected machine. Use [WorkspacePathFinder](workspace-finder/README.md) for inline workspace path completion.

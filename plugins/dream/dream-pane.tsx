@@ -27,6 +27,7 @@ import { CompactMarkdown } from "../../shared/compact-markdown/compact-markdown.
 import { DraftSearch } from "../../shared/draft-keys/draft-search.tsx";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { PaneReadCache, pendingOnly } from "../../shared/pane-read-cache/cache.ts";
+import { RefreshAction } from "../../shared/resource-dashboard/refresh-action.tsx";
 import { type SendTarget, SendToAgent } from "../../shared/send-to-agent/send-to-agent.tsx";
 import { TargetPicker } from "../../shared/target-picker/target-picker.tsx";
 import {
@@ -249,6 +250,14 @@ export function DreamViewerPanel({
 						</SegmentedControl.Item>
 					</SegmentedControl.Root>
 
+					<span data-dream-refresh="" style={{ display: "contents" }}>
+						<RefreshAction
+							label={t("refreshButton")}
+							onClick={() => void loadStatus(true)}
+							busy={busy}
+							disabled={searching}
+						/>
+					</span>
 					<span data-dream-open-settings="" style={{ display: "contents" }}>
 						<IconButton
 							aria-label={t("commandOpenSettings")}
@@ -258,18 +267,6 @@ export function DreamViewerPanel({
 							title={t("commandOpenSettings")}
 						>
 							<SettingsIcon />
-						</IconButton>
-					</span>
-					<span data-dream-refresh="" style={{ display: "contents" }}>
-						<IconButton
-							aria-label={t("refreshButton")}
-							density="compact"
-							disabled={busy || searching}
-							hierarchy="tertiary"
-							onClick={() => void loadStatus(true)}
-							title={t("refreshButton")}
-						>
-							<RefreshIcon />
 						</IconButton>
 					</span>
 				</div>
