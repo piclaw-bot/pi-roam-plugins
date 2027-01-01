@@ -104,6 +104,26 @@ it("applies the median over the full window it is given", async () => {
 	assert.equal(await median(1), 255, "a window of one pixel changes nothing");
 	assert.equal(await median(), 0, "the default 3-pixel window removes a lone pixel");
 	assert.equal(await median(3), 0);
+
+	const block = new PNG({ width: 7, height: 7 });
+	for (let y = 0; y < block.height; y++)
+		for (let x = 0; x < block.width; x++) {
+			const offset = (y * block.width + x) * 4;
+			const white = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+			block.data.fill(white ? 255 : 0, offset, offset + 4);
+			block.data[offset + 3] = 255;
+		}
+	const blockMedian = async (size: number) => {
+		const result = await run(
+			req("png", "png", { action: "median", median_size: size }),
+			PNG.sync.write(block),
+			undefined,
+			undefined,
+		);
+		return PNG.sync.read(Buffer.from(result.bytes!)).data[centre];
+	};
+	assert.equal(await blockMedian(3), 255, "a 3 × 3 window preserves the centre of a 3 × 3 block");
+	assert.equal(await blockMedian(5), 0, "a 5 × 5 window sees more black than white around the block");
 });
 
 it("preserves animation timings and extracts different PNG frames", async () => {
