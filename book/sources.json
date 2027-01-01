@@ -495,5 +495,103 @@
   "label": "plugins/gitea/comments-server.ts",
   "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/gitea/comments-server.ts",
   "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydracontract",
+  "path": "sources/hydra-contract.ts",
+  "label": "plugins/hydra/contract.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/contract.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrasrv",
+  "path": "sources/hydra-server.ts",
+  "label": "plugins/hydra/server.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/server.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydragrants",
+  "path": "sources/hydra-grants.ts",
+  "label": "plugins/hydra/grants.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/grants.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrainvite",
+  "path": "sources/hydra-invite.ts",
+  "label": "plugins/hydra/invite.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/invite.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrasup",
+  "path": "sources/hydra-supervisor.ts",
+  "label": "plugins/hydra/supervisor.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/supervisor.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrametrics",
+  "path": "sources/hydra-metrics-server.ts",
+  "label": "plugins/hydra/metrics.server.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/metrics.server.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydraprov",
+  "path": "sources/hydra-provision-server.ts",
+  "label": "plugins/hydra/provision.server.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/provision.server.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrahoff",
+  "path": "sources/hydra-handoff-server.ts",
+  "label": "plugins/hydra/handoff.server.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/handoff.server.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydratrans",
+  "path": "sources/hydra-transport.ts",
+  "label": "plugins/hydra/transport.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/transport.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydratools",
+  "path": "sources/hydra-tools-readme.md",
+  "label": "tools/hydra/README.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/tools/hydra/README.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrarunenv",
+  "path": "sources/hydra-run-env.sh",
+  "label": "tools/hydra/run-env",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/tools/hydra/run-env",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrasvc",
+  "path": "sources/hydra-service.unit",
+  "label": "tools/hydra/pi-hydra.service",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/tools/hydra/pi-hydra.service",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrasock",
+  "path": "sources/hydra-env-socket.unit",
+  "label": "tools/hydra/pi-hydra-env.socket",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/tools/hydra/pi-hydra-env.socket",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydraenvsvc",
+  "path": "sources/hydra-env-service.unit",
+  "label": "tools/hydra/pi-hydra-env@.service",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/tools/hydra/pi-hydra-env@.service",
+  "revision": "rcarmo/pi-roam-plugins"
  }
 ]

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, withAbortSignal } from "@earendil-works/pi-roam/v1";
+import { type Context, BACKGROUND_CONTEXT as context, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import {
 	parseProgress,
 	parseSnapshots,
@@ -9,7 +9,9 @@ import {
 	resticArgs,
 	runRestic,
 	SNAPSHOT_JSON_CAP,
+	verifySnapshotEvidence,
 } from "../runner.ts";
+import { effectiveBackupPaths } from "../validate.ts";
 
 const credential = { password: "correct horse battery", env: { AWS_SECRET_ACCESS_KEY: "shhh-secret" } };
 const input = { repository: "s3:server/bucket", credential, platform: "posix" as const };
@@ -20,6 +22,8 @@ const temp = "/tmp/rcarmo-restic-test";
 const retention = { keepLast: 1, keepDaily: 0, keepWeekly: 0, keepMonthly: 0 };
 const ok = <T>(value: T) => ({ ok: true as const, value });
 const fail = (code: string) => ({ ok: false as const, error: { code, message: credential.password } });
+const fragment = (text: string, size = 32_749) =>
+	Array.from({ length: Math.ceil(text.length / size) }, (_, index) => text.slice(index * size, (index + 1) * size));
 
 function fakeEnv(options?: {
 	readonly exitCode?: number;
@@ -36,14 +40,15 @@ function fakeEnv(options?: {
 	readonly chmodFailure?: boolean;
 	readonly abort?: AbortController;
 }) {
-	const calls: { argv: readonly string[]; env?: Record<string, string>; timeout?: number }[] = [];
+	const calls: { argv: readonly string[]; env?: Record<string, string>; timeout?: number; context: Context }[] = [];
+	const stdoutChunks: string[] = [];
 	const writes: string[] = [];
 	const created: string[] = [];
 	const removed: { path: string; recursive: boolean; aborted: boolean | undefined }[] = [];
 	const events: string[] = [];
 	const env: ResticEnv = {
-		exec: async (argv, execOptions) => {
-			calls.push({ argv, env: execOptions.env, timeout: execOptions.timeout });
+		exec: async (argv, execOptions, execContext) => {
+			calls.push({ argv, env: execOptions.env, timeout: execOptions.timeout, context: execContext });
 			events.push(argv.join(" "));
 			if (argv[0] === "mkdir") {
 				if (options?.mkdirError) return fail(options.mkdirError);
@@ -52,9 +57,14 @@ function fakeEnv(options?: {
 				return ok({ exitCode });
 			}
 			if (argv[0] === "restic") {
-				for (const chunk of options?.chunks ?? [options?.stdout ?? ""])
-					execOptions.onOutput?.(chunk, context, { stream: "stdout" });
-				execOptions.onOutput?.("password is correct horse battery\n", context, { stream: "stderr" });
+				for (const chunk of options?.chunks ?? [options?.stdout ?? ""]) {
+					if (execContext.abortSignal?.aborted) break;
+					stdoutChunks.push(chunk);
+					execOptions.onOutput?.(chunk, execContext, { stream: "stdout" });
+				}
+				if (!execContext.abortSignal?.aborted)
+					execOptions.onOutput?.("password is correct horse battery\n", execContext, { stream: "stderr" });
+				if (execContext.abortSignal?.aborted) return fail("aborted");
 				if (options?.abort) {
 					options.abort.abort();
 					return fail("aborted");
@@ -86,7 +96,7 @@ function fakeEnv(options?: {
 			return options?.targetKind ? ok({ kind: options.targetKind }) : fail(options?.lookupFailure ?? "not_found");
 		},
 	};
-	return { env, calls, writes, removed, created, events };
+	return { env, calls, writes, removed, created, events, stdoutChunks };
 }
 
 it("runs backup with a protected password file and the SDK seconds timeout", async () => {
@@ -281,38 +291,161 @@ it("previews the whole repository and applies only explicit reviewed full IDs", 
 	);
 });
 
-it("lists and previews a repository with thousands of snapshots", async () => {
-	// The shape and size Restic 0.18 writes for one snapshot of one path.
+it("reads fragmented large snapshot lists and prune previews without publishing discarded metadata", async () => {
+	// Match Restic's realistic whole-document shape while keeping the fixture synthetic.
 	const snapshots = Array.from({ length: 2000 }, (_, n) => {
 		const id = n.toString(16).padStart(64, "0");
 		return {
 			time: new Date(1_750_000_000_000 + n * 86_400_000).toISOString(),
-			parent: id,
+			parent: "f".repeat(64),
 			tree: id,
-			paths: ["/srv/data"],
-			hostname: "host",
+			paths: ["/srv/data", `/srv/${n % 10}/shhh-secret`],
+			hostname: n === 1999 ? "host shhh-secret" : "host",
 			username: "root",
+			tags: ["archive", n % 2 ? "odd" : "even"],
 			program_version: "restic 0.18.0",
-			summary: { files_new: 0, files_unmodified: 1, data_blobs: 0, padding: "x".repeat(300) },
+			summary: { files_new: n, files_unmodified: 10, data_blobs: 5, padding: "x".repeat(300) },
 			id,
 			short_id: id.slice(0, 8),
 		};
 	});
-	const list = await runRestic(
-		fakeEnv({ stdout: JSON.stringify(snapshots) }).env,
-		"snapshots",
-		{ ...input, snapshotLimit: 200 },
-		context,
-	);
+	const listJson = JSON.stringify(snapshots);
+	assert.ok(Buffer.byteLength(listJson) > 256 * 1024);
+	const listed = fakeEnv({ chunks: fragment(listJson) });
+	const list = await runRestic(listed.env, "snapshots", { ...input, snapshotLimit: 200 }, context);
 	assert.equal(list.snapshots?.length, 200);
 	assert.equal(list.snapshots?.[0]?.id, snapshots.at(-1)?.id, "the newest snapshots are kept");
+	assert.deepEqual(list.snapshots?.[0], {
+		id: snapshots.at(-1)?.id,
+		shortId: snapshots.at(-1)?.id.slice(0, 8),
+		time: snapshots.at(-1)?.time,
+		hostname: "host [redacted]",
+		paths: ["/srv/data", "/srv/9/[redacted]"],
+		tags: ["archive", "odd"],
+	});
+	assert.equal(listed.stdoutChunks.length > 1, true, "the SDK chunks remain fragmented");
+	assert.doesNotMatch(JSON.stringify(list.snapshots), /shhh-secret|correct horse/);
 
-	const due = snapshots.slice(0, 900);
-	const preview = JSON.stringify([{ keep: snapshots.slice(900), remove: due }]);
+	const due = snapshots.slice(0, 200).map((item) => ({ ...item, padding: "é".repeat(1800) }));
+	const preview = JSON.stringify([{ keep: snapshots.slice(200), remove: due }]);
+	assert.ok(Buffer.byteLength(preview) > 256 * 1024);
+	const previewFixture = fakeEnv({ chunks: fragment(preview) });
 	assert.deepEqual(
-		await pruneResticPreview(fakeEnv({ stdout: preview }).env, { ...input, retention }, context),
-		due.map(({ id }) => id),
+		await pruneResticPreview(previewFixture.env, { ...input, retention }, context),
+		due.map(({ id }) => id).sort(),
 	);
+	assert.equal(previewFixture.stdoutChunks.length > 1, true, "the preview is complete across chunks");
+});
+
+function wholeJsonAtBytes(bytes: number, preview: boolean, nonAscii = false): string {
+	const prefix = preview ? '[{"remove":null,"padding":"' : '[{"padding":"';
+	const suffix = '"}]';
+	const remaining = bytes - Buffer.byteLength(prefix + suffix);
+	assert.ok(remaining >= 0);
+	const fill = nonAscii ? "é" : "x";
+	const width = Buffer.byteLength(fill);
+	return `${prefix}${fill.repeat(Math.floor(remaining / width))}${"x".repeat(remaining % width)}${suffix}`;
+}
+
+it("accepts whole JSON exactly at the byte cap and aborts a valid prefix with excess output", async () => {
+	for (const preview of [false, true]) {
+		const exact = wholeJsonAtBytes(SNAPSHOT_JSON_CAP, preview, preview);
+		assert.equal(Buffer.byteLength(exact), SNAPSHOT_JSON_CAP);
+		const atCap = fakeEnv({ chunks: fragment(exact) });
+		if (preview) assert.deepEqual(await pruneResticPreview(atCap.env, { ...input, retention }, context), []);
+		else assert.deepEqual((await runRestic(atCap.env, "snapshots", input, context)).snapshots, []);
+		assert.equal(atCap.calls.at(-1)?.context.abortSignal?.aborted, false);
+	}
+
+	const callerAbort = new AbortController();
+	const runContext = withAbortSignal(callerAbort.signal, context);
+	for (const preview of [false, true]) {
+		const prefix = wholeJsonAtBytes(SNAPSHOT_JSON_CAP, preview, preview);
+		const stopped = fakeEnv({ chunks: [prefix, " ", "must-not-be-read"] });
+		const operation = preview
+			? pruneResticPreview(stopped.env, { ...input, retention }, runContext)
+			: runRestic(stopped.env, "snapshots", input, runContext);
+		await assert.rejects(operation, preview ? /prune preview is too large/ : /snapshot response is too large/);
+		assert.deepEqual(stopped.stdoutChunks, [prefix, " "], "the overflow aborts later SDK output");
+		assert.equal(callerAbort.signal.aborted, false, "the caller signal is preserved and not aborted by the cap");
+		const restic = stopped.calls.find(({ argv }) => argv[0] === "restic");
+		assert.equal(restic?.context.abortSignal?.aborted, true, "only the exec context is aborted on overflow");
+		assert.deepEqual(stopped.removed, [{ path: temp, recursive: true, aborted: false }]);
+	}
+});
+
+it("does not publish whole-document JSON after cancellation, nonzero exit or truncation", async () => {
+	let abort = new AbortController();
+	for (const preview of [false, true]) {
+		const cancelled = fakeEnv({ stdout: "[]", abort });
+		const cancelledContext = withAbortSignal(abort.signal, context);
+		await assert.rejects(
+			preview
+				? pruneResticPreview(cancelled.env, { ...input, retention }, cancelledContext)
+				: runRestic(cancelled.env, "snapshots", input, cancelledContext),
+			/could not run/,
+		);
+		assert.deepEqual(cancelled.removed, [{ path: temp, recursive: true, aborted: false }]);
+		abort = new AbortController();
+		const failed = fakeEnv({ stdout: "[]", exitCode: 12 });
+		if (preview) {
+			await assert.rejects(
+				pruneResticPreview(failed.env, { ...input, retention }, context),
+				/could not produce a prune preview/,
+			);
+			await assert.rejects(
+				pruneResticPreview(fakeEnv({ stdout: "[" }).env, { ...input, retention }, context),
+				/full prune preview/,
+			);
+		} else {
+			const outcome = await runRestic(failed.env, "snapshots", input, context);
+			assert.equal(outcome.ok, false);
+			assert.equal(outcome.snapshots, undefined);
+			await assert.rejects(
+				runRestic(fakeEnv({ stdout: "[" }).env, "snapshots", input, context),
+				/could not read the snapshot response/,
+			);
+		}
+	}
+});
+
+it("reads large lossless rotation evidence without projecting display rows", async () => {
+	const scope = { host: "fixture-host", paths: ["/srv/a"], tags: ["daily"] };
+	const rows = Array.from({ length: 2000 }, (_, index) => ({
+		id: index.toString(16).padStart(64, "0"),
+		hostname: scope.host,
+		paths: [...scope.paths],
+		tags: [...scope.tags],
+		time: new Date(1_700_000_000_000 + index * 1000).toISOString(),
+		privateDisplay: "correct horse battery",
+	}));
+	const freshId = rows.at(-1)!.id;
+	const outcome = await runRestic(
+		fakeEnv({ chunks: fragment(JSON.stringify(rows)) }).env,
+		"snapshots",
+		{ ...input, snapshotLimit: 5000, snapshotVerification: { backupId: freshId, scope } },
+		context,
+	);
+	assert.equal(outcome.snapshots, undefined);
+	assert.deepEqual(outcome.rotationEvidence, {
+		freshId,
+		inScopeIds: rows.map(({ id }) => id).sort(),
+	});
+	assert.doesNotMatch(JSON.stringify(outcome), /correct horse battery/);
+	for (const invalidRows of [
+		[rows[0], rows[0]],
+		rows.map((row, index) => (index === rows.length - 1 ? { ...row, hostname: "other-host" } : row)),
+	]) {
+		await assert.rejects(
+			runRestic(
+				fakeEnv({ stdout: JSON.stringify(invalidRows) }).env,
+				"snapshots",
+				{ ...input, snapshotLimit: 5000, snapshotVerification: { backupId: freshId, scope } },
+				context,
+			),
+			/could not read the snapshot response/,
+		);
+	}
 });
 
 it("rejects incomplete or malformed prune previews and local repository aliases", async () => {
@@ -368,6 +501,65 @@ it("bounds snapshot rows and strips short secrets from published metadata", () =
 	assert.equal(result.length, 200);
 	assert.equal(result[0]?.id, rows.at(-1)?.id);
 	assert.doesNotMatch(JSON.stringify(result), /xy/);
+
+	const duplicateId = "d".repeat(64);
+	const duplicate = parseSnapshots(
+		JSON.stringify([
+			{ id: duplicateId, time: "2026-01-01T00:00:00Z", hostname: "old", paths: ["/old"] },
+			{ id: duplicateId, time: "2026-01-02T00:00:00Z", hostname: "new", paths: ["/new"] },
+			{ id: fullA, time: "Thu, 01 Jan 1970 00:00:00 UTC", hostname: "dated" },
+		]),
+		["UTC"],
+	);
+	assert.equal(duplicate.find(({ id }) => id === duplicateId)?.hostname, "new");
+	assert.equal(duplicate.find(({ id }) => id === duplicateId)?.paths[0], "/new");
+	assert.equal(duplicate.find(({ id }) => id === fullA)?.time, "", "secret-bearing accepted dates are blank");
+});
+
+it("verifies complete lossless rotation evidence and rejects ambiguous or incomplete rows", () => {
+	const scope = { host: "fixture-host", paths: ["/srv/a", "/srv/b"], tags: ["daily", "offsite"] };
+	const row = (id: string, extra: object = {}) => ({
+		id,
+		hostname: scope.host,
+		paths: [...scope.paths],
+		tags: [...scope.tags],
+		...extra,
+	});
+	const first = row("1".repeat(64));
+	const fresh = row("a".repeat(64));
+	const evidence = verifySnapshotEvidence(JSON.stringify([first, fresh]), "a".repeat(16), scope);
+	assert.deepEqual(evidence, { freshId: fresh.id, inScopeIds: [first.id, fresh.id] });
+	assert.deepEqual(
+		verifySnapshotEvidence(JSON.stringify([row(fresh.id, { tags: undefined })]), fresh.id, { ...scope, tags: [] })
+			.freshId,
+		fresh.id,
+	);
+	for (const rows of [
+		[first, fresh, row("b".repeat(64), { tags: [...scope.tags, "extra"] }), row(first.id)],
+		[first, row(fresh.id, { paths: [scope.paths[0]] })],
+		[first, row(fresh.id, { tags: "daily" })],
+		[first, row(fresh.id, { hostname: "other" })],
+		[first, row(fresh.id, { id: fresh.id.slice(1) })],
+	])
+		assert.throws(() => verifySnapshotEvidence(JSON.stringify(rows), fresh.id, scope), /complete snapshot evidence/);
+	assert.throws(
+		() => verifySnapshotEvidence(JSON.stringify([first, fresh]), "abc", scope),
+		/complete snapshot evidence/,
+	);
+	assert.throws(
+		() => verifySnapshotEvidence(JSON.stringify([row("a".repeat(64)), row(`${"a".repeat(63)}b`)]), "a", scope),
+		/complete snapshot evidence/,
+	);
+	const tooMany = Array.from({ length: 5001 }, (_, index) => row(index.toString(16).padStart(64, "0")));
+	assert.throws(() => verifySnapshotEvidence(JSON.stringify(tooMany), first.id, scope), /complete snapshot evidence/);
+	const display = parseSnapshots(JSON.stringify([row(fresh.id, { tags: [...scope.tags, "extra"] })]));
+	assert.equal(display[0]?.tags.length, 3, "the public display parser remains intentionally bounded and lossy");
+});
+
+it("normalizes and deduplicates only effective POSIX backup paths", () => {
+	assert.deepEqual(effectiveBackupPaths(["/srv/data/", "/srv//data", "/srv/other"]), ["/srv/data", "/srv/other"]);
+	assert.deepEqual(effectiveBackupPaths(["/srv/data", "/srv/data"]), ["/srv/data"]);
+	assert.throws(() => effectiveBackupPaths(["C:\\data"]), /POSIX/);
 });
 
 it("uses anchored, literal restore includes and passes exclude patterns and tags as values", async () => {
