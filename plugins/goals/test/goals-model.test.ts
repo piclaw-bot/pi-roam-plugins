@@ -610,7 +610,11 @@ it("uses the Plan worker’s real checklist to complete a goal", async (test) =>
 				let oldPrompt = "";
 				harness.respond([
 					async (request) => {
-						oldPrompt = JSON.stringify(request.messages.at(-1));
+						oldPrompt = JSON.stringify(
+							request.messages.find((message) =>
+								JSON.stringify(message).includes("Autonomous Goal Continuation"),
+							),
+						);
 						await savePlan("completed"); // Same text, newer Plan revision.
 						return fauxAssistantMessage("Resaved the old finished plan.");
 					},
