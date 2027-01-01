@@ -13,17 +13,14 @@ import {
 	defineFacet,
 	deny,
 	forbidden,
-	idOf,
 	invalid,
 	isFullPath,
-	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type Reference,
-	ThingsList,
 	type Watchable,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { Machine, type MachineId } from "@earendil-works/pi-roam/v1/environments";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { callerOfPrincipal, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	MachineConnections,
@@ -34,14 +31,18 @@ import {
 import { PlaceFoldersOf, placeReachNow, reachablePath } from "@earendil-works/pi-roam/v1/server/files";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { WorkspaceSearchPool } from "../../shared/workspace-finder/file-search.ts";
+import { resolveWorkspaceMachine } from "../../shared/workspace-finder/machine-target.ts";
 import {
 	EDITOR_MAX_BYTES,
 	EDITOR_MAX_IMAGE_BYTES,
 	EditorCopilotPreference,
+	EditorDocumentViewPreference,
 	EditorFontSizePreference,
 	EditorLineWrapPreference,
+	EditorLivePreviewPreference,
 	EditorPanePreference,
 	EditorProseFontPreference,
+	type EditorSaveTarget,
 	EditorService,
 	EditorTabSizePreference,
 	EditorVimPreference,
@@ -50,6 +51,7 @@ import {
 } from "./contract.ts";
 import { serveCopilot } from "./copilot.server.ts";
 import { canWriteEditorFile, computeContentSha256, decodeEditableUtf8, readEditorSnapshot } from "./file-ops.ts";
+import { SaveParts } from "./save-parts.ts";
 
 async function valueOnce<T>(member: Watchable<T>, ctx: Context): Promise<T> {
 	const watched = await member.watch(ctx);
@@ -58,25 +60,6 @@ async function valueOnce<T>(member: Watchable<T>, ctx: Context): Promise<T> {
 	} finally {
 		await watched.stop();
 	}
-}
-
-async function resolveDefaultMachineInWorkspace(
-	workspace: WorkspaceId,
-	callCtx: Ctx<PiRoamPrincipal>,
-): Promise<MachineId | undefined> {
-	for (const ws of [workspace, PI_WORKSPACE]) {
-		try {
-			const listRef = await callCtx.get(ThingsList, { workspace: ws, kind: Machine.name, from: "" });
-			const listed = await valueOnce(listRef.list, callCtx);
-			for (const row of listed.rows) {
-				const machineId = idOf(Machine, row);
-				if (machineId) return machineId;
-			}
-		} catch {
-			// Try fallback workspace.
-		}
-	}
-	return undefined;
 }
 
 async function connectMachineInWorkspace(
@@ -105,7 +88,7 @@ async function resolveWorkspaceRootFolder(
 	}
 	try {
 		const placeRef = await callCtx.get(PlaceFoldersOf, { workspace, machine });
-		const folders = await valueOnce(placeRef.folders, callCtx);
+		const folders = await valueOnce(placeRef.folders, callCtx).finally(() => placeRef.release());
 		if (folders.length > 0 && folders[0]) {
 			return folders[0];
 		}
@@ -125,7 +108,9 @@ function expandPathAgainstRoot(rawPath: string, rootFolder: string, homeFolder: 
 
 export default defineFacet((host, self) => {
 	self.contribute(Preferences, [
+		EditorDocumentViewPreference,
 		EditorPanePreference,
+		EditorLivePreviewPreference,
 		EditorVimPreference,
 		EditorCopilotPreference,
 		EditorFontSizePreference,
@@ -137,6 +122,7 @@ export default defineFacet((host, self) => {
 
 	serveCopilot(host);
 	const searchPool = new WorkspaceSearchPool();
+	const saveParts = new SaveParts();
 	// One guard across clients of this service, keyed by canonical machine and path.
 	const saving = new Set<string>();
 
@@ -152,16 +138,23 @@ export default defineFacet((host, self) => {
 				caller: Caller,
 				callCtx: Ctx<PiRoamPrincipal>,
 			) => {
-				const machine = explicitMachine ?? (await resolveDefaultMachineInWorkspace(workspace, callCtx));
-				if (!machine) {
-					throw invalid("args", "rcarmo.editor: no reachable machine found for this workspace.");
-				}
+				const machine = await resolveWorkspaceMachine(workspace, explicitMachine, callCtx);
 				const reach = await placeReachNow(things, { workspace, machine }, caller, callCtx);
 				if (reach.kind === "none") {
 					throw forbidden(reach.denial.text, { message: reach.denial.message });
 				}
 				const machineHost = await connectMachineInWorkspace(things, keep.value, workspace, machine, callCtx);
 				return { machine, reach, machineHost };
+			};
+
+			const writableTarget = async (
+				{ workspace, machine, path }: EditorSaveTarget,
+				caller: Caller,
+				callCtx: Ctx<PiRoamPrincipal>,
+			) => {
+				const { reach, machineHost } = await resolveMachineAndReach(workspace, machine, caller, callCtx);
+				if (reach.kind !== "use") throw forbidden("rcarmo.editor: machine Use access is required to save files.");
+				return { machineHost, resolvedPath: await reachablePath(machineHost, reach, workspace, path, callCtx) };
 			};
 
 			return {
@@ -327,19 +320,23 @@ export default defineFacet((host, self) => {
 					}
 				},
 
-				saveFile: async ({ workspace, machine, path, content, expectedSha256 }, callCtx) => {
+				savePart: async ({ upload, index, text, ...target }, callCtx) => {
 					if (!callCtx.principal) throw forbidden("rcarmo.editor: authentication required");
 					const caller = callerOfPrincipal(callCtx.principal);
-					const { reach, machineHost } = await resolveMachineAndReach(workspace, machine, caller, callCtx);
-					const resolvedPath = await reachablePath(machineHost, reach, workspace, path, callCtx);
+					if (index === 0) await writableTarget(target, caller, callCtx);
+					saveParts.add(JSON.stringify(caller), target, upload, index, text);
+					return { received: true as const };
+				},
 
-					if (reach.kind !== "use") {
-						throw forbidden("rcarmo.editor: machine Use access is required to save files.");
-					}
-
+				saveFile: async ({ workspace, machine, path, content: sent, upload, expectedSha256 }, callCtx) => {
+					if (!callCtx.principal) throw forbidden("rcarmo.editor: authentication required");
+					const caller = callerOfPrincipal(callCtx.principal);
+					const target = { workspace, machine, path, expectedSha256 };
+					const content = upload ? saveParts.take(JSON.stringify(caller), target, upload, sent) : sent;
 					const encoded = new TextEncoder().encode(content);
 					if (encoded.byteLength > EDITOR_MAX_BYTES)
 						throw invalid("args", "File exceeds the 2 MiB editor size limit.");
+					const { machineHost, resolvedPath } = await writableTarget(target, caller, callCtx);
 					const key = `${machineHost.env.id}\0${resolvedPath}`;
 					if (saving.has(key)) throw invalid("args", "A save is already in progress for this file. Try again.");
 					saving.add(key);

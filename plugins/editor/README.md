@@ -4,6 +4,14 @@ Edit code, configuration files and Markdown on a local machine or SSH host. Open
 
 [![Editor showing a TypeScript file with the workspace picker, cursor position, Wrap, Vim, Find, Send to Agent and Save.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/editor-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/editor-pane.png)
 
+## Edit a Markdown document
+
+In the Editor session pane, choose **Choose a document** to open an existing Markdown document or **+ New document** to create one in this session. Changes are shared live. Live preview offers YAML properties and editable tables. **Comment on selection** sends an anchored comment to the document's owning session. **Send to Agent** in the pane offers a separate, reviewed excerpt to this pane's conversation.
+
+Choose the renderer under **Your preferences → Editor → Markdown document view**. **Automatic** uses Editor when active and otherwise uses the built-in view. Choose Flint explicitly when installed and enabled. A disabled or missing choice falls back to **Built-in** without changing the saved preference.
+
+Markdown documents do not use machine folders, vault indexing, disk image uploads or Copilot. For a filesystem target, choose **File machine** when the pane offers multiple machines, then find the file on that machine. Changing the search machine leaves the current file open.
+
 ## Open and search a file
 
 In **Files**, open a source file, shell script, SQL query or Markdown document. If it opens in another view, choose **Show as → Edit** in the **File** pane. For example, open a Markdown file: it starts in **Live preview**. Tick a task or change a heading, then choose **Save** (`Mod+S`) to write the file.
@@ -58,7 +66,9 @@ Tables inside lists or quotes and tables over 4,096 cells stay in source form.
 
 ## Send a file reference or excerpt
 
-In the session’s **Editor** pane, choose **Send to Agent** to preview a file reference. To include a short excerpt, first select a range in the editor. Editor limits excerpts to 1,200 characters and never sends the entire buffer. It omits excerpts from common credential files and excerpts where it detects a private-key block or credential assignment. For Markdown, both **Source** and **Live preview** include the selected range as Markdown source. Check the preview for private material before sending. The **Files** viewers do not offer this action.
+In the session’s **Editor** pane, choose **Send to Agent** to preview a file reference. To include a short excerpt, first select a range in the editor. Both **Source** and **Live preview** share the selected Markdown as source text. In **Live preview**, the excerpt excludes hidden frontmatter. If you are editing a table cell, only text selected within that cell is included. **Select All** in the document shares only the file reference.
+
+Editor limits excerpts to 1,200 characters. It omits excerpts from common credential files and excerpts where it detects a private-key block or credential assignment. Check the preview for private material before sending. The **Files** viewers do not offer this action.
 
 ## Set editing preferences
 

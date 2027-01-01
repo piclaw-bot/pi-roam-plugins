@@ -2473,13 +2473,20 @@
  {
   "id": "C72",
   "status": "source-stated",
-  "text": "Hydra supplies server and worker machine implementations through pi-env's custom transport: the server connector reaches the local parent directly, whereas a worker holds a workspace-scoped target and requests a new single-use Unix socket for each connection start; the broker checks authority and pairing generation before connecting, unlinks the socket on first connection, writes the machine slot and relays the stream without giving the worker the controller socket, peer key or a reusable ticket.",
+  "text": "Hydra supplies server and worker machine implementations through pi-env's custom transport: the server connector reaches the local parent directly, whereas a worker holds a workspace-scoped target and requests a new single-use Unix socket for each connection start; the broker checks authority and pairing generation before connecting, unlinks the socket on first connection, writes the machine slot and relays the stream without handing the worker the controller socket, peer key or a reusable ticket (enforcing Work and pairing for plugin channels instead of an OS boundary against processes sharing the Pi service account).",
   "sources": [
    {
     "id": "hydrareadme",
     "lines": [
      1,
      47
+    ]
+   },
+   {
+    "id": "hydratools",
+    "lines": [
+     76,
+     79
     ]
    },
    {
@@ -2508,6 +2515,34 @@
     "lines": [
      183,
      230
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     93,
+     103
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     284,
+     290
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     322,
+     380
+    ]
+   },
+   {
+    "id": "hydratrans",
+    "lines": [
+     7,
+     38
     ]
    }
   ]
@@ -3068,6 +3103,244 @@
     "lines": [
      17,
      115
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C80",
+  "status": "source-stated",
+  "text": "Hydra implements the Machine interface and permits device-policy restrictions: creating a Hydra machine requires a Pi owner authorised to create the kind at that workspace, while invitations and revocation additionally require the machine's pair permission; the server integrates the machine's connection, status and deletion lifecycle with MachineKeeper, and the worker registers a harness contribution and execution environment.",
+  "sources": [
+   {
+    "id": "machines",
+    "lines": [
+     10,
+     32
+    ]
+   },
+   {
+    "id": "hydracontract",
+    "lines": [
+     29,
+     54
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     63,
+     84
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     214,
+     290
+    ]
+   },
+   {
+    "id": "hydragrants",
+    "lines": [
+     7,
+     11
+    ]
+   },
+   {
+    "id": "hydragrants",
+    "lines": [
+     64,
+     86
+    ]
+   },
+   {
+    "id": "hydrawrk",
+    "lines": [
+     136,
+     230
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C81",
+  "status": "source-stated",
+  "text": "The Pi server and Hydra parent share a trusted operating-system account while the parent admits authenticated Iroh connections under separate handshake and admission limits and periodically sweeps active pairings; on a Linux guest, the link service holds the identity under a separate account while a private systemd socket starts each execution stream under a non-root account where the wrapper validates the account and 32-hex protocol token before starting pi-env.",
+  "sources": [
+   {
+    "id": "hydrareadme",
+    "lines": [
+     1,
+     34
+    ]
+   },
+   {
+    "id": "hydratools",
+    "lines": [
+     1,
+     112
+    ]
+   },
+   {
+    "id": "hydrasup",
+    "lines": [
+     18,
+     129
+    ]
+   },
+   {
+    "id": "hydragrants",
+    "lines": [
+     10,
+     41
+    ]
+   },
+   {
+    "id": "hydrasvc",
+    "lines": [
+     1,
+     25
+    ]
+   },
+   {
+    "id": "hydrasock",
+    "lines": [
+     1,
+     12
+    ]
+   },
+   {
+    "id": "hydraenvsvc",
+    "lines": [
+     1,
+     19
+    ]
+   },
+   {
+    "id": "hydrarunenv",
+    "lines": [
+     1,
+     17
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C82",
+  "status": "source-stated",
+  "text": "Manual pairing publishes a ten-minute single-use invitation under the slot lock; agent-assisted provisioning requires owner approval in Inbox, rechecks the reviewed destination and creates a durable provisioning lease before delivery (passing a handoff profile's script separately from its installation block), never automatically repeats an uncertain dispatch, and checks the resulting peer pin before reporting success.",
+  "sources": [
+   {
+    "id": "hydrareadme",
+    "lines": [
+     21,
+     75
+    ]
+   },
+   {
+    "id": "hydratools",
+    "lines": [
+     27,
+     47
+    ]
+   },
+   {
+    "id": "hydratools",
+    "lines": [
+     74,
+     86
+    ]
+   },
+   {
+    "id": "hydrainvite",
+    "lines": [
+     56,
+     292
+    ]
+   },
+   {
+    "id": "hydraprov",
+    "lines": [
+     48,
+     412
+    ]
+   },
+   {
+    "id": "hydrahoff",
+    "lines": [
+     22,
+     261
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C83",
+  "status": "source-stated",
+  "text": "Non-hexadecimal requests on the parent socket return the current path, enrolment counters or link history without starting pi-env; history readers share queries and discard cached reports when a generation check detects a changed pairing, while owner revocation verifies the observed pairing, durably removes pending invitations, rechecks authority and generation before removing the peer and its history, and then closes worker channels and resets the server connection.",
+  "sources": [
+   {
+    "id": "hydratools",
+    "lines": [
+     82,
+     115
+    ]
+   },
+   {
+    "id": "hydrametrics",
+    "lines": [
+     56,
+     208
+    ]
+   },
+   {
+    "id": "hydragrants",
+    "lines": [
+     89,
+     123
+    ]
+   },
+   {
+    "id": "hydragrants",
+    "lines": [
+     140,
+     176
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     63,
+     84
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     105,
+     115
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     239,
+     263
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     292,
+     321
+    ]
+   },
+   {
+    "id": "hydrawrk",
+    "lines": [
+     140,
+     178
     ]
    }
   ]
