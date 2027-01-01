@@ -173,8 +173,8 @@
       "pluginName": "rcarmo.drawio",
       "packageName": "@rcarmo/pi-roam-plugin-drawio",
       "title": "Draw.io",
-      "version": "0.1.14",
-      "description": "Open and edit Draw.io diagrams in Files with a local sandboxed editor, and validate or inspect mxGraph XML from Code Mode.",
+      "version": "0.2.0",
+      "description": "Edit native Draw.io diagrams and workspace files in one offline sandboxed editor. Inspect and update saved diagrams from Code Mode.",
       "icon": "draw",
       "iconSvg": "plugins/drawio/icon.svg",
       "default": "off",
@@ -190,6 +190,7 @@
         "pi.files",
         "pi.harness",
         "pi.layout",
+        "pi.mentions",
         "pi.sessions",
         "pi.transcript"
       ],
@@ -265,7 +266,7 @@
       "pluginName": "rcarmo.editor",
       "packageName": "@rcarmo/pi-roam-plugin-editor",
       "title": "Editor",
-      "version": "1.1.2",
+      "version": "1.2.0",
       "description": "CodeMirror 6 + Shiki in-pane file editor for local and remote pi-env machines with optimistic concurrency, Vim mode, and RBAC read-only fallback.",
       "icon": "code",
       "iconSvg": "plugins/editor/icon.svg",
@@ -284,8 +285,10 @@
         "pi.files",
         "pi.harness",
         "pi.layout",
+        "pi.markdown-documents",
         "pi.preferences",
         "pi.sessions",
+        "pi.things",
         "pi.transcript"
       ],
       "tags": [
@@ -314,7 +317,7 @@
       "pluginName": "rcarmo.flint",
       "packageName": "@rcarmo/pi-roam-plugin-flint",
       "title": "Flint",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "description": "Obsidian-style Markdown vault editor with cursor-aware live preview, typed properties, wikilinks, editable tables, image insert/resize/crop, outline, backlinks and autosave.",
       "icon": "edit_square",
       "iconSvg": "plugins/flint/icon.svg",
@@ -333,8 +336,10 @@
         "pi.files",
         "pi.harness",
         "pi.layout",
+        "pi.markdown-documents",
         "pi.preferences",
         "pi.sessions",
+        "pi.things",
         "pi.transcript"
       ],
       "tags": [
@@ -548,7 +553,7 @@
       "pluginName": "rcarmo.images",
       "packageName": "@rcarmo/pi-roam-plugin-images",
       "title": "Images",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Offline image inspection, editing, SVG rasterisation and GIF tools for session agents.",
       "icon": "image",
       "iconSvg": "plugins/images/icon.svg",
@@ -572,7 +577,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.images"
       },
-      "updatedAt": "2026-12-27",
+      "updatedAt": "2027-01-01",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -584,8 +589,8 @@
       "pluginName": "rcarmo.kanban",
       "packageName": "@rcarmo/pi-roam-plugin-kanban",
       "title": "Kanban",
-      "version": "0.5.2",
-      "description": "Open .kanban.md boards, edit cards, and move work between lanes while saving directly to Markdown.",
+      "version": "0.6.0",
+      "description": "Edit native Kanban board Things and .kanban.md files with revision-checked saves and live guidance.",
       "icon": "view_column_2",
       "iconSvg": "plugins/kanban/icon.svg",
       "default": "off",
@@ -602,6 +607,7 @@
         "pi.files",
         "pi.harness",
         "pi.layout",
+        "pi.mentions",
         "pi.sessions",
         "pi.transcript"
       ],
@@ -631,8 +637,8 @@
       "pluginName": "rcarmo.mindmap",
       "packageName": "@rcarmo/pi-roam-plugin-mindmap",
       "title": "Mindmap",
-      "version": "0.6.2",
-      "description": "Open .mindmap.yaml, .mindmap.yml and .myaml files in a visual mind map editor with cross-references, four layouts, keyboard and drag editing, and SVG/PNG export.",
+      "version": "0.7.0",
+      "description": "Edit native mind map Things and YAML map files with cross-references, four layouts and SVG/PNG export.",
       "icon": "call_split",
       "iconSvg": "plugins/mindmap/icon.svg",
       "default": "off",
@@ -650,6 +656,7 @@
         "pi.files",
         "pi.harness",
         "pi.layout",
+        "pi.mentions",
         "pi.preferences",
         "pi.sessions",
         "pi.transcript"
@@ -678,7 +685,7 @@
       "pluginName": "rcarmo.notify",
       "packageName": "@rcarmo/pi-roam-plugin-notify",
       "title": "Notify",
-      "version": "0.4.12",
+      "version": "0.4.13",
       "description": "Pushover and HTTPS Web Push / webhook operator alerts with pi.secrets vault sealing, optional model summarizer, session triggers, and quiet-hour suppression.",
       "icon": "bolt",
       "iconSvg": "plugins/notify/icon.svg",
@@ -715,7 +722,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.notify"
       },
-      "updatedAt": "2026-12-28",
+      "updatedAt": "2027-01-01",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"
@@ -1060,7 +1067,7 @@
       "pluginName": "rcarmo.scheduler",
       "packageName": "@rcarmo/pi-roam-plugin-scheduler",
       "title": "Scheduler",
-      "version": "0.2.12",
+      "version": "0.2.13",
       "description": "Cron and one-shot scheduled agent prompts and shell scripts with IANA timezones, quiet-hour gates, per-task model overrides, Preferences defaults, and a session Scheduler pane.",
       "icon": "calendar_month",
       "iconSvg": "plugins/scheduler/icon.svg",
@@ -1095,7 +1102,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.scheduler"
       },
-      "updatedAt": "2026-12-29",
+      "updatedAt": "2027-01-01",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"

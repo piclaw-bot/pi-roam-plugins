@@ -15,11 +15,13 @@ Choose **Send test notification**, then open **+ → Notify** in a session and c
 
 ## Choose when to send alerts
 
-- **Alert when a session fails** is on by default. A generation error produces a high-priority alert with up to 300 characters of the error message.
-- **Alert when a background run completes** is off by default. The built-in worker reports every normally completed turn, including interactive replies. The alert includes up to 240 characters of the reply.
+- **Alert when a session fails** is on by default. A terminal model error produces a high-priority alert with up to 300 characters of the model diagnostic. Notify sends that diagnostic only when the run’s final assistant entry matches it; task, compaction and interruption failures use a fixed reason instead. Errors that Pi Roam retries successfully do not alert.
+- **Alert when a background run completes** is off by default. The built-in worker reports normally completed answers, including interactive replies, with up to 240 characters of the reply. Aborted, reset, cut, terminated or otherwise non-final answers do not alert.
 - **Alert when a session needs input** is on by default, but requires another source to report `needs_you`. The built-in worker reports only errors and completions.
 
 Agents can also send alerts directly with `rcarmo__notify__push__send`, independently of the automatic triggers.
+
+Automatic end-of-run alerts are best effort. The process that commits the end calls the hook once; Pi Roam does not replay a call lost when that process stops. It does not make a hook failure block the run. If the process restarts during retry backoff, a later completed run can still alert normally.
 
 Quiet hours are off by default. Enable **Suppress low and normal alerts during quiet hours** and save an `HH:MM` interval and IANA time zone (initially 23:00–07:00 UTC). Notify logs suppressed alerts without sending them later. High-priority alerts (`high`), tests and agent requests with `force: true` bypass quiet hours.
 
