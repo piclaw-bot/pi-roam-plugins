@@ -22,7 +22,7 @@ import {
 	type Watchable,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { callerOf, givesTo, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { callerOf, givesTo, Http, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { archiveDirectory, archiveErrorText, confinedPath } from "./archive-paths.ts";
 import {
 	ArchiveId,
@@ -34,7 +34,10 @@ import {
 	type RowTarget,
 } from "./contract.ts";
 import { CrmStore } from "./crm-store.ts";
+import { MailBrowse } from "./mail-browse.ts";
+import { PDF_ROUTE } from "./mail-browse-contract.ts";
 import * as op from "./operations.ts";
+import { pdfFrame } from "./pdf-frame.ts";
 import { crmPlugin } from "./plugin.ts";
 
 const EMPTY_LINK = null;
@@ -120,7 +123,11 @@ function archiveReadable(
 	});
 }
 
-export default defineFacet((host) => {
+export default defineFacet((host, scope) => {
+	scope.contribute(Http, {
+		csp: { "frame-src": ["'self'"] },
+		routes: { [`GET ${PDF_ROUTE}`]: { public: true, handler: pdfFrame } },
+	});
 	const graphInProgress = new Set<ArchiveId>();
 	host.serve(LinkKey, (_params, self) => {
 		const runtime = self.registry(ServerRuntime);
@@ -134,11 +141,30 @@ export default defineFacet((host) => {
 		};
 	});
 	thingServer(host, ArchiveKind, {
-		accepts: { 1: {} },
-		implement: ({ thing, caller, self }) => {
+		accepts: { 1: {}, 2: {} },
+		implement: ({ thing, workspace, caller, self }) => {
 			const runtime = self.registry(ServerRuntime);
 			const book = () => archiveDirectory(runtime.value.dataDir, thing);
+			// The Thing gates each method. Check the same grant again after asynchronous MIME
+			// parsing too, so no result is released if permission was withdrawn in flight.
+			const browse =
+				<A, T>(call: (mail: MailBrowse, args: A) => T) =>
+				async (args: A, ctx: Ctx<PiRoamPrincipal>): Promise<Awaited<T>> => {
+					await admitted(workspace, thing, caller, ctx);
+					const answer = await withBook(book, ctx, (crm) =>
+						call(new MailBrowse(crm, JSON.stringify([workspace, thing])), args),
+					);
+					await admitted(workspace, thing, caller, ctx);
+					ctx.abortSignal?.throwIfAborted();
+					return answer;
+				};
 			return {
+				browseMessages: browse((mail, args: Parameters<MailBrowse["search"]>[0]) => mail.search(args)),
+				browseContactMail: browse((mail, args: Parameters<MailBrowse["contact"]>[0]) => mail.contact(args)),
+				browseThread: browse((mail, args: Parameters<MailBrowse["thread"]>[0]) => mail.thread(args)),
+				browseBody: browse((mail, args: Parameters<MailBrowse["body"]>[0]) => mail.body(args)),
+				browseAttachments: browse((mail, args: Parameters<MailBrowse["files"]>[0]) => mail.files(args)),
+				browseAttachment: browse((mail, args: Parameters<MailBrowse["file"]>[0]) => mail.file(args)),
 				stats: bookMethod(book, op.stats),
 				stages: async () => result(op.stages()),
 				identities: bookMethod(book, (crm) => ({ identities: crm.identities() })),
