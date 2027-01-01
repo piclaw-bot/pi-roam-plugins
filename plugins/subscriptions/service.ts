@@ -58,10 +58,13 @@ export interface SubscriptionServiceOptions {
 	readonly redact?: ((text: string, secret: string) => string) | undefined;
 }
 
-function defaultRedact(text: string, secret: string): string {
-	return (secret === "" ? text : text.replaceAll(secret, "[redacted]"))
+export function defaultRedact(text: string, secret: string): string {
+	const trimmed = secret.trim();
+	const scrubbed = secret === "" ? text : text.replaceAll(secret, "[redacted]");
+	return (trimmed !== "" && trimmed !== secret ? scrubbed.replaceAll(trimmed, "[redacted]") : scrubbed)
 		.replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
-		.replace(/token\s+\S+/gi, "token [redacted]");
+		.replace(/token\s+\S+/gi, "token [redacted]")
+		.replace(/(authorization"?\s*[:=]\s*"?)(?!Bearer \[redacted\])[^\s",}]+/gi, "$1[redacted]");
 }
 
 // Copy only public account fields. A resolved credential can also contain a bearer token,
