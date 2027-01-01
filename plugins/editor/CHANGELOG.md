@@ -1,8 +1,12 @@
 # Changelog
 
-## [1.1.2] - 2027-01-01
+## [1.1.3] - 2027-01-01
 
 - Save files between 1 and 2 MiB. They opened, but saving closed the connection to Pi Roam.
+
+## [1.1.2] - 2027-01-01
+
+- Keep hidden frontmatter and whole-body selections out of **Send to Agent** excerpts in **Live preview**. When editing a table cell, share only the selected cell text with its file line number.
 
 ## [1.1.1] - 2027-01-01
 

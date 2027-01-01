@@ -25,7 +25,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { CODEMODE_TOOL_NAME, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
-import { mayShareExcerpt, selectedExcerpt } from "../../../shared/markdown-source/share-context.ts";
+import { boundedExcerpt, mayShareExcerpt, selectedExcerpt } from "../../../shared/markdown-source/share-context.ts";
 import {
 	buildFrontmatterDecorations,
 	buildShikiDecorations,
@@ -94,6 +94,38 @@ it("keeps the parts of a long save in order, whole characters and apart by calle
 	for (let n = 3; n <= 7; n++) kept.add("ann", `upload-${n}`, 0, "kept");
 	assert.throws(() => kept.take("ann", "upload-3"), /did not arrive/, "the oldest of too many is dropped");
 	assert.equal(kept.take("ann", "upload-7"), "kept");
+});
+
+it("bounds excerpts to the visible body without changing file line numbers", () => {
+	const doc = Text.of(["---", "title: hidden", "---", "body", "more", "tail"]);
+	const floor = doc.line(4).from;
+	assert.equal(selectedExcerpt(doc, 0, doc.length, floor), null);
+	assert.equal(selectedExcerpt(doc, floor, doc.length, floor), null);
+	assert.equal(selectedExcerpt(doc, 0, floor, floor), null);
+	assert.equal(selectedExcerpt(doc, floor, floor + 1, doc.length + 1), null);
+	assert.equal(selectedExcerpt(doc, -1, floor + 1, floor), null);
+	assert.equal(selectedExcerpt(doc, floor, doc.length + 1, floor), null);
+	assert.deepEqual(selectedExcerpt(doc, doc.line(2).from, doc.line(6).from, floor), {
+		text: "body\nmore\n",
+		firstLine: 4,
+		lastLine: 5,
+		truncated: false,
+	});
+	assert.deepEqual(selectedExcerpt(doc, 4, 17), {
+		text: "title: hidden",
+		firstLine: 2,
+		lastLine: 2,
+		truncated: false,
+	});
+});
+
+it("bounds raw cell excerpts without splitting a surrogate at the cap", () => {
+	const text = `${"a".repeat(1199)}🚀${"b".repeat(40)}`;
+	assert.deepEqual(boundedExcerpt(text, 0, text.length), { text: "a".repeat(1199), truncated: true });
+	assert.deepEqual(boundedExcerpt(text, 1199, 1201), { text: "🚀", truncated: false });
+	assert.equal(boundedExcerpt(text, 1201, 1201), null);
+	assert.equal(boundedExcerpt(text, NaN, 1), null);
+	assert.equal(boundedExcerpt("  ", 0, 2), null);
 });
 
 it("bounds snapshot reads, rejects size changes and closes the reader on every path", async () => {
