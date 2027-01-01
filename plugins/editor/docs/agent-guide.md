@@ -6,7 +6,7 @@ When discussing a change or an error, open the relevant source line beside the c
 
 Inspect `api("rcarmo__editor")` in Code Mode. For example, `rcarmo__editor__open({ path: "src/app.ts", line: 42 })` shows the file to session viewers. The optional line starts at 1. Relative paths use the conversation’s working folder. For another machine, pass its `machine` ID and an absolute path. Check the returned machine and path.
 
-Each viewer needs Read access to the machine and access to that path. Editing requires Use, write permission on the file and UTF-8 text up to 2 MiB; each read rechecks that permission. To discuss unsaved text, ask the person to select a short excerpt in **Source** or **Live preview** and review **Send to Agent** for sensitive details.
+Each viewer needs Read access to the machine and access to that path. Editing requires Use, write permission on the file and UTF-8 text up to 2 MiB; each read rechecks that permission. To discuss unsaved text, ask the person to select a short excerpt in **Source** or **Live preview** and review **Send to Agent** for sensitive details. In **Live preview**, they can select body text or text in the active table cell. Hidden frontmatter stays out of the excerpt. **Select All** in the document shares only the file reference.
 
 ## Protect local drafts
 
