@@ -122,7 +122,7 @@ export const ThemeStateSchema = obj({
 	updatedAt: int({ min: 0 }),
 }) as Schema<ThemeThingState>;
 
-/** Name/mode/active only: the whole of what an agent may learn about a folder theme. */
+/** Name/mode/active only: what the catalogue tick gives without Read. */
 export const ThemeSummarySchema = obj({
 	mode: oneOf("light", "dark", "auto"),
 	active: bool(),
@@ -132,13 +132,12 @@ export const ThemeSummarySchema = obj({
 export const ThemeEditorView = themesPlugin.view("editor");
 
 /**
- * An editable theme living in a folder. Making one is a person's (Editor of
- * the place); agents can neither make, configure nor activate one. Read is
- * people-only at Viewer — appearance is public to everyone present in the
- * folder, so the theme applies to them — while the catalogue tick (Viewer,
- * agents included) gives only the summary. Configure is people-only at
- * Editor and carries save/activate. The folder owns its selection, so a
- * moved Thing cannot replace the destination choice. Disable here opts a subtree out.
+ * An editable theme living in a folder. The v1 declaration below was
+ * people-only; v3 (see `ThemeKind`) gives agents the same role rules as
+ * people: make at Editor of the place, Read at Viewer, Configure (save/
+ * activate) at Editor, while the catalogue tick gives only the summary.
+ * The folder owns its selection, so a moved Thing cannot replace the
+ * destination choice. Disable here opts a subtree out.
  */
 export const ThemeKindV1 = themesPlugin.thing("theme", {
 	version: 1,
@@ -170,9 +169,17 @@ export const ThemeKindV1 = themesPlugin.thing("theme", {
 
 // Even an optional argument changes Chord's fingerprint. Keep the v1 wire
 // declaration above; old requests can only act in the reference's workspace.
-export const ThemeKind = ThemeKindV1.evolve((e) =>
+const ThemeKindV2 = ThemeKindV1.evolve((e) =>
 	e.args("setActive", obj({ active: bool(), expectedRevision: int({ min: 0 }), expectedHome: opt(WorkspaceId) })),
 );
+
+// v3: agents under the same role rules as people (#474). Only the audience
+// of the read/configure ticks and of make changes; no member or wire shape
+// does, so the tick edit restates what read already gives.
+export const ThemeKind = ThemeKindV2.evolve((e) => e.changeTick("read", { gives: ["theme"] }), {
+	for: { read: "all", configure: "all" },
+	make: { atLeast: editor },
+});
 
 export type ThemeThingId = IdOf<typeof ThemeKind>;
 export const ThemeThingId = str<ThemeThingId>({ min: 1, max: 120 });

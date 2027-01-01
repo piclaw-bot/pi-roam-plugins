@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.0] - 2027-01-01
+
+- Session agents get full access to theme Things under the same role rules as people: `rcarmo__themes__theme__list`, `__read`, `__make` (from a built-in or a full state, forced inactive), `__save` (revision-fenced), `__set_active` (home-checked), `__export` and `__import`, plus `rcarmo__themes__catalog__read` for one built-in palette's full colour values. Personal preferences stay the person's.
+
+
 ## [0.2.1] - 2026-12-30
 
 - Apply any of the 56 starting templates to an existing theme draft. Applying a template leaves activation unchanged and requires confirmation if the draft has unsaved edits.

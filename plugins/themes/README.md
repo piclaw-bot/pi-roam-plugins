@@ -10,7 +10,7 @@ Open **Your preferences → Themes** or run **Open theme gallery…** from `Cmd+
 
 **Light** and **Dark** filter the gallery to palettes with a fixed appearance. **Auto** lists palettes such as Default, GitHub and Solarized that follow Pi Roam’s appearance setting. If Pi Roam follows the system, those palettes switch when the system changes.
 
-Agents can list palettes, accent swatches and visible folder themes with `rcarmo__themes__catalog__list` in Code Mode. For each folder theme, the tool returns its name, mode, active status and home folder depth.
+Agents can list palettes, accent swatches and visible folder themes with `rcarmo__themes__catalog__list` in Code Mode, and read one palette's full colour values with `rcarmo__themes__catalog__read`.
 
 ## Folder themes
 
@@ -26,7 +26,7 @@ To make one, open the gallery in the folder and choose **Duplicate as theme Thin
 
 Precedence is folder theme, then your personal palette/tint, then Default. If you would rather always see your own palette, turn on **Always use my palette** in **Your preferences → Themes** (off by default). A theme’s striped-tables setting can follow your preference, or force stripes on or off in its folder; glow is a theme property too.
 
-Only people can create, edit or activate themes. The catalogue tool never exposes folder theme colour values. Deleting the selected theme restores the nearest ancestor theme or your palette.
+Session agents can create, edit, activate and export/import themes under the same role rules as people (Read at Viewer; make, save and activate at Editor of the theme's home folder), through `rcarmo__themes__theme__list`, `__read`, `__make`, `__save`, `__set_active`, `__export` and `__import`. A theme made or imported by an agent starts inactive. Personal palette and tint preferences stay the person's. Deleting the selected theme restores the nearest ancestor theme or your palette.
 
 ## Edit a theme
 

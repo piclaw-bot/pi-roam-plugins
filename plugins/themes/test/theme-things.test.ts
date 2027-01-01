@@ -1,7 +1,7 @@
 // Editable theme Things (#436): schema/security corpus, nearest-ancestor
 // resolution over generated trees, activation exclusivity, derive parity,
 // contrast anchors, migration, remembered-cache fallback, and RBAC through a
-// real kind server (agents cannot make/configure/activate).
+// real kind server (agents under the same role rules as people, #474).
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
@@ -362,7 +362,7 @@ it("rejects the old displayed home after a completed move even at the same revis
 
 it("accepts legacy local activation but requires an explicit home for inherited themes", async () => {
 	assert.equal(ThemeKindV1.contract.fingerprint, "5212da8eef8c7321");
-	assert.equal(ThemeKind.contract.version, 2);
+	assert.equal(ThemeKind.contract.version, 3);
 	const ann = await k.person("Ann");
 	const child = await k.workspace("legacy-theme" as SessionId);
 	const thing = await k.thingIn(k.pi, "Shared");
@@ -568,7 +568,7 @@ for (const race of ["cancel", "move", "move and save", "deny prior", "deny targe
 		);
 	});
 
-it("viewer reads appearance but cannot configure; agent gets summary only", async () => {
+it("viewer reads but cannot configure; agent viewer reads, agent editor configures", async () => {
 	const ann = await k.person("Ann");
 	const vic = await k.person("Vic");
 	const thing = await k.thingIn(k.pi, "Folder theme", { base: "dracula" });
@@ -578,26 +578,47 @@ it("viewer reads appearance but cannot configure; agent gets summary only", asyn
 		assert.equal(ref.save, undefined);
 		assert.equal(ref.setActive, undefined);
 	});
+	// An agent holding Viewer reads the full state but cannot write.
 	const session = "theme-agent-session" as SessionId;
-	await k.role(k.pi, thing, { kind: "agent", session }, "editor");
+	await k.role(k.pi, thing, { kind: "agent", session }, "viewer");
 	const agent = { kind: "worker", session } as const;
-	const granted = await k.granted(agent, k.pi, thing);
-	assert.ok(granted.includes("summary"), `agent summary granted: ${granted}`);
-	assert.ok(!granted.includes("theme"), `agent must not read values: ${granted}`);
-	assert.ok(!granted.includes("save") && !granted.includes("setActive"), `agent no writes: ${granted}`);
+	let granted = await k.granted(agent, k.pi, thing);
+	assert.ok(granted.includes("theme"), `agent viewer reads values: ${granted}`);
+	assert.ok(!granted.includes("save") && !granted.includes("setActive"), `agent viewer no writes: ${granted}`);
 	await k.holding(agent, k.pi, thing, async (ref, ctx) => {
-		await until(ref.summary!, (summary) => summary.mode === "dark", within("agent summary", ctx));
-		assert.equal(ref.theme, undefined);
+		await until(ref.theme!, (state) => state.base === "dracula", within("agent reads theme", ctx));
 		assert.equal(ref.save, undefined);
 		assert.equal(ref.setActive, undefined);
 	});
-	// The editor person who made it can configure.
+	// The same agent at Editor saves and activates, revision-fenced, home-checked.
+	await k.role(k.pi, thing, { kind: "agent", session }, "editor");
+	granted = await k.granted(agent, k.pi, thing);
+	assert.ok(granted.includes("save") && granted.includes("setActive"), `agent editor writes: ${granted}`);
+	await k.holding(agent, k.pi, thing, async (ref, ctx) => {
+		const state = await until(ref.theme!, () => true, ctx);
+		await assert.rejects(
+			ref.save!({ theme: state, expectedRevision: state.revision + 1 }, ctx),
+			/theme or home changed/,
+		);
+		const saved = await ref.save!({ theme: { ...state, glow: true }, expectedRevision: state.revision }, ctx);
+		assert.equal(saved.glow, true);
+		await assert.rejects(
+			ref.setActive!(
+				{ active: true, expectedRevision: saved.revision, expectedHome: "elsewhere" as typeof k.pi },
+				ctx,
+			),
+			/theme home changed/,
+		);
+		const active = await ref.setActive!({ active: true, expectedRevision: saved.revision, expectedHome: k.pi }, ctx);
+		assert.equal(active.active, true);
+	});
+	// The editor person who made it can still configure.
 	await k.holding(ann, k.pi, thing, async (ref) => {
 		assert.ok(ref.save && ref.setActive);
 	});
 });
 
-it("agent cannot make a theme Thing; editor person can", async () => {
+it("agent editor makes a theme Thing; viewer cannot", async () => {
 	const ann = await k.person("Ann");
 	const vic = await k.person("Vic");
 	await k.role(k.pi, k.pi, { kind: "person", person: vic.person }, "viewer");
@@ -614,9 +635,10 @@ it("agent cannot make a theme Thing; editor person can", async () => {
 			context,
 			{ principal },
 		);
-	// Agents are Editors in their session workspace, but make is people-only.
-	await assert.rejects(makeAs({ kind: "worker", session }, workspace));
-	// A Viewer person cannot make one either.
+	// Agents are Editors in their session workspace, and make is no longer people-only.
+	const agentMade = await makeAs({ kind: "worker", session }, workspace);
+	assert.ok(agentMade.thing);
+	// A Viewer person still cannot make one.
 	await assert.rejects(makeAs(vic, k.pi));
 	const made = await makeAs(ann, k.pi);
 	assert.ok(made.thing);

@@ -2,6 +2,7 @@
 // separate server-only choice, never two successive writes to siblings.
 import {
 	bool,
+	Caller,
 	type Ctx,
 	callerKeyOf,
 	defineFacet,
@@ -10,7 +11,6 @@ import {
 	map,
 	method,
 	obj,
-	PersonId,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type Reference,
@@ -19,7 +19,7 @@ import {
 	Workspace,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { Gives, PageHeadScripts, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { callerOfPrincipal, Gives, PageHeadScripts, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import {
 	IgnoreFolderThemesPreference,
@@ -66,7 +66,7 @@ const Store = themesPlugin.local("selection-store", {
 	members: {
 		choices: Choices,
 		select: method(
-			obj({ home: WorkspaceId, thing: ThingId, active: bool(), by: PersonId, expectedRevision: int({ min: 0 }) }),
+			obj({ home: WorkspaceId, thing: ThingId, active: bool(), by: Caller, expectedRevision: int({ min: 0 }) }),
 		),
 		forget: method(obj({ thing: ThingId })),
 		drop: method(obj({ home: WorkspaceId })),
@@ -102,7 +102,7 @@ export default defineFacet((host, self) => {
 			select: async ({ home, thing, active, by, expectedRevision }, ctx) => {
 				const grants = await ctx.get(Gives, {
 					workspace: home,
-					callerKey: callerKeyOf({ kind: "person", person: by }),
+					callerKey: callerKeyOf(by),
 				});
 				requireConfigure(grants, thing);
 				const target = await ctx.get(ThemeKind.contract, { workspace: home, thing });
@@ -195,8 +195,11 @@ export default defineFacet((host, self) => {
 				operation: ThemeThingState | boolean,
 				expectedHome?: WorkspaceId,
 			) => {
-				if (ctx.principal?.kind !== "person") throw refused("refusedInvalid", "people only");
-				const by = ctx.principal.person;
+				// People and session agents alike, under their own role at the
+				// theme's home (checked through Gives below); never the server.
+				if (!ctx.principal || ctx.principal.kind === "server")
+					throw refused("refusedAccess", "a person or session agent must do this");
+				const by = callerOfPrincipal(ctx.principal);
 				const home = place.workspace.value;
 				if (!home || (expectedHome !== undefined && home !== expectedHome))
 					throw refused("refusedHome", "theme home changed");
@@ -213,7 +216,7 @@ export default defineFacet((host, self) => {
 					} else {
 						const grants = await ctx.get(Gives, {
 							workspace: home,
-							callerKey: callerKeyOf({ kind: "person", person: by }),
+							callerKey: callerKeyOf(by),
 						});
 						await value.update((stored) => {
 							requireConfigure(grants, thing);
