@@ -699,6 +699,16 @@ it("alerts once for how a run ended, not for each response that was retried", as
 			};
 			const harness = await testHarness(server, { plugins: [notifyDir, TEST_PLACES] }, context);
 			try {
+				const sleepingGeneration = async (open: Awaited<ReturnType<typeof harness.harness>>) => {
+					const deadline = Date.now() + 10_000;
+					for (;;) {
+						const inspection = await open.durable.inspect(context);
+						const generation = inspection.tasks.find((task) => task.state.kind === "sleeping");
+						if (generation) return generation.record.id;
+						assert.ok(Date.now() < deadline, "generation did not enter retry backoff");
+						await delay(20);
+					}
+				};
 				const failing = (errorMessage: string) => () =>
 					fauxAssistantMessage("", { stopReason: "error", errorMessage });
 				harness.respond([
@@ -726,13 +736,7 @@ it("alerts once for how a run ended, not for each response that was retried", as
 				]);
 				const interrupted = harness.ask("Restart during backoff", context).catch((error) => error);
 				const beforeRestart = await harness.harness(context);
-				const sleepingDeadline = Date.now() + 10_000;
-				for (;;) {
-					const inspection = await beforeRestart.durable.inspect(context);
-					if (inspection.tasks.some((task) => task.state.kind === "sleeping")) break;
-					assert.ok(Date.now() < sleepingDeadline, "generation did not enter retry backoff");
-					await delay(20);
-				}
+				await sleepingGeneration(beforeRestart);
 				await harness.restart(context);
 				await interrupted;
 				const recovered = { trigger: "completed", message: "Recovered after the process restart." };
@@ -741,6 +745,30 @@ it("alerts once for how a run ended, not for each response that was retried", as
 				harness.respond([() => fauxAssistantMessage("Next run after recovery.")]);
 				assert.equal((await harness.ask("Run after the recovered one", context)).status, "done");
 				assert.deepEqual(await deliveries(4), [
+					{ trigger: "completed", message: "Next run after recovery." },
+					recovered,
+					exhausted,
+					completed,
+				]);
+
+				harness.respond([failing("429 abort during backoff")]);
+				const aborting = harness.ask("Abort during backoff", context);
+				const current = await harness.harness(context);
+				const task = await sleepingGeneration(current);
+				assert.equal(await current.durable.abortTask(task, context), "marked");
+				assert.equal((await aborting).status, "unanswered");
+				await delay(100);
+				assert.deepEqual(await deliveries(4), [
+					{ trigger: "completed", message: "Next run after recovery." },
+					recovered,
+					exhausted,
+					completed,
+				]);
+
+				harness.respond([() => fauxAssistantMessage("Fresh answer after abort.")]);
+				assert.equal((await harness.ask("Fresh run after abort", context)).status, "done");
+				assert.deepEqual(await deliveries(5), [
+					{ trigger: "completed", message: "Fresh answer after abort." },
 					{ trigger: "completed", message: "Next run after recovery." },
 					recovered,
 					exhausted,
