@@ -168,7 +168,7 @@
     },
     "plugins/goals": {
       "name": "@rcarmo/pi-roam-plugin-goals",
-      "version": "0.2.10",
+      "version": "0.2.11",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
