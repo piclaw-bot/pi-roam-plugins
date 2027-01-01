@@ -119,6 +119,13 @@ class EditableTableWidget extends WidgetType {
 		let activeRow = 0,
 			activeCol = 0;
 		const cells: HTMLInputElement[] = [];
+		const clearBodySelection = () => {
+			if (view.state.selection.ranges.every((range) => range.empty) || !view.contentDOM.contains(wrapper)) return;
+			// Entering the table must not leave a previous document range available for sharing.
+			view.dispatch({ selection: { anchor: view.posAtDOM(wrapper) } });
+		};
+		wrapper.addEventListener("mousedown", clearBodySelection, true);
+		wrapper.addEventListener("focusin", clearBodySelection, true);
 		const focusCell = (row: number, col: number) => {
 			const cell = cells[row * model.header.length + col];
 			if (cell) {
