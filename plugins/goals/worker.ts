@@ -248,6 +248,8 @@ async function admitAtDestination(
 		if (main !== convId) throw new GoalDestinationChanged();
 		return true;
 	};
+	const isOwed = (doc: StoredGoalState | undefined): doc is StoredGoalState =>
+		doc?.status === "active" && doc.revision === revision && doc.lastAdmittedRevision !== revision;
 	const conv = await open.durable.conversation(convId, BACKGROUND_CONTEXT);
 	if (!conv) {
 		currentDestination(); // A vanished old main can still hand off to the selected destination.
@@ -257,8 +259,7 @@ async function admitAtDestination(
 		open.durable.snapshot(SessionGoalDoc, BACKGROUND_CONTEXT),
 		open.durable.snapshot(LiveDoc, convId, BACKGROUND_CONTEXT),
 	]);
-	if (current?.status !== "active" || current.revision !== revision || !isIdle(live) || !currentDestination())
-		return null;
+	if (!isOwed(current) || !isIdle(live) || !currentDestination()) return null;
 
 	// Budget recheck before model selection: tokens charged since the
 	// boundary evaluation, or time elapsed while queued, may already have
@@ -266,13 +267,7 @@ async function admitAtDestination(
 	const transitionIfBudgetLimited = async (): Promise<SessionGoalSnapshot | null> =>
 		open.durable.commit(async (tx) => {
 			const doc = await tx.doc(SessionGoalDoc);
-			if (
-				doc.status !== "active" ||
-				doc.revision !== revision ||
-				!isIdle(await tx.doc(LiveDoc, convId)) ||
-				!currentDestination()
-			)
-				return null;
+			if (!isOwed(doc) || !isIdle(await tx.doc(LiveDoc, convId)) || !currentDestination()) return null;
 			const limit = budgetLimitReason(doc);
 			if (limit === null) return null;
 			doc.status = "budget_limited";
@@ -298,8 +293,7 @@ async function admitAtDestination(
 			open.durable.snapshot(SessionGoalDoc, BACKGROUND_CONTEXT),
 			open.durable.snapshot(LiveDoc, convId, BACKGROUND_CONTEXT),
 		]);
-		if (before?.status !== "active" || before.revision !== revision || !isIdle(currentRun) || !currentDestination())
-			return null;
+		if (!isOwed(before) || !isIdle(currentRun) || !currentDestination()) return null;
 		if (budgetLimitReason(before) !== null) return transitionIfBudgetLimited();
 		if (await prepareModel(conv, selected.choice, convId)) {
 			model = selected;
@@ -311,13 +305,7 @@ async function admitAtDestination(
 	const draft = inputDraft({ kind: "plugin", plugin: goalsPlugin.name, name: "Goals" }, prompt, []);
 	return open.durable.commit(async (tx) => {
 		const doc = await tx.doc(SessionGoalDoc);
-		if (
-			doc.status !== "active" ||
-			doc.revision !== revision ||
-			!isIdle(await tx.doc(LiveDoc, convId)) ||
-			!currentDestination()
-		)
-			return null;
+		if (!isOwed(doc) || !isIdle(await tx.doc(LiveDoc, convId)) || !currentDestination()) return null;
 		// Final budget recheck in the admission commit itself: a limit
 		// crossed during model selection must not queue another turn.
 		const limit = budgetLimitReason(doc);
@@ -346,6 +334,8 @@ async function admitAtDestination(
 		await conv.admit(tx, { ...draft, whenBusy: "reject", requestId });
 		// Roll back the input if the main changed during the transactional admission.
 		if (!currentDestination()) throw new GoalDestinationUnavailable();
+		// Write the session-wide fence in the same transaction as the input. It does not bump the goal revision.
+		doc.lastAdmittedRevision = revision;
 		return null;
 	}, BACKGROUND_CONTEXT);
 }

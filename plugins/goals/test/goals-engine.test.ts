@@ -316,26 +316,45 @@ it("admission rechecks budgets, staleness, busyness, and model availability", as
 		overrides: {
 			live?: (id: ConversationId) => Partial<LiveState>;
 			admitError?: Error;
+			atAdmit?: (id: ConversationId) => void;
+			afterAdmitCommit?: (id: ConversationId) => void;
+			closing?: () => boolean;
 			currentMain?: () => ConversationId | null;
 			selectModel?: Parameters<typeof admitGoalContinuation>[1]["selectModel"];
-			prepareModel?: () => Promise<boolean>;
+			prepareModel?: Parameters<typeof admitGoalContinuation>[1]["prepareModel"];
 		} = {},
 	) => {
 		const admitted: { id: ConversationId; draft: unknown }[] = [];
+		type Entry = (typeof admitted)[number];
+		type DraftTx = { pending: Entry[]; doc: (token: unknown, id: ConversationId) => Promise<unknown> };
 		const open = {
-			closing: false,
+			get closing() {
+				return overrides.closing?.() ?? false;
+			},
 			durable: {
 				conversation: async (id: ConversationId) => ({
-					admit: async (_tx: unknown, draft: unknown) => {
+					admit: async (tx: DraftTx, draft: unknown) => {
 						if (overrides.admitError) throw overrides.admitError;
-						admitted.push({ id, draft });
+						tx.pending.push({ id, draft });
+						overrides.atAdmit?.(id);
 					},
 				}),
 				snapshot: async (token: unknown, id: ConversationId) =>
 					token === LiveDoc ? (overrides.live?.(id) ?? {}) : doc,
-				commit: async (
-					fn: (tx: { doc: (token: unknown, id: ConversationId) => Promise<unknown> }) => Promise<unknown>,
-				) => fn({ doc: async (token, id) => (token === LiveDoc ? (overrides.live?.(id) ?? {}) : doc) }),
+				commit: async (fn: (tx: DraftTx) => Promise<unknown>) => {
+					const pending: Entry[] = [];
+					const next = structuredClone(doc);
+					const result = await fn({
+						pending,
+						doc: async (token, id) => (token === LiveDoc ? (overrides.live?.(id) ?? {}) : next),
+					});
+					Object.assign(doc, next);
+					for (const entry of pending) {
+						admitted.push(entry);
+						overrides.afterAdmitCommit?.(entry.id);
+					}
+					return result;
+				},
 			},
 		};
 		const result = await admitGoalContinuation(open as unknown as Parameters<typeof admitGoalContinuation>[0], {
@@ -419,16 +438,18 @@ it("admission rechecks budgets, staleness, busyness, and model availability", as
 
 	// Hold model selection, then promote another conversation. An idle new main gets exactly one admission;
 	// a busy new main, a replaced goal, or a second switch does not queue or retry.
-	for (const scenario of ["idle", "busy", "replaced", "second switch"] as const) {
+	for (const scenario of ["idle", "busy", "replaced", "second switch", "closing", "revoked model"] as const) {
 		const doc = makeDoc();
 		const selected = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const oldMain = 1 as ConversationId;
 		const newMain = 2 as ConversationId;
 		let main = oldMain;
+		let closing = false;
 		const selection: ConversationId[] = [];
 		const pending = run(doc, {
 			currentMain: () => main,
+			closing: () => closing,
 			live: (id) => (id === newMain && scenario === "busy" ? { run: {} as never } : {}),
 			selectModel: async (_conversation, _rejected, id) => {
 				selection.push(id);
@@ -436,20 +457,52 @@ it("admission rechecks budgets, staleness, busyness, and model availability", as
 					selected.resolve();
 					await release.promise;
 				} else if (scenario === "second switch") main = 3 as ConversationId;
+				else if (scenario === "revoked model") return { kind: "unavailable" };
 				return { kind: "current" };
 			},
 		});
 		await selected.promise;
 		main = newMain;
 		if (scenario === "replaced") doc.revision += 1;
+		if (scenario === "closing") closing = true;
 		release.resolve();
 		const result = await pending;
-		assert.deepEqual(selection, scenario === "busy" || scenario === "replaced" ? [oldMain] : [oldMain, newMain]);
+		assert.deepEqual(
+			selection,
+			scenario === "busy" || scenario === "replaced" || scenario === "closing" ? [oldMain] : [oldMain, newMain],
+		);
 		assert.deepEqual(
 			result.admitted.map(({ id }) => id),
 			scenario === "idle" ? [newMain] : [],
 		);
-		assert.equal(doc.status, "active");
+		assert.equal(doc.status, scenario === "revoked model" ? "blocked" : "active");
+	}
+
+	// Only an uncommitted admission can be retried. A switch inside admission rolls back the old input;
+	// a switch after commit never starts a second copy, even if another caller had the same dispatch owed.
+	for (const when of ["during", "after"] as const) {
+		const doc = makeDoc();
+		const first = 1 as ConversationId;
+		const second = 2 as ConversationId;
+		let main = first;
+		const switchMain = (id: ConversationId) => {
+			if (id === first) main = second;
+		};
+		const original = await run(doc, {
+			currentMain: () => main,
+			...(when === "during" ? { atAdmit: switchMain } : { afterAdmitCommit: switchMain }),
+		});
+		assert.deepEqual(
+			original.admitted.map(({ id }) => id),
+			[when === "during" ? second : first],
+		);
+		assert.equal(doc.lastAdmittedRevision, 3);
+		assert.equal(doc.revision, 3);
+		const duplicate = await run(doc, {
+			currentMain: () => main,
+			selectModel: async () => assert.fail("A committed admission already owns this revision"),
+		});
+		assert.deepEqual(duplicate.admitted, []);
 	}
 
 	// Idle-only admission racing a starting turn declines quietly.

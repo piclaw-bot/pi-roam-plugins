@@ -101,6 +101,8 @@ export function shouldPublishGoalSnapshot(
 
 export type StoredGoalState = {
 	revision: number;
+	/** Continuation admission is session-wide, while Durable deduplicates request IDs per conversation. */
+	lastAdmittedRevision?: number;
 	objective: string;
 	rubric: string | null;
 	status: GoalStatus;
