@@ -323,27 +323,33 @@ export function parseSnapshots(stdout: string, secrets: readonly string[] = [], 
 					.slice(0, size)
 					.map((v) => text(v, limit))
 			: [];
-	const records = new Map<string, Record<string, unknown>>();
+	const records = new Map<
+		string,
+		{ readonly record: Record<string, unknown>; readonly time: string; readonly timestamp: number }
+	>();
 	for (const value of parsed) {
 		if (value === null || typeof value !== "object") continue;
 		const record = value as Record<string, unknown>;
 		if (typeof record.id !== "string" || !FULL_ID.test(record.id)) continue;
 		if (redactSecrets(record.id, secrets) !== record.id) continue;
+		const rawTime = typeof record.time === "string" && record.time.length <= 64 ? record.time : "";
+		const parsedTime = Date.parse(rawTime);
+		const validTime = Number.isFinite(parsedTime);
+		const timestamp = validTime ? parsedTime : 0;
 		// Retain the last eligible duplicate, matching the previous Map semantics.
-		records.set(record.id, record);
+		records.set(record.id, {
+			record,
+			timestamp,
+			time: validTime && redactSecrets(rawTime, secrets) === rawTime ? rawTime : "",
+		});
 	}
-	const acceptedTime = (record: Record<string, unknown>) => {
-		if (typeof record.time !== "string" || record.time.length > 64) return "";
-		if (redactSecrets(record.time, secrets) !== record.time || !Number.isFinite(Date.parse(record.time))) return "";
-		return record.time;
-	};
 	return [...records.entries()]
-		.sort(([, a], [, b]) => (Date.parse(acceptedTime(b)) || 0) - (Date.parse(acceptedTime(a)) || 0))
+		.sort(([, a], [, b]) => b.timestamp - a.timestamp)
 		.slice(0, limit)
-		.map(([id, record]) => ({
+		.map(([id, { record, time }]) => ({
 			id,
 			shortId: id.slice(0, 8),
-			time: acceptedTime(record),
+			time,
 			hostname: text(record.hostname, 256),
 			paths: strings(record.paths, 64, 4096),
 			tags: strings(record.tags, 32, 256),
@@ -674,6 +680,7 @@ export async function runRestic(env: ResticEnv, kind: RunKind, input: RunInput, 
 			);
 		}
 		if (!result.ok) throw new ResticRunError("restic: could not run on the machine");
+		if (wholeDocument) context.abortSignal?.throwIfAborted();
 		const exitCode = result.value.exitCode;
 		const ok = exitCode === 0;
 		let snapshots: SnapshotRow[] | undefined;

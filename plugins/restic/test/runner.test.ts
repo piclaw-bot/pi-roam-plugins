@@ -39,6 +39,7 @@ function fakeEnv(options?: {
 	readonly cleanupFailure?: string;
 	readonly chmodFailure?: boolean;
 	readonly abort?: AbortController;
+	readonly abortThenSuccess?: AbortController;
 }) {
 	const calls: { argv: readonly string[]; env?: Record<string, string>; timeout?: number; context: Context }[] = [];
 	const stdoutChunks: string[] = [];
@@ -68,6 +69,10 @@ function fakeEnv(options?: {
 				if (options?.abort) {
 					options.abort.abort();
 					return fail("aborted");
+				}
+				if (options?.abortThenSuccess) {
+					options.abortThenSuccess.abort();
+					return ok({ exitCode: 0 });
 				}
 			}
 			return ok({ exitCode: argv[0] === "chmod" ? (options?.chmodFailure ? 1 : 0) : (options?.exitCode ?? 0) });
@@ -386,6 +391,18 @@ it("does not publish whole-document JSON after cancellation, nonzero exit or tru
 			/could not run/,
 		);
 		assert.deepEqual(cancelled.removed, [{ path: temp, recursive: true, aborted: false }]);
+
+		const abortWithSuccess = new AbortController();
+		const successfulExec = fakeEnv({ stdout: "[]", abortThenSuccess: abortWithSuccess });
+		const successfulExecContext = withAbortSignal(abortWithSuccess.signal, context);
+		await assert.rejects(
+			preview
+				? pruneResticPreview(successfulExec.env, { ...input, retention }, successfulExecContext)
+				: runRestic(successfulExec.env, "snapshots", input, successfulExecContext),
+			(error) => error instanceof DOMException && error.name === "AbortError",
+		);
+		assert.deepEqual(successfulExec.removed, [{ path: temp, recursive: true, aborted: false }]);
+
 		abort = new AbortController();
 		const failed = fakeEnv({ stdout: "[]", exitCode: 12 });
 		if (preview) {
@@ -514,6 +531,18 @@ it("bounds snapshot rows and strips short secrets from published metadata", () =
 	assert.equal(duplicate.find(({ id }) => id === duplicateId)?.hostname, "new");
 	assert.equal(duplicate.find(({ id }) => id === duplicateId)?.paths[0], "/new");
 	assert.equal(duplicate.find(({ id }) => id === fullA)?.time, "", "secret-bearing accepted dates are blank");
+	const ranked = parseSnapshots(
+		JSON.stringify([
+			{ id: fullA, time: "2024-01-01T00:00:00Z", hostname: "older" },
+			{ id: fullB, time: "2025-01-01T00:00:00Z", hostname: "newer" },
+		]),
+		["2025"],
+		1,
+	);
+	assert.deepEqual(
+		ranked.map(({ id, time }) => [id, time]),
+		[[fullB, ""]],
+	);
 });
 
 it("verifies complete lossless rotation evidence and rejects ambiguous or incomplete rows", () => {
