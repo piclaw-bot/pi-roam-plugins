@@ -103,7 +103,7 @@ function ViewerTestHarness({
 function StandaloneEditorSidePane({ piece = EMPTY_PIECE }: { piece?: readonly string[] }) {
 	const route = useHostedRoute(editorPaneRoute, piece, NOOP);
 	return (
-		<div style={{ width: "560px", height: "480px", display: "flex" }}>
+		<div style={{ width: "560px", maxWidth: "100%", height: "480px", display: "flex" }}>
 			<EditorSidePane conversation={ROOT_CONVERSATION} route={route} session={testSession} />
 		</div>
 	);
@@ -1187,7 +1187,12 @@ it("closes exact Editor paths once per area for each event ID and timestamp", as
 	assert.deepEqual(page.errors, []);
 });
 
-async function openMarkdownEditor(initial: string, writable = true, filesNavigation = false) {
+async function openMarkdownEditor(
+	initial: string,
+	writable = true,
+	filesNavigation = false,
+	onSend?: Parameters<typeof sendStandIn>[1],
+) {
 	const part = EditorPane.part;
 	const spot = { machine: testMachine, path: "/workspace/note.md" };
 	const note = sidePaneId(part, editorPaneRoute.format(spot));
@@ -1220,6 +1225,7 @@ async function openMarkdownEditor(initial: string, writable = true, filesNavigat
 				children: [{ workspace: testSession, kind: ids.kind("pi.sessions.session"), name: "Frontmatter demo" }],
 			},
 			serve: [
+				...(onSend ? [sendStandIn(testSession, onSend)] : []),
 				{
 					session: testSession,
 					serve: (host) =>
@@ -1313,14 +1319,18 @@ async function openMarkdownEditor(initial: string, writable = true, filesNavigat
 	};
 	page.render(
 		<TestSessionTabsProvider value={tabs}>
-			<SessionSideProvider value={filesNavigation ? side : undefined}>
-				<ViewerTestHarness closeKey={editorPaneKey(spot)} name="note.md" onStatus={onStatus} path={spot.path} />
-			</SessionSideProvider>
+			{onSend ? (
+				<StandaloneEditorSidePane piece={editorPaneRoute.format(spot)} />
+			) : (
+				<SessionSideProvider value={filesNavigation ? side : undefined}>
+					<ViewerTestHarness closeKey={editorPaneKey(spot)} name="note.md" onStatus={onStatus} path={spot.path} />
+				</SessionSideProvider>
+			)}
 			<EditorPaneCloseWatcher session={testSession} />
 		</TestSessionTabsProvider>,
 	);
 	await waitFor(() => {
-		assert.equal(status.kind, "shown");
+		if (!onSend) assert.equal(status.kind, "shown");
 		assert.ok(document.querySelector("[data-editor-mode='live']") !== null);
 	});
 	await waitFor(() => assert.ok(document.querySelector("[data-editor-live-properties]") !== null));
@@ -1828,6 +1838,142 @@ it("edits PiClaw tables in Live preview and preserves the source and undo histor
 	cell(1, 1).focus();
 	fireEvent.keyDown(cell(1, 1), { key: "s", ctrlKey: true, composed: true });
 	await waitFor(() => assert.equal(disk(), changed.replace("| 2 |", "| 3 |")));
+	assert.deepEqual(page.errors, []);
+});
+
+it("shares raw Live preview selections without hidden properties, select-all or credential text", async () => {
+	const hidden = "title: Private fixture property";
+	const decorated = "**Bold** and [public label](https://example.test/public)";
+	const credential = "[another label](https://example.test/path?token=fixture-only)";
+	const initial = ["---", hidden, "---", "", decorated, "", credential, "", "Tail"].join("\n");
+	const submissions: unknown[] = [];
+	const { page, disk, saves } = await openMarkdownEditor(initial, true, false, (message) => {
+		submissions.push(message);
+	});
+	const { screen, user } = page;
+	const shadow = document.querySelector<HTMLElement>("[data-editor-cm]")!.shadowRoot!;
+	const view = EditorView.findFromDOM(shadow.querySelector<HTMLElement>(".cm-content")!)!;
+	const share = await screen.findByRole("button", { name: "Send to Agent" });
+	const preview = () => document.querySelector("[data-pane-send-preview]")?.textContent;
+	const reference = "File: /workspace/note.md";
+	const check = async (text: string) => {
+		await user.click(share);
+		await waitFor(() => assert.equal(preview(), text));
+		await user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(preview(), undefined));
+	};
+	const selectLine = (number: number) => {
+		const line = view.state.doc.line(number);
+		view.dispatch({ selection: { anchor: line.from, head: line.to } });
+	};
+
+	assert.ok(screen.getByText("Private fixture property"));
+	assert.ok(shadow.querySelector('.cm-md-link[href="https://example.test/public"]'));
+	selectLine(5);
+	await check(`${reference}\nSelected text on line 5:\n${decorated}`);
+	selectLine(7);
+	await check(reference);
+
+	view.focus();
+	await user.keyboard("{Control>}a{/Control}");
+	assert.equal(view.state.selection.main.from, view.state.doc.line(4).from);
+	assert.equal(view.state.selection.main.to, view.state.doc.length);
+	await check(reference);
+
+	// A selection from before the live body floor can also come from a programmatic update.
+	const bodyEnd = view.state.doc.line(5).to;
+	view.dispatch({ selection: { anchor: bodyEnd, head: 0 }, filter: false });
+	await check(`${reference}\nSelected text on lines 4–5:\n\n${decorated}`);
+	view.dispatch({ selection: { anchor: 4, head: view.state.doc.line(2).to }, filter: false });
+	await check(reference);
+
+	const long = `${"a".repeat(1199)}🚀 beyond the cap`;
+	const line = view.state.doc.line(5);
+	view.dispatch({ changes: { from: line.from, to: line.to, insert: long } });
+	await waitFor(() => assert.ok(document.querySelector('[data-editor-status="dirty"]')));
+	selectLine(5);
+	await check(
+		`${reference}\nThis selection may include unsaved edits.\nSelected text on line 5:\n${"a".repeat(1199)}\nSelection shortened.`,
+	);
+
+	await user.click(screen.getByRole("button", { name: "Source" }));
+	selectLine(2);
+	await check(`${reference}\nThis selection may include unsaved edits.\nSelected text on line 2:\n${hidden}`);
+	assert.deepEqual(submissions, []);
+	assert.equal(disk(), initial);
+	assert.equal(saves(), 0);
+	assert.deepEqual(page.errors, []);
+});
+
+it("uses only the focused table cell selection and keeps the reviewed snapshot through theme changes", async () => {
+	const sent: string[] = [];
+	const { page } = await openMarkdownEditor(
+		tableNote.replace("**Tea**", "before **Tea** after"),
+		true,
+		false,
+		(message, conversation) => {
+			assert.equal(conversation, ROOT_CONVERSATION);
+			assert.equal(message.to, "agent");
+			sent.push(String(message.parts[0]));
+		},
+	);
+	const { screen, user } = page;
+	const shadow = document.querySelector<HTMLElement>("[data-editor-cm]")!.shadowRoot!;
+	const view = EditorView.findFromDOM(shadow.querySelector<HTMLElement>(".cm-content")!)!;
+	const input = () => shadow.querySelector<HTMLInputElement>('[data-table-editor] input[data-row="1"][data-col="0"]')!;
+	const share = await screen.findByRole("button", { name: "Send to Agent" });
+	const preview = () => document.querySelector("[data-pane-send-preview]")?.textContent;
+	const reference = "File: /workspace/note.md";
+	const excerpt = `${reference}\nSelected text on line 9:\n**Tea**`;
+	const close = async () => {
+		await user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(preview(), undefined));
+		await waitFor(() => assert.equal(document.activeElement === share, true));
+	};
+	for (const viewport of [DESKTOP, PHONE]) {
+		await page.behavior.setViewport(viewport, "light");
+		const before = view.state.doc.line(5);
+		view.focus();
+		view.dispatch({ selection: { anchor: before.from, head: before.to } });
+		if (viewport === DESKTOP) {
+			const cell = input().closest("td")!;
+			fireEvent.mouseDown(cell, { button: 0 });
+			fireEvent.click(cell);
+		} else {
+			input().focus();
+		}
+		assert.equal(shadow.activeElement === input(), true);
+		assert.equal(view.state.selection.main.empty, true, "moving to a cell clears the document selection");
+		input().setSelectionRange(3, 3);
+		await user.click(share);
+		await waitFor(() => assert.equal(preview(), reference));
+		await close();
+
+		input().focus();
+		input().setSelectionRange(7, 14);
+		await user.click(share);
+		await waitFor(() => assert.equal(preview(), excerpt));
+		const note = screen.getByLabelText<HTMLTextAreaElement>("Optional note");
+		await user.type(note, "Keep the wording");
+		await page.behavior.setViewport(viewport, "dark");
+		assert.equal(document.activeElement === note, true);
+		assert.equal(note.value, "Keep the wording");
+		assert.equal(preview(), excerpt);
+		await close();
+
+		await user.keyboard("{Enter}");
+		await waitFor(() => assert.equal(preview(), reference));
+		assert.equal(screen.getByLabelText<HTMLTextAreaElement>("Optional note").value, "");
+		await close();
+	}
+	assert.equal(sent.length, 0);
+	input().focus();
+	input().setSelectionRange(7, 14);
+	await user.click(share);
+	await waitFor(() => assert.equal(preview(), excerpt));
+	await user.click(screen.getByRole("button", { name: /^Send$/ }));
+	await waitFor(() => assert.equal(sent.length, 1));
+	assert.deepEqual(JSON.parse(sent[0]!.split("\n")[1]!), { source: "Editor", context: excerpt });
 	assert.deepEqual(page.errors, []);
 });
 
