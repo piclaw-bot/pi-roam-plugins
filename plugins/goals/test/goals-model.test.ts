@@ -6,6 +6,7 @@ import { it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
@@ -26,6 +27,7 @@ import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
 import { MAX_PLAN_ITEMS, SessionPlan } from "../../plan/contract.ts";
 import { SessionPlanDoc } from "../../plan/worker.ts";
 import { formatGoalModelLabel, GoalsService, SessionGoal } from "../contract.ts";
+import { goalsPlugin } from "../plugin.ts";
 import { SessionGoalDoc, selectContinuationModel } from "../worker.ts";
 
 const faux = ids.model("faux-1");
@@ -413,6 +415,63 @@ it("admits on idle activate/resume and continues after a length ending", async (
 	}
 });
 
+it("keeps a goal's turns and continuations in the main conversation", async () => {
+	const isolated = await mkdtemp(join(tmpdir(), "goals-branch-"));
+	try {
+		const plugin = await stagePlugin(isolated, "goals");
+		const server = await testServer({ plugins: [isolated, TEST_MODEL_PROVIDER, TEST_PLACES] }, context);
+		try {
+			const harness = await testHarness(server, { plugins: [plugin, TEST_PLACES] }, context);
+			try {
+				harness.respond(Array.from({ length: 4 }, () => () => fauxAssistantMessage("Counted the files.")));
+				const open = await harness.harness(context);
+				const main = await open.durable.root(context);
+				const model = (await main.agent(context)).model;
+				assert.ok(model);
+				const branch = await open.durable.createConversation(
+					{ ownership: { kind: "ownerless" }, agent: { model } },
+					context,
+				);
+				await open.durable.commit(async (tx) => {
+					const doc = await tx.doc(SessionGoalDoc);
+					doc.status = "active";
+					doc.objective = "Ship it";
+					doc.startedAtMs = Date.now();
+					doc.revision = 1;
+				}, context);
+				await open.submit(
+					conversationKey(branch.id),
+					{
+						text: "Count the files",
+						requestId: "count-files",
+						author: { kind: "plugin", plugin: goalsPlugin.name, name: "Helper" },
+					},
+					context,
+				);
+				const deadline = Date.now() + 10_000;
+				while ((await readGoal(harness)).tokensUsed === 0 && Date.now() < deadline) await delay(20);
+				await delay(500); // Long enough for a follow-up to be queued, if one were.
+				await branch.waitForIdle(context);
+				await main.waitForIdle(context);
+
+				const transcript = JSON.stringify((await branch.context(context)).messages);
+				assert.match(transcript, /Count the files/);
+				assert.doesNotMatch(transcript, /Autonomous Goal Continuation/);
+				const goal = await readGoal(harness);
+				assert.equal(goal.status, "active");
+				assert.equal(goal.turnsUsed, 0);
+				assert.ok(goal.tokensUsed > 0, "the helper's tokens still count towards the goal");
+			} finally {
+				await harness.close(context);
+			}
+		} finally {
+			await server.close(context);
+		}
+	} finally {
+		await rm(isolated, { recursive: true, force: true });
+	}
+});
+
 it("stops a goal if the main run fails before a model request", async (test) => {
 	const isolated = await mkdtemp(join(tmpdir(), "goals-no-request-"));
 	try {
@@ -465,15 +524,19 @@ it("uses the Plan worker’s real checklist to complete a goal", async (test) =>
 		try {
 			const harness = await testHarness(server, { plugins: [goals, plan, TEST_PLACES] }, context);
 			try {
-				await harness.host.root(async (call) => {
-					const linked = await call.get(SessionPlan, { session: harness.session });
-					assert.ok(linked.update);
-					const saved = await linked.update({ plan: [{ step: "Verify output", status: "completed" }] }, call);
-					assert.equal(saved.ok, true);
-				}, context);
+				const savePlan = (status: "pending" | "completed") =>
+					harness.host.root(async (call) => {
+						const linked = await call.get(SessionPlan, { session: harness.session });
+						assert.ok(linked.update);
+						const saved = await linked.update({ plan: [{ step: "Verify output", status }] }, call);
+						assert.equal(saved.ok, true);
+					}, context);
+				await savePlan("pending");
 				let requests = 0;
 				harness.respond([
-					() => {
+					async () => {
+						// The step is finished while the goal runs; one finished earlier would not complete it.
+						await savePlan("completed");
 						requests += 1;
 						return fauxAssistantMessage("Checked the output.");
 					},

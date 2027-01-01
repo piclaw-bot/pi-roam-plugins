@@ -20,7 +20,7 @@ Use **Send to Agent** to review and send the saved objective, status and turn co
 
 ## Check why work stopped
 
-When a run ends, Goals checks the active goal and starts another turn only if the conversation is idle. If another turn has already started, Goals waits for that turn’s end instead of queuing a duplicate. Output limits and errors after a model request count as turns. A failure before the first model request blocks an active goal in the main conversation without attributing the turn to it. An operator abort stops automatic continuation, including an abort after the answer while the harness is still closing the run.
+When a run ends, Goals checks the active goal and starts another turn only if the conversation is idle. If another turn has already started, Goals waits for that turn’s end instead of queuing a duplicate. Only runs in the main conversation count as turns; tokens used by subagents count towards the budget. Output limits and errors after a model request count as turns. A failure before the first model request blocks an active goal in the main conversation without attributing the turn to it. An operator abort stops automatic continuation, including an abort after the answer while the harness is still closing the run.
 
 Each continuation includes the objective, acceptance criteria and the next step from the session’s Plan, if available.
 

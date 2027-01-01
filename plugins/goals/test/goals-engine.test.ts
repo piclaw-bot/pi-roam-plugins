@@ -532,6 +532,37 @@ it("breaker counts only net-new completed Plan steps, not checkpoints or revisio
 	assert.equal(doc.consecutiveNoProgress, 0);
 });
 
+it("leaves a Plan finished before the goal started out of completion and progress", () => {
+	const plan = (revision: number, completed: number, total: number) => ({
+		adopted: true,
+		revision,
+		completed,
+		total,
+		percent: Math.round((completed / total) * 100),
+		nextStep: completed < total ? "next" : null,
+	});
+	const start = () => {
+		const doc = emptyStoredGoalState();
+		applyPaneSetGoalMutation(doc, { objective: "New work", maxTurns: 50 }, plan(7, 5, 5), 1_000_000);
+		return doc;
+	};
+
+	// The finished checklist is untouched, so it cannot finish the new goal or count as its progress.
+	const untouched = start();
+	assert.equal(evaluateTurnBoundary(untouched, 0, plan(7, 5, 5), 1_010_000).nextStatus, "active");
+	assert.equal(untouched.consecutiveNoProgress, 1);
+
+	// Its five steps are no bar for the checklist that replaces it.
+	const replaced = start();
+	evaluateTurnBoundary(replaced, 0, plan(8, 0, 3), 1_010_000);
+	assert.equal(replaced.consecutiveNoProgress, 1);
+	evaluateTurnBoundary(replaced, 0, plan(9, 1, 3), 1_020_000);
+	assert.equal(replaced.consecutiveNoProgress, 0);
+	evaluateTurnBoundary(replaced, 0, plan(10, 2, 3), 1_030_000);
+	assert.equal(replaced.consecutiveNoProgress, 0);
+	assert.equal(evaluateTurnBoundary(replaced, 0, plan(11, 3, 3), 1_040_000).nextStatus, "complete");
+});
+
 it("pane pause only pauses active goals, checkpoint never resurrects terminal goals, resume preserves budgets (#201)", () => {
 	const doc = emptyStoredGoalState();
 	doc.objective = "Ship";

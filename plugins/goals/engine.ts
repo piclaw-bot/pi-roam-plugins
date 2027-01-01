@@ -232,12 +232,17 @@ export function evaluateTurnBoundary(
 	// Keep the high-water mark: rewording or rechecking a completed item is not forward progress.
 	let planProgressed = false;
 	if (plan?.adopted) {
-		planProgressed = plan.completed > doc.lastSeenPlanCompleted;
-		doc.lastSeenPlanRevision = plan.revision;
-		doc.lastSeenPlanCompleted = Math.max(doc.lastSeenPlanCompleted, plan.completed);
+		// A Plan nobody touched since the goal started (or since the last turn) says nothing about this goal:
+		// a checklist finished for earlier work must neither complete it nor count as progress.
+		const planChanged = plan.revision !== doc.lastSeenPlanRevision;
+		if (planChanged) {
+			planProgressed = plan.completed > doc.lastSeenPlanCompleted;
+			doc.lastSeenPlanRevision = plan.revision;
+			doc.lastSeenPlanCompleted = Math.max(doc.lastSeenPlanCompleted, plan.completed);
+		}
 
 		// If all adopted plan checklist steps are complete, complete the goal cleanly!
-		if (plan.total > 0 && plan.completed >= plan.total) {
+		if (planChanged && isPlanFinished(plan)) {
 			doc.status = "complete";
 			doc.stopReason = "All session Plan checklist steps completed.";
 			doc.consecutiveNoProgress = 0;
@@ -366,19 +371,30 @@ export function applyPaneSetGoalMutation(
 	doc.turnsUsed = 0;
 	doc.consecutiveNoProgress = 0;
 	doc.maxNoProgressStrikes = DEFAULT_MAX_NO_PROGRESS_STRIKES;
-	doc.lastSeenPlanRevision = plan?.adopted ? plan.revision : 0;
-	doc.lastSeenPlanCompleted = plan?.adopted ? plan.completed : 0;
+	startPlanBaseline(doc, plan);
 	doc.turnCheckpointProgress = false;
 	doc.startedAtMs = Math.max(nowMs, (doc.startedAtMs ?? 0) + 1);
 	doc.updatedAtMs = nowMs;
 	doc.revision += 1;
 }
 
+function isPlanFinished(plan: LinkedPlanProgress): boolean {
+	return plan.total > 0 && plan.completed >= plan.total;
+}
+
+/**
+ * Where a new goal starts counting Plan progress. Steps of an already finished Plan belong to earlier work, so they do
+ * not raise the bar for the checklist that replaces it.
+ */
+function startPlanBaseline(doc: StoredGoalState, plan: LinkedPlanProgress | null): void {
+	doc.lastSeenPlanRevision = plan?.adopted ? plan.revision : 0;
+	doc.lastSeenPlanCompleted = plan?.adopted && !isPlanFinished(plan) ? plan.completed : 0;
+}
+
 function startGoalClock(doc: StoredGoalState, plan: LinkedPlanProgress | null, nowMs: number): void {
 	if (doc.startedAtMs !== null) return;
 	doc.startedAtMs = nowMs;
-	doc.lastSeenPlanRevision = plan?.adopted ? plan.revision : 0;
-	doc.lastSeenPlanCompleted = plan?.adopted ? plan.completed : 0;
+	startPlanBaseline(doc, plan);
 }
 
 /** Agent `goal__resume`: only a paused goal resumes; terminal states are pane-only. */

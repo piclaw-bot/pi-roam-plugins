@@ -347,7 +347,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 	// Pane mutations reach it through here so activating or resuming a goal
 	// in an idle conversation starts work immediately instead of waiting
 	// for an unrelated user turn to end.
-	let admitIfIdle: ((snap: SessionGoalSnapshot, convId?: ConversationId) => Promise<void>) | null = null;
+	let admitIfIdle: ((snap: SessionGoalSnapshot) => Promise<void>) | null = null;
 
 	const mutateAndNotify = async (
 		open: OpenHarness,
@@ -355,7 +355,6 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 		session: SessionId,
 		fn: (doc: StoredGoalState, plan: LinkedPlanProgress | null) => void,
 		ctx: Context,
-		convId?: ConversationId,
 	): Promise<SessionGoalSnapshot> => {
 		const linkedPlan = await readLinkedPlan(workerHost, session, ctx);
 		const snap = await open.durable.commit(async (tx) => {
@@ -367,7 +366,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 		if (snap.status === "active" && admitIfIdle) {
 			// Fire-and-forget: admission rechecks status, revision, budgets,
 			// and idleness itself, and a busy conversation simply declines.
-			void admitIfIdle(snap, convId).catch(() => {});
+			void admitIfIdle(snap).catch(() => {});
 		}
 		return snap;
 	};
@@ -434,7 +433,6 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 						activated = before !== "active" && doc.status === "active";
 					},
 					context,
-					api.conversationId,
 				);
 				if (activated) adoptRunGoal(api.conversationId, snap);
 				return answered(snap);
@@ -460,7 +458,6 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 						activated = before !== "active" && doc.status === "active";
 					},
 					context,
-					api.conversationId,
 				);
 				if (activated) adoptRunGoal(api.conversationId, snap);
 				return answered(snap);
@@ -499,7 +496,6 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 						activated = before !== "active" && doc.status === "active";
 					},
 					context,
-					api.conversationId,
 				);
 				if (activated) adoptRunGoal(api.conversationId, snap);
 				return answered(snap);
@@ -649,11 +645,10 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 		// Activate/resume admission: only into an idle conversation. A busy
 		// conversation declines here (`whenBusy: "reject"` is the atomic
 		// guard) and its run boundary admits the continuation instead.
-		admitIfIdle = async (snap, convId) => {
+		admitIfIdle = async (snap) => {
 			const open = harness.value;
 			if (!open || open.closing || snap.status !== "active") return;
-			const target = convId ?? (await open.durable.root(BACKGROUND_CONTEXT)).id;
-			await dispatchContinuation(snap, target);
+			await dispatchContinuation(snap, (await open.durable.root(BACKGROUND_CONTEXT)).id);
 		};
 
 		const handleRunEnd = async (
@@ -663,16 +658,15 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 		) => {
 			const open = harness.value;
 			if (!open || open.closing) return;
+			// The goal's turns are the main conversation's. A subagent's tokens are charged as they land, but the end of
+			// its run is no goal turn, and its conversation must never receive the continuation prompt.
+			if ((await open.durable.root(BACKGROUND_CONTEXT)).id !== convId) return;
 			// With no first model request (for example no model resolved), we cannot
 			// safely attribute a turn. In the main conversation block, without billing
-			// a replacement goal or retrying for free. Do not recover another conversation.
+			// a replacement goal or retrying for free.
 			const untrackedFailure = identity === undefined && ending === "failed";
 			const observed = untrackedFailure ? await open.durable.snapshot(SessionGoalDoc, BACKGROUND_CONTEXT) : null;
-			if (
-				untrackedFailure &&
-				(!observed || observed.status !== "active" || (await open.durable.root(BACKGROUND_CONTEXT)).id !== convId)
-			)
-				return;
+			if (untrackedFailure && (!observed || observed.status !== "active")) return;
 			const linkedPlan = await readLinkedPlan(runtime.value.host, session, BACKGROUND_CONTEXT);
 
 			const result = await open.durable.commit(async (tx) => {

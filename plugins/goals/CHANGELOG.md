@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.11] - 2027-01-01
+
+- A checklist finished before the goal started no longer completes the goal or hides progress on the checklist that replaces it.
+- Count turns and send follow-ups only in the main conversation. A subagent’s tokens still count towards the budget.
+
 ## [0.2.10] - 2027-01-01
 
 - Ship a portable skill for choosing and safely combining Goals, Plan and Scheduler.
