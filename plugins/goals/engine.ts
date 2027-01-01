@@ -90,8 +90,13 @@ export function sameGoalIdentity(
 }
 
 /** Live-cell publication guard: a delayed refresh must not undo a newer revision. */
-export function shouldPublishGoalSnapshot(currentRevision: number, nextRevision: number): boolean {
-	return nextRevision > currentRevision;
+export function shouldPublishGoalSnapshot(
+	currentRevision: number,
+	nextRevision: number,
+	currentTokens = 0,
+	nextTokens = 0,
+): boolean {
+	return nextRevision > currentRevision || (nextRevision === currentRevision && nextTokens > currentTokens);
 }
 
 export type StoredGoalState = {
@@ -112,6 +117,8 @@ export type StoredGoalState = {
 	maxNoProgressStrikes: number;
 	lastSeenPlanRevision: number;
 	lastSeenPlanCompleted: number;
+	/** Older documents lack evidence of an unfinished baseline and start unproven. */
+	planEligible?: boolean;
 	turnCheckpointProgress: boolean;
 	startedAtMs: number | null;
 	updatedAtMs: number | null;
@@ -232,22 +239,25 @@ export function evaluateTurnBoundary(
 	// Keep the high-water mark: rewording or rechecking a completed item is not forward progress.
 	let planProgressed = false;
 	if (plan?.adopted) {
-		// A Plan nobody touched since the goal started (or since the last turn) says nothing about this goal:
-		// a checklist finished for earlier work must neither complete it nor count as progress.
-		const planChanged = plan.revision !== doc.lastSeenPlanRevision;
-		if (planChanged) {
+		const finished = isPlanFinished(plan);
+		if (!doc.planEligible) {
+			// A save can bump the revision without changing the checklist. A finished-only Plan proves nothing.
+			if (!finished) {
+				doc.planEligible = true;
+				doc.lastSeenPlanRevision = plan.revision;
+				doc.lastSeenPlanCompleted = Math.max(doc.lastSeenPlanCompleted, plan.completed);
+			}
+		} else if (plan.revision !== doc.lastSeenPlanRevision) {
 			planProgressed = plan.completed > doc.lastSeenPlanCompleted;
 			doc.lastSeenPlanRevision = plan.revision;
 			doc.lastSeenPlanCompleted = Math.max(doc.lastSeenPlanCompleted, plan.completed);
-		}
-
-		// If all adopted plan checklist steps are complete, complete the goal cleanly!
-		if (planChanged && isPlanFinished(plan)) {
-			doc.status = "complete";
-			doc.stopReason = "All session Plan checklist steps completed.";
-			doc.consecutiveNoProgress = 0;
-			doc.turnCheckpointProgress = false;
-			return { shouldContinue: false, nextStatus: "complete", stopReason: doc.stopReason };
+			if (finished) {
+				doc.planEligible = false;
+				doc.status = "complete";
+				doc.stopReason = "All session Plan checklist steps completed.";
+				doc.consecutiveNoProgress = 0;
+				return { shouldContinue: false, nextStatus: "complete", stopReason: doc.stopReason };
+			}
 		}
 	}
 
@@ -387,8 +397,9 @@ function isPlanFinished(plan: LinkedPlanProgress): boolean {
  * not raise the bar for the checklist that replaces it.
  */
 function startPlanBaseline(doc: StoredGoalState, plan: LinkedPlanProgress | null): void {
+	doc.planEligible = Boolean(plan?.adopted && !isPlanFinished(plan));
 	doc.lastSeenPlanRevision = plan?.adopted ? plan.revision : 0;
-	doc.lastSeenPlanCompleted = plan?.adopted && !isPlanFinished(plan) ? plan.completed : 0;
+	doc.lastSeenPlanCompleted = doc.planEligible ? (plan?.completed ?? 0) : 0;
 }
 
 function startGoalClock(doc: StoredGoalState, plan: LinkedPlanProgress | null, nowMs: number): void {
@@ -478,16 +489,15 @@ export function buildGoalContinuationPrompt(
 	if (doc.rubric) {
 		lines.push(`Acceptance rubric: ${doc.rubric}`);
 	}
-	if (plan?.adopted) {
+	const actionable = plan?.adopted && !isPlanFinished(plan) && plan.nextStep;
+	if (actionable) {
 		lines.push(
-			`Session Plan progress: ${plan.completed}/${plan.total} (${plan.percent}%)${
-				plan.nextStep ? ` — next step: "${plan.nextStep}"` : ""
-			}`,
+			`Session Plan progress: ${plan.completed}/${plan.total} (${plan.percent}%) — next step: "${actionable}"`,
 		);
 	}
 	lines.push(
 		"",
-		"Continue concrete work toward the objective. Advance `rcarmo__plan` items as steps complete, call `rcarmo__goals__goal__checkpoint` to record verified progress or mark `status: 'complete'` when the acceptance rubric is satisfied, or `status: 'blocked'` if human input is required.",
+		`Continue concrete work toward the objective. ${actionable ? "Advance `rcarmo__plan` items as steps complete. " : ""}Call \`rcarmo__goals__goal__checkpoint\` to record verified progress or mark \`status: 'complete'\` when the acceptance rubric is satisfied, or \`status: 'blocked'\` if human input is required.`,
 	);
 	return lines.join("\n");
 }

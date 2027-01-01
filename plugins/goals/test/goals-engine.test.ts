@@ -22,6 +22,7 @@ import {
 	applyCheckpointMutation,
 	applyPaneSetGoalMutation,
 	budgetLimitReason,
+	buildGoalContinuationPrompt,
 	deriveLinkedPlanProgress,
 	emptyStoredGoalState,
 	evaluateTurnBoundary,
@@ -40,6 +41,7 @@ it("enforces token/turn/time budgets, rcarmo.plan completion, and the 3-strike n
 	doc.status = "active";
 	doc.budgets = { maxTokens: 5000, maxTurns: 10, maxDurationMinutes: 30 };
 	doc.startedAtMs = 1_000_000;
+	doc.planEligible = true; // An empty adopted Plan was observed at activation.
 
 	// Strike 1 (no plan progress, no checkpoint)
 	const t1 = evaluateTurnBoundary(doc, 400, null, 1_060_000);
@@ -204,6 +206,7 @@ it("derives linked Plan progress from plan[] statuses, not a nonexistent summary
 	doc.objective = "Finish the plan";
 	doc.status = "active";
 	doc.startedAtMs = 1_000;
+	doc.planEligible = true;
 	const done = deriveLinkedPlanProgress({
 		adopted: true,
 		revision: 3,
@@ -243,6 +246,9 @@ it("rechecks budgets, goal identity, and live-cell monotonicity", () => {
 	assert.equal(shouldPublishGoalSnapshot(5, 6), true);
 	assert.equal(shouldPublishGoalSnapshot(5, 5), false);
 	assert.equal(shouldPublishGoalSnapshot(5, 4), false);
+	assert.equal(shouldPublishGoalSnapshot(5, 5, 100, 125), true);
+	assert.equal(shouldPublishGoalSnapshot(5, 5, 125, 100), false);
+	assert.equal(shouldPublishGoalSnapshot(5, 4, 100, 125), false);
 });
 
 it("honours aborts and failures after a model has answered", () => {
@@ -309,6 +315,7 @@ it("admission rechecks budgets, staleness, busyness, and model availability", as
 		overrides: {
 			live?: () => Partial<LiveState>;
 			admitError?: Error;
+			isMain?: () => boolean;
 			selectModel?: () => Promise<never>;
 			prepareModel?: () => Promise<boolean>;
 		} = {},
@@ -335,6 +342,7 @@ it("admission rechecks budgets, staleness, busyness, and model availability", as
 			requestId: "req",
 			linkedPlan: null,
 			revision: 3,
+			isMain: overrides.isMain ?? (() => true),
 			selectModel: overrides.selectModel ?? (async () => ({ kind: "current" }) as never),
 			prepareModel: overrides.prepareModel ?? (async () => true),
 		});
@@ -384,6 +392,27 @@ it("admission rechecks budgets, staleness, busyness, and model availability", as
 	});
 	assert.equal(staleEdit.result, null);
 	assert.equal(staleEdit.admitted.length, 0);
+
+	// A switch during model selection or preparation must not admit input to the old main.
+	for (const phase of ["select", "prepare"] as const) {
+		const doc = makeDoc();
+		let main = true;
+		const switched = await run(doc, {
+			isMain: () => main,
+			selectModel: async () => {
+				if (phase === "select") main = false;
+				return { kind: "change", choice } as never;
+			},
+			prepareModel: async () => {
+				assert.equal(phase, "prepare");
+				main = false;
+				return true;
+			},
+		});
+		assert.equal(switched.result, null);
+		assert.deepEqual(switched.admitted, []);
+		assert.equal(doc.status, "active");
+	}
 
 	// Idle-only admission racing a starting turn declines quietly.
 	const busy = makeDoc();
@@ -551,6 +580,27 @@ it("leaves a Plan finished before the goal started out of completion and progres
 	const untouched = start();
 	assert.equal(evaluateTurnBoundary(untouched, 0, plan(7, 5, 5), 1_010_000).nextStatus, "active");
 	assert.equal(untouched.consecutiveNoProgress, 1);
+
+	// Plan saves increment revisions even when the text is identical.
+	assert.equal(evaluateTurnBoundary(untouched, 0, plan(8, 5, 5), 1_015_000).nextStatus, "active");
+	assert.equal(untouched.consecutiveNoProgress, 2);
+	assert.equal(untouched.lastSeenPlanCompleted, 0);
+	assert.doesNotMatch(
+		buildGoalContinuationPrompt(untouched, plan(8, 5, 5)),
+		/Session Plan progress|Advance `rcarmo__plan`/,
+	);
+
+	// Unavailable at activation (including old saved Goals without an eligibility field) is not evidence.
+	for (const legacy of [false, true]) {
+		const unknown = emptyStoredGoalState();
+		applyPaneSetGoalMutation(unknown, { objective: "Unread Plan", maxTurns: 50 }, null, 1_000_000);
+		if (legacy) delete unknown.planEligible;
+		assert.equal(evaluateTurnBoundary(unknown, 0, plan(9, 5, 5), 1_010_000).nextStatus, "active");
+		assert.equal(unknown.lastSeenPlanCompleted, 0);
+		evaluateTurnBoundary(unknown, 0, plan(10, 0, 0), 1_020_000);
+		assert.doesNotMatch(buildGoalContinuationPrompt(unknown, plan(10, 0, 0)), /Session Plan progress/);
+		assert.equal(evaluateTurnBoundary(unknown, 0, plan(11, 1, 1), 1_030_000).nextStatus, "complete");
+	}
 
 	// Its five steps are no bar for the checklist that replaces it.
 	const replaced = start();
