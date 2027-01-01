@@ -1,8 +1,10 @@
 # Changelog
 
-## [1.1.3] - 2027-01-01
+## [1.2.0] - 2027-01-01
 
-- Save files between 1 and 2 MiB. They opened, but saving closed the connection to Pi Roam.
+- Open or create a live Markdown document in the session pane. Edit with collaborators, update YAML properties and tables, and send anchored comments.
+- Choose the Markdown document view in personal preferences.
+- Choose an admitted machine in the file picker. Agent open accepts a machine ID or unique name and keeps paths on the selected machine.
 
 ## [1.1.2] - 2027-01-01
 
