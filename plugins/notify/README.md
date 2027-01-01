@@ -15,7 +15,7 @@ Choose **Send test notification**, then open **+ → Notify** in a session and c
 
 ## Choose when to send alerts
 
-- **Alert when a session fails** is on by default. A generation error produces a high-priority alert with up to 300 characters of the error message.
+- **Alert when a session fails** is on by default. A run that ends in an error produces a high-priority alert with up to 300 characters of the error message. Errors that Pi Roam retries successfully do not alert.
 - **Alert when a background run completes** is off by default. The built-in worker reports every normally completed turn, including interactive replies. The alert includes up to 240 characters of the reply.
 - **Alert when a session needs input** is on by default, but requires another source to report `needs_you`. The built-in worker reports only errors and completions.
 

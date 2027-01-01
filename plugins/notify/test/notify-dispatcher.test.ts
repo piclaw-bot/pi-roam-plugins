@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { it, type MockTracker } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type ThingId } from "@earendil-works/pi-roam/v1";
 import type { ModelId } from "@earendil-works/pi-roam/v1/providers";
 import { Things } from "@earendil-works/pi-roam/v1/server";
@@ -554,6 +555,63 @@ it("migrates an unscoped legacy delivery without disclosing it to workers", asyn
 			assert.deepEqual(store.workerStatus(undefined).recentDeliveries, []);
 		} finally {
 			store.close();
+		}
+	} finally {
+		await rm(isolated, { recursive: true, force: true });
+	}
+});
+
+it("alerts once for how a run ended, not for each response that was retried", async () => {
+	const isolated = await mkdtemp(join(tmpdir(), "notify-run-end-"));
+	try {
+		const notifyDir = await stagePlugin(isolated, "notify");
+		const server = await testServer({ plugins: [isolated, TEST_MODEL_PROVIDER, TEST_PLACES] }, context);
+		try {
+			const user = await owner(server, context);
+			const deliveries = async (count: number) => {
+				const deadline = Date.now() + 10_000;
+				for (;;) {
+					const recent = await server.host.root(
+						async (ctx) => {
+							const admin = await ctx.get(NotifyAdmin, {});
+							try {
+								return (await admin.status({}, ctx)).recentDeliveries;
+							} finally {
+								admin.release();
+							}
+						},
+						context,
+						{ principal: user },
+					);
+					if (recent.length >= count || Date.now() > deadline)
+						return recent.map(({ trigger, message }) => ({ trigger, message }));
+					await delay(50);
+				}
+			};
+			const harness = await testHarness(server, { plugins: [notifyDir, TEST_PLACES] }, context);
+			try {
+				const failing = (errorMessage: string) => () =>
+					fauxAssistantMessage("", { stopReason: "error", errorMessage });
+				harness.respond([
+					failing("429 rate limit exceeded"),
+					failing("429 rate limit exceeded"),
+					() => fauxAssistantMessage("Finished after two retries."),
+				]);
+				assert.equal((await harness.ask("Retry and finish", context)).status, "done");
+				const completed = { trigger: "completed", message: "Finished after two retries." };
+				assert.deepEqual(await deliveries(1), [completed]);
+
+				harness.respond([failing("invalid request: bad schema")]);
+				assert.equal((await harness.ask("Fail for good", context)).status, "unanswered");
+				assert.deepEqual(await deliveries(2), [
+					{ trigger: "failed", message: "invalid request: bad schema" },
+					completed,
+				]);
+			} finally {
+				await harness.close(context);
+			}
+		} finally {
+			await server.close(context);
 		}
 	} finally {
 		await rm(isolated, { recursive: true, force: true });
