@@ -20,10 +20,11 @@ import {
 import { type ShownLines, useCodeColors, useMessages, useWarmCodeColors } from "@earendil-works/pi-roam/v1/web";
 import { CodeMirror, Vim, vim } from "@replit/codemirror-vim";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { attachCollab, type CollabBinding, collabExtension } from "../../shared/document-editor/collab.web.ts";
 import { bodyStart, propertyPrefix, replaceDocument } from "../../shared/markdown-properties/property-prefix.ts";
 import { CodeMirrorSource } from "../../shared/markdown-source/code-mirror-source.tsx";
 import { markdownSource } from "../../shared/markdown-source/markdown-source.ts";
-import { selectedExcerpt } from "../../shared/markdown-source/share-context.ts";
+import { boundedExcerpt, selectedExcerpt } from "../../shared/markdown-source/share-context.ts";
 import {
 	askedLineField,
 	ELANOR_SHADOW_EDITOR_THEME,
@@ -59,6 +60,7 @@ export interface CodeMirrorHandle {
 export interface CodeMirrorSurfaceProps {
 	readonly copilot: Extension;
 	readonly initialValue: string;
+	readonly collab?: CollabBinding | undefined;
 	readonly valueRevision: number;
 	readonly language: string | undefined;
 	readonly label: string;
@@ -134,6 +136,7 @@ function livePreviewCompartmentExtension(
 export function CodeMirrorShikiSurface({
 	copilot,
 	initialValue,
+	collab,
 	valueRevision,
 	language,
 	label,
@@ -168,6 +171,8 @@ export function CodeMirrorShikiSurface({
 	);
 
 	const isMarkdown = isMarkdownLanguage(language);
+	const excerptMode = useRef({ liveMarkdown: isMarkdown && livePreview, propertyLines });
+	excerptMode.current = { liveMarkdown: isMarkdown && livePreview, propertyLines };
 	const viewRef = useRef<EditorView | null>(null);
 	const onCursorRef = useRef(onCursorChange);
 	const onSaveRef = useRef(onSaveShortcut);
@@ -240,10 +245,23 @@ export function CodeMirrorShikiSurface({
 				if (target !== undefined) view.dispatch({ selection: { anchor: target }, scrollIntoView: true });
 			},
 			selectedExcerpt: () => {
-				const state = viewRef.current?.state;
-				if (!state) return null;
-				const { from, to } = state.selection.main;
-				return selectedExcerpt(state.doc, from, to);
+				const view = viewRef.current;
+				if (!view) return null;
+				const { doc, selection } = view.state;
+				const { liveMarkdown, propertyLines } = excerptMode.current;
+				const active = view.root.activeElement;
+				const table = liveMarkdown && active?.closest("[data-table-editor]");
+				if (table && view.contentDOM.contains(table)) {
+					if (!(active instanceof HTMLInputElement)) return null;
+					const row = Number(active.dataset.row);
+					const excerpt = boundedExcerpt(active.value, active.selectionStart ?? 0, active.selectionEnd ?? 0);
+					if (!excerpt || !Number.isSafeInteger(row) || row < 0) return null;
+					// The header is row zero; body rows follow the delimiter line.
+					const line = Math.min(doc.lines, doc.lineAt(view.posAtDOM(table)).number + (row === 0 ? 0 : row + 1));
+					return { ...excerpt, firstLine: line, lastLine: line };
+				}
+				const { from, to } = selection.main;
+				return selectedExcerpt(doc, from, to, liveMarkdown ? bodyStart(doc, propertyLines) : 0);
 			},
 			replaceDocument: (text) => replaceDocument(viewRef.current, text),
 			focus: () => {
@@ -268,6 +286,7 @@ export function CodeMirrorShikiSurface({
 		ensureVimWriteEx();
 		const c = compartments.current;
 		return [
+			collabExtension(collab),
 			c.copilot.of(copilot),
 			c.vim.of(vimMode ? vim() : []),
 			c.tabSize.of(tabSizeExtension(tabSize)),
@@ -304,6 +323,7 @@ export function CodeMirrorShikiSurface({
 
 	function mount(view: EditorView) {
 		viewRef.current = view;
+		const detach = attachCollab(view, collab);
 		saveByView.set(view, () => onSaveRef.current());
 		syncViewport(view);
 
@@ -316,6 +336,7 @@ export function CodeMirrorShikiSurface({
 		}
 
 		return () => {
+			detach?.();
 			if (viewRef.current === view) viewRef.current = null;
 			saveByView.delete(view);
 		};
@@ -415,6 +436,7 @@ export function CodeMirrorShikiSurface({
 			initialValue={initialValue}
 			key={valueRevision}
 			label={label}
+			focusableReadOnly={collab !== undefined}
 			lineWrap={lineWrap}
 			onChange={(text) => {
 				setDocState({ rev: valueRevision, text });

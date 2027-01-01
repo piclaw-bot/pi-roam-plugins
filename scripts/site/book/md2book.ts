@@ -701,12 +701,13 @@ ol>li::marker{color:var(--faint);font-family:var(--font-mono);font-variant-numer
 .reference td:nth-child(3){font-family:var(--font-mono);font-size:.94em;font-variant-numeric:lining-nums tabular-nums}
 .reference th:nth-child(4),.reference td:nth-child(4){width:38%;overflow-wrap:anywhere}
 .reference td code{overflow-wrap:break-word;word-break:normal;background:transparent;padding:0;box-shadow:none}
-.reference td{padding-top:1.15pt;padding-bottom:1.15pt}
+.reference td{padding-top:1pt;padding-bottom:1pt}
 .reference td a{text-decoration:underline;text-decoration-color:var(--link-rule);text-decoration-thickness:.6pt;text-underline-offset:.18em}
-.figure-index{break-before:page;break-after:auto}
+.figure-index{break-before:auto;margin-top:14pt;break-after:auto}
+.figure-index>h1{break-after:avoid;margin-bottom:6pt;padding-bottom:9pt}
 .figure-entry{break-inside:avoid}
-.figure-index .figure-entry a{border-bottom:0;padding:2.6pt 0 0;font-weight:600;font-variant-numeric:lining-nums tabular-nums}
-.figure-finding{font-size:7.3pt;line-height:1.35;color:var(--muted);margin:0;padding:0 0 2.6pt;border-bottom:.5pt solid var(--rule)}
+.figure-index .figure-entry a{border-bottom:0;padding:1.5pt 0 0;font-weight:600;font-variant-numeric:lining-nums tabular-nums}
+.figure-finding{font-size:7.1pt;line-height:1.28;color:var(--muted);margin:0;padding:0 0 1.5pt;border-bottom:.5pt solid var(--rule)}
 
 /* Standalone screen reading & system-adaptive dark scheme (DESIGN.md §1) */
 @media screen{
