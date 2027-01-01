@@ -805,9 +805,7 @@ export function TimingWaterfallView({
 			<header className={styles.toolbar}>
 				<span className={styles.summary} data-timing-summary="">
 					{isLive ? <span aria-hidden="true" className={styles.liveDot} data-timing-live="" /> : null}
-					{turns.length} {turns.length === 1 ? "turn" : "turns"} · {totalCalls}{" "}
-					{totalCalls === 1 ? "call" : "calls"} · {totalTools} {totalTools === 1 ? "tool" : "tools"}
-					{totalSubagents > 0 ? ` · ${totalSubagents} ${totalSubagents === 1 ? "subagent" : "subagents"}` : ""}
+					{t("timingSummary", turns.length, totalCalls, totalTools, totalSubagents)}
 				</span>
 
 				<div className={styles.controls}>

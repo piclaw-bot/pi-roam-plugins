@@ -229,7 +229,7 @@ export function DreamViewerPanel({
 		<section aria-label={t("paneTitle")} className={styles.view} data-dream-pane="ready">
 			<header className={styles.bar}>
 				<span className={styles.summaryText} data-dream-coverage="">
-					{status ? `${status.filesIndexed} files · ${status.chunksIndexed} chunks` : "…"}
+					{status ? t("indexCoverage", status.filesIndexed, status.chunksIndexed) : "…"}
 				</span>
 
 				<div className={styles.headTools}>
@@ -470,7 +470,7 @@ export function DreamConnectedSettings({
 		try {
 			const next = await client.rebuildIndex({}, BACKGROUND_CONTEXT);
 			setStatus(next);
-			setActionFeedback(`Rebuilt FTS5 index (${next.filesIndexed} files · ${next.chunksIndexed} chunks).`);
+			setActionFeedback(t("indexRebuilt", next.filesIndexed, next.chunksIndexed));
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 		} finally {
@@ -562,9 +562,7 @@ export function DreamConnectedSettings({
 		<div className={styles.settingsWrap} data-dream-settings-panel="ready">
 			<header className={styles.bar}>
 				<span className={styles.summaryText} data-dream-summary="">
-					{status
-						? `${status.filesIndexed} files · ${status.chunksIndexed} chunks · ${status.pendingSignals} pending`
-						: "…"}
+					{status ? t("indexStatus", status.filesIndexed, status.chunksIndexed, status.pendingSignals) : "…"}
 				</span>
 
 				<div className={styles.headTools}>

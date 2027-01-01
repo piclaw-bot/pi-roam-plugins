@@ -198,7 +198,13 @@ it("links recent open work, hides inactive rows, provides exact daily values and
 	await waitFor(() => assert.match(document.body.textContent ?? "", /No repository activity/));
 	assert.ok(!document.querySelector("table"));
 	const refresh = button("Refresh now");
-	await checkPaneChrome(page, refresh.parentElement!, [refresh, button("GitHub Tracker preferences")]);
+	const settings = button("GitHub Tracker preferences");
+	await checkPaneChrome(page, refresh.parentElement!, [refresh, settings]);
+	settings.focus();
+	await page.screen.findByRole("tooltip", { name: "GitHub Tracker preferences" });
+	assert.ok(document.activeElement === settings);
+	await page.user.keyboard("{Enter}");
+	await waitFor(() => assert.match(location.search, /[?&]modal=pi\.chrome\.me(?:\/|%2F)github/));
 });
 it("filters available repositories, transfers selections both ways and pauses the schedule", async (test) => {
 	const { page, settings } = await mount(test, true);

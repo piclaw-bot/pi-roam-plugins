@@ -32,6 +32,7 @@ import {
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { closableSidePaneIds } from "../../shared/pane-close/pane-close.ts";
+import { DashboardAction } from "../../shared/resource-dashboard/dashboard-action.tsx";
 import { RefreshAction } from "../../shared/resource-dashboard/refresh-action.tsx";
 import { type SendTarget, usePaneSend } from "../../shared/send-to-agent/send-to-agent.tsx";
 import { usePaneSendDeadline } from "../../shared/send-to-agent/use-deadline.ts";
@@ -215,9 +216,9 @@ export function Dashboard({ client, state, target }: Props & { target?: SendTarg
 					busy={pending}
 					disabled={!selected}
 				/>
-				<IconButton aria-label={t("settings")} onClick={() => openModalRoute(MeModalRoute, ["github"])}>
+				<DashboardAction label={t("settings")} onClick={() => openModalRoute(MeModalRoute, ["github"])}>
 					<SettingsIcon />
-				</IconButton>
+				</DashboardAction>
 			</div>
 			<ErrorLine text={action.error} />
 			<LoadingStatus

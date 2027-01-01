@@ -218,9 +218,7 @@ export function NotifyViewerPanel({
 
 	const configuredCount = (status?.pushoverConfigured ? 1 : 0) + (status?.webhookConfigured ? 1 : 0);
 	const deliveryCount = status?.recentDeliveries.length ?? 0;
-	const viewerSummary = status
-		? `${deliveryCount} notification${deliveryCount === 1 ? "" : "s"} · ${configuredCount} channel${configuredCount === 1 ? "" : "s"} active`
-		: "…";
+	const viewerSummary = status ? t("viewerSummary", deliveryCount, configuredCount) : "…";
 
 	return (
 		<section aria-label={t("paneTitle")} className={styles.view} data-notify-pane="ready">
