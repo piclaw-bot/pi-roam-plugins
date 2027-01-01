@@ -2,6 +2,8 @@
 // Executes exclusively on the Pi Roam server via `node:http` / `node:https` so API keys never enter
 // worker memory, browser bundles, transcripts, or subprocess command-line arguments.
 
+import { setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import { invalid, type JsonValue } from "@earendil-works/pi-roam/v1";
 import { runOutboundBatch } from "../../shared/outbound-http/batch.server.ts";
 import {
@@ -1147,47 +1149,87 @@ function buildContainerComposeService(container: JsonRecord): string {
 	return `${lines.join("\n")}\n`;
 }
 
+/** Docker reports `/data` for a mount that was asked for as `/data/`. */
+function mountPath(path: string): string {
+	return path.replace(/\/+$/, "");
+}
+
+/**
+ * The original host settings, which already hold every bind and mount someone asked for, options included. Docker lists
+ * anonymous volumes only among the container's mounts, so those are added. Repeating the others would be refused as a
+ * duplicate mount point.
+ */
 function buildUpgradeMountConfig(container: JsonRecord): JsonRecord {
-	const hostConfig = asObjectRecord(container.HostConfig);
-	const mounts = Array.isArray(container.Mounts) ? container.Mounts : [];
-	if (mounts.length === 0) return hostConfig;
+	const hostConfig = { ...asObjectRecord(container.HostConfig) };
+	// Volumes taken from another container come with `VolumesFrom`.
+	if (asStringArray(hostConfig.VolumesFrom).length > 0) return hostConfig;
 
-	const binds: string[] = [];
-	const mountSpecs: JsonRecord[] = [];
-
-	for (const rawMount of mounts) {
+	const binds = asStringArray(hostConfig.Binds).map((bind) => `${bind.replace(/\/+(?=:|$)/g, "")}:`);
+	const requested = Array.isArray(hostConfig.Mounts) ? hostConfig.Mounts : [];
+	const targets = new Set(requested.map((mount) => mountPath(String(asObjectRecord(mount).Target ?? ""))));
+	const anonymous: JsonRecord[] = [];
+	for (const rawMount of Array.isArray(container.Mounts) ? container.Mounts : []) {
 		const mount = asObjectRecord(rawMount);
-		const type = typeof mount.Type === "string" ? mount.Type : "";
-		const destination = typeof mount.Destination === "string" ? mount.Destination : "";
-		if (!type || !destination) continue;
-
-		if (type === "bind") {
-			const source = typeof mount.Source === "string" ? mount.Source : "";
-			if (!source) continue;
-			binds.push(`${source}:${destination}${mount.RW === false ? ":ro" : ""}`);
-			continue;
-		}
-
-		const sourceName =
-			typeof mount.Name === "string" && mount.Name.trim()
-				? mount.Name.trim()
-				: typeof mount.Source === "string"
-					? mount.Source.trim()
-					: "";
-		if (!sourceName) continue;
-
-		const spec: JsonRecord = {
-			Type: type,
-			Source: sourceName,
+		const name = typeof mount.Name === "string" ? mount.Name : "";
+		const destination = typeof mount.Destination === "string" ? mountPath(mount.Destination) : "";
+		if (mount.Type !== "volume" || !name || !destination) continue;
+		if (targets.has(destination) || binds.some((bind) => bind.includes(`:${destination}:`))) continue;
+		anonymous.push({
+			Type: "volume",
+			Source: name,
 			Target: destination,
-		};
-		if (mount.RW === false) spec.ReadOnly = true;
-		mountSpecs.push(spec);
+			...(mount.RW === false ? { ReadOnly: true } : {}),
+		});
 	}
-
-	if (binds.length > 0) hostConfig.Binds = binds;
-	if (mountSpecs.length > 0) hostConfig.Mounts = mountSpecs;
+	if (anonymous.length > 0) hostConfig.Mounts = [...requested, ...anonymous];
 	return hostConfig;
+}
+
+/** The entries of `own` that the image does not set the same way. */
+function withoutInherited(own: unknown, inherited: unknown): JsonRecord {
+	const defaults = asObjectRecord(inherited);
+	return Object.fromEntries(
+		Object.entries(asObjectRecord(own)).filter(
+			([key, value]) => !(Object.hasOwn(defaults, key) && isDeepStrictEqual(defaults[key], value)),
+		),
+	);
+}
+
+/**
+ * A container's own settings, without what it only took from the image it was made from. Docker reports both together;
+ * copying all of them would keep the old image's command, variables and labels on top of the new image.
+ */
+function ownContainerConfig(config: JsonRecord, imageConfig: JsonRecord): JsonRecord {
+	const own: JsonRecord = { ...config };
+	const inherits = (field: string) => isDeepStrictEqual(config[field] ?? null, imageConfig[field] ?? null);
+	for (const field of ["User", "WorkingDir", "StopSignal", "Healthcheck", "Shell", "OnBuild"]) {
+		if (inherits(field)) delete own[field];
+	}
+	// The image's command belongs to its entrypoint: with an entrypoint of its own, the container keeps both.
+	if (inherits("Entrypoint")) {
+		delete own.Entrypoint;
+		if (inherits("Cmd")) delete own.Cmd;
+	}
+	const imageEnv = new Set(asStringArray(imageConfig.Env));
+	own.Env = asStringArray(config.Env).filter((entry) => !imageEnv.has(entry));
+	for (const field of ["Labels", "ExposedPorts", "Volumes"])
+		own[field] = withoutInherited(config[field], imageConfig[field]);
+	return own;
+}
+
+const UPGRADE_POLL_MS = 1_000;
+/** How long a replacement without a health check has to stay up. */
+const UPGRADE_SETTLE_SEC = 5;
+const MAX_HEALTH_WAIT_SEC = 10 * 60;
+
+/** How long Docker itself may take to call a container unhealthy. Docker counts in nanoseconds. */
+function healthWaitSec(rawCheck: unknown): number {
+	const check = asObjectRecord(rawCheck);
+	const seconds = (value: unknown, fallback: number) =>
+		typeof value === "number" && value > 0 ? value / 1_000_000_000 : fallback;
+	const retries = typeof check.Retries === "number" && check.Retries > 0 ? check.Retries : 3;
+	const longest = seconds(check.StartPeriod, 0) + retries * (seconds(check.Interval, 30) + seconds(check.Timeout, 30));
+	return Math.min(MAX_HEALTH_WAIT_SEC, Math.ceil(longest) + 5);
 }
 
 function buildUpgradeNetworkingConfig(container: JsonRecord): JsonRecord | undefined {
@@ -1219,14 +1261,18 @@ function buildUpgradeNetworkingConfig(container: JsonRecord): JsonRecord | undef
 	return Object.keys(endpointsConfig).length > 0 ? { EndpointsConfig: endpointsConfig } : undefined;
 }
 
-function buildContainerCreateSpec(container: JsonRecord, targetImage: string): { name: string; body: JsonRecord } {
+function buildContainerCreateSpec(
+	container: JsonRecord,
+	imageConfig: JsonRecord | null,
+	targetImage: string,
+): { name: string; body: JsonRecord } {
 	const config = asObjectRecord(container.Config);
 	const rawName = typeof container.Name === "string" ? normalizeContainerName(container.Name) : "";
 	const name =
 		rawName || normalizeContainerName(typeof config.Hostname === "string" ? config.Hostname : "") || "container";
 	const hostConfig = buildUpgradeMountConfig(container);
 	const body: JsonRecord = {
-		...config,
+		...(imageConfig ? ownContainerConfig(config, imageConfig) : config),
 		Image: targetImage,
 	};
 	if (Object.keys(hostConfig).length > 0) body.HostConfig = hostConfig;
@@ -1266,7 +1312,12 @@ function buildContainerExecCmd(shellFamily: PortainerShellFamily, command: strin
 export class PortainerClient {
 	readonly #config: PortainerAuthConfig;
 	readonly #options:
-		| { readonly signal?: AbortSignal; readonly transport?: PortainerHttpTransport; readonly timeoutMs?: number }
+		| {
+				readonly signal?: AbortSignal;
+				readonly transport?: PortainerHttpTransport;
+				readonly timeoutMs?: number;
+				readonly upgradePollMs?: number;
+		  }
 		| undefined;
 
 	constructor(
@@ -1275,6 +1326,8 @@ export class PortainerClient {
 			readonly signal?: AbortSignal;
 			readonly transport?: PortainerHttpTransport;
 			readonly timeoutMs?: number;
+			/** The pause between looks at an upgraded container; only tests shorten it. */
+			readonly upgradePollMs?: number;
 		},
 	) {
 		this.#config = config;
@@ -1704,6 +1757,48 @@ export class PortainerClient {
 		return null;
 	}
 
+	/** The settings baked into the image a container was made from, or `null` if the image is gone. */
+	async #imageConfig(endpointId: number, imageId: string): Promise<JsonRecord | null> {
+		if (!imageId) return null;
+		try {
+			// An image's `Config` has the container's shape, and its variables are needed as stored to compare them.
+			const res = await this.#request(
+				{
+					method: "GET",
+					path: `/api/endpoints/${endpointId}/docker/images/${encodeURIComponent(imageId)}/json`,
+				},
+				"container-inspect",
+			);
+			return asObjectRecord(asObjectRecord(res.body).Config);
+		} catch (err) {
+			if (err instanceof PortainerRequestError && err.status === 404) return null;
+			throw err;
+		}
+	}
+
+	/**
+	 * Watches a started replacement until it proves itself: a health check has to pass, anything else has to stay up for
+	 * a few seconds. Throws if it stops, restarts or turns unhealthy. Answers `starting` if the longest wait ends first.
+	 */
+	async #replacementHealth(endpointId: number, containerId: string): Promise<"healthy" | "running" | "starting"> {
+		for (let waitedSec = 0; ; waitedSec += 1) {
+			const replacement = await this.inspectContainer(endpointId, containerId);
+			const state = asObjectRecord(replacement.State);
+			const restarts = typeof replacement.RestartCount === "number" ? replacement.RestartCount : 0;
+			if (state.Running !== true) throw new Error("The replacement was not running after start.");
+			if (state.Restarting === true || restarts > 0) throw new Error("The replacement keeps restarting.");
+			const health = asObjectRecord(state.Health).Status;
+			if (health === "unhealthy") throw new Error("The replacement failed its health check.");
+			if (health === "healthy") return "healthy";
+			if (health === "starting") {
+				if (waitedSec >= healthWaitSec(asObjectRecord(replacement.Config).Healthcheck)) return "starting";
+			} else if (waitedSec >= UPGRADE_SETTLE_SEC) {
+				return "running";
+			}
+			await delay(this.#options?.upgradePollMs ?? UPGRADE_POLL_MS, undefined, { signal: this.#options?.signal });
+		}
+	}
+
 	async upgradeContainer(
 		endpointId: number,
 		input: {
@@ -1750,6 +1845,10 @@ export class PortainerClient {
 				? String(asObjectRecord(inspected.Config).Image)
 				: String(container.Image ?? "");
 		const targetImage = requireText(input.image ?? currentImage, "image", "container.upgrade");
+		const currentImageConfig = await this.#imageConfig(
+			endpointId,
+			typeof inspected.Image === "string" ? inspected.Image : "",
+		);
 		const pullOutput = await this.pullImage(endpointId, targetImage);
 
 		const backupName = `${currentName}-backup-${Date.now().toString(36)}`;
@@ -1765,20 +1864,18 @@ export class PortainerClient {
 			await this.renameContainer(endpointId, oldId, backupName);
 			renamedOld = true;
 
-			const createSpec = buildContainerCreateSpec(inspected, targetImage);
+			const createSpec = buildContainerCreateSpec(inspected, currentImageConfig, targetImage);
 			const created = await this.createContainer(endpointId, currentName, createSpec.body);
 			const newId = typeof created.Id === "string" ? created.Id : "";
 			if (!newId) {
 				throw new Error(`Portainer did not return a new container ID for ${currentName}.`);
 			}
 
+			let health: "healthy" | "running" | "starting" | null = null;
 			try {
 				if (wasRunning) {
 					await this.startContainer(endpointId, newId);
-					const replacement = await this.inspectContainer(endpointId, newId);
-					if (asObjectRecord(replacement.State).Running !== true) {
-						throw new Error("The replacement was not running after start.");
-					}
+					health = await this.#replacementHealth(endpointId, newId);
 				}
 			} catch (startErr) {
 				try {
@@ -1792,6 +1889,11 @@ export class PortainerClient {
 			let previousContainerDeleted = true;
 			let previousContainerDeleteError: string | null = null;
 			try {
+				if (health === "starting") {
+					throw new Error(
+						`The replacement's health check has not passed yet. The stopped original was kept as ${backupName}.`,
+					);
+				}
 				await this.deleteContainer(endpointId, oldId, input.force === true);
 			} catch (delErr) {
 				previousContainerDeleted = false;
@@ -1808,6 +1910,7 @@ export class PortainerClient {
 				target_image: targetImage,
 				pull_output: pullOutput,
 				backup_name: backupName,
+				...(health ? { health } : {}),
 				previous_container_deleted: previousContainerDeleted,
 				...(previousContainerDeleteError ? { previous_container_delete_error: previousContainerDeleteError } : {}),
 			};

@@ -31,6 +31,7 @@ import { heldResponseFixture } from "../../../shared/saved-connection/test/hold-
 import {
 	decodeDockerMultiplexedBytes,
 	executePortainerRequestCall,
+	PortainerClient,
 	type PortainerLowLevelRequest,
 	type PortainerLowLevelResponse,
 	probePortainerConnection,
@@ -1157,6 +1158,150 @@ it("verifies allowInsecureTls policy against a real self-signed HTTPS Portainer 
 	} finally {
 		await rm(tlsDir, { recursive: true, force: true });
 	}
+});
+
+/** A Docker engine with one running container, `web`, and a replacement whose inspected states come in turn. */
+function upgradeFixture(old: { Config?: object; HostConfig?: object; Mounts?: object[] }, states: readonly object[]) {
+	const writes: string[] = [];
+	let created: Record<string, unknown> | undefined;
+	let looks = 0;
+	const inspected = {
+		Id: "old-web",
+		Name: "/web",
+		Image: "sha256:old-image",
+		State: { Running: true },
+		...old,
+		Config: { Image: "web:1", ...old.Config },
+	};
+	const json = (body: unknown, status = 200) => ({ status, bodyText: JSON.stringify(body) });
+	const client = new PortainerClient(
+		{ baseUrl: "https://portainer.lan:9443", apiKey: "ptr_fixture", allowInsecureTls: false, readOnly: false },
+		{
+			upgradePollMs: 0,
+			transport: async (req) => {
+				const url = new URL(req.url);
+				const path = url.pathname.replace("/api/endpoints/1/docker", "");
+				if (path === "/api/stacks") return json([]);
+				if (req.method !== "GET" && path !== "/images/create") writes.push(`${req.method} ${path}${url.search}`);
+				if (path === "/containers/json") return json([{ Id: "old-web", Names: ["/web"], Image: "web:1" }]);
+				if (path === "/containers/old-web/json") return json(inspected);
+				if (path === "/images/sha256%3Aold-image/json") {
+					return json({
+						Config: {
+							Env: ["PATH=/bin", "APP_VERSION=1"],
+							Cmd: ["serve-v1"],
+							Entrypoint: ["/entry-v1"],
+							Labels: { version: "1" },
+							Volumes: { "/cache": {} },
+						},
+					});
+				}
+				if (path === "/containers/create") {
+					created = JSON.parse(req.body!);
+					return json({ Id: "new-web" }, 201);
+				}
+				if (path === "/containers/new-web/json") return json(states[Math.min(looks++, states.length - 1)]);
+				return { status: path === "/images/create" ? 200 : 204, bodyText: "" };
+			},
+		},
+	);
+	return {
+		upgrade: () => client.upgradeContainer(1, { name: "web", image: "web:2" }),
+		writes,
+		created: () => created!,
+	};
+}
+
+const RUNNING = { State: { Running: true } };
+const REMOVE_OLD = "DELETE /containers/old-web?force=false&v=false";
+
+it("upgrades onto the new image's defaults and keeps the container's own settings and mounts", async () => {
+	const fixture = upgradeFixture(
+		{
+			Config: {
+				Env: ["PATH=/bin", "APP_VERSION=1", "TZ=Europe/Lisbon"],
+				Cmd: ["serve-v1"],
+				Entrypoint: ["/entry-v1"],
+				Labels: { version: "1", owner: "ops" },
+				Volumes: { "/cache": {} },
+			},
+			HostConfig: {
+				Binds: ["data:/data/:z", "/srv/conf:/conf:ro,rslave"],
+				Mounts: [{ Type: "bind", Source: "/srv/media", Target: "/media", BindOptions: { Propagation: "rslave" } }],
+			},
+			Mounts: [
+				{ Type: "volume", Name: "data", Destination: "/data", RW: true },
+				{ Type: "bind", Source: "/srv/conf", Destination: "/conf", RW: false },
+				{ Type: "bind", Source: "/srv/media", Destination: "/media", RW: true },
+				{ Type: "volume", Name: "0a1b2c", Destination: "/cache", RW: true },
+			],
+		},
+		[RUNNING],
+	);
+	const result = await fixture.upgrade();
+	assert.equal(result.health, "running");
+	assert.equal(result.previous_container_deleted, true);
+	const { HostConfig, ...config } = fixture.created();
+	assert.deepEqual(config, {
+		Image: "web:2",
+		Env: ["TZ=Europe/Lisbon"],
+		Labels: { owner: "ops" },
+		ExposedPorts: {},
+		Volumes: {},
+	});
+	assert.deepEqual(HostConfig, {
+		Binds: ["data:/data/:z", "/srv/conf:/conf:ro,rslave"],
+		Mounts: [
+			{ Type: "bind", Source: "/srv/media", Target: "/media", BindOptions: { Propagation: "rslave" } },
+			{ Type: "volume", Source: "0a1b2c", Target: "/cache" },
+		],
+	});
+
+	// A command of the container's own stays.
+	const custom = upgradeFixture({ Config: { Cmd: ["serve", "--debug"], Entrypoint: ["/entry-v1"] } }, [RUNNING]);
+	await custom.upgrade();
+	assert.deepEqual(custom.created().Cmd, ["serve", "--debug"]);
+	assert.equal("Entrypoint" in custom.created(), false);
+});
+
+it("removes the original only after the replacement proves itself", async () => {
+	const health = (Status: string) => ({
+		State: { Running: true, Health: { Status } },
+		Config: { Healthcheck: { Interval: 1_000_000_000, Timeout: 1_000_000_000, Retries: 1 } },
+	});
+	const passes = upgradeFixture({}, [health("starting"), health("starting"), health("healthy")]);
+	assert.equal((await passes.upgrade()).health, "healthy");
+	assert.ok(passes.writes.includes(REMOVE_OLD));
+
+	for (const [states, reason] of [
+		[[health("starting"), health("unhealthy")], /failed its health check/],
+		[[RUNNING, { State: { Running: true }, RestartCount: 1 }], /keeps restarting/],
+		[[RUNNING, { State: { Running: false } }], /not running after start/],
+	] as const) {
+		const fails = upgradeFixture({}, states);
+		await assert.rejects(fails.upgrade(), (err: Error) => {
+			assert.match(err.message, reason);
+			assert.match(err.message, /Original container restored/);
+			return true;
+		});
+		assert.equal(fails.writes.includes(REMOVE_OLD), false);
+		assert.deepEqual(fails.writes.slice(-3), [
+			"DELETE /containers/new-web?force=true&v=false",
+			"POST /containers/old-web/rename?name=web",
+			"POST /containers/old-web/start",
+		]);
+	}
+
+	// Still starting when the wait ends: neither container is thrown away.
+	const slow = upgradeFixture({}, [health("starting")]);
+	const undecided = await slow.upgrade();
+	assert.equal(undecided.health, "starting");
+	assert.equal(undecided.previous_container_deleted, false);
+	assert.match(String(undecided.previous_container_delete_error), /original was kept as web-backup-/);
+	assert.equal(
+		slow.writes.some((write) => write.startsWith("DELETE")),
+		false,
+	);
 });
 
 it("retains stack variables on redeploy and refuses a failed image pull before stopping the original", async () => {

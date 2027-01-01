@@ -246,13 +246,15 @@ export const PORTAINER_WORKFLOW_CAPABILITIES: Readonly<Record<PortainerWorkflowN
 	},
 	"container.upgrade": {
 		category: "container",
-		summary: "Upgrade one standalone container in place with automatic rollback if the replacement fails to start.",
+		summary:
+			"Upgrade one standalone container in place with automatic rollback if the replacement stops, restarts or fails its health check.",
 		requiredFields: ["endpoint_id"],
 		optionalFields: ["container_id", "name", "image", "timeout_sec", "force"],
 		mutating: true,
 		recommendedFor: ["refreshing standalone containers safely"],
 		guidance: [
 			"Prefer stack.pull_and_update for Compose stack-managed workloads.",
+			"Can take as long as the container's health check allows. If previous_container_deleted is false, the stopped original is still there under backup_name.",
 			"Passing force=true also deletes anonymous volumes when removing the backup container and requires Allow destructive workflows.",
 		],
 	},

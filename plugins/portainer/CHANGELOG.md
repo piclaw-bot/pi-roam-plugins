@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.4] - 2027-01-01
+
+- `container.upgrade` runs the new image’s own command, variables and labels. It used to copy the old image’s defaults onto the new container.
+- Upgrade containers with named volumes or `--mount` binds, which failed with a duplicate mount point. Mount options are kept.
+- Remove the original container only after the replacement passes its health check, or stays up for five seconds without one. Otherwise restore the original.
+
 ## [1.2.3] - 2027-01-01
 
 - Stage the API key without a probe in New. Test saved connections and manage the HTTPS certificate setting in Preferences.
