@@ -247,16 +247,15 @@ export function CodeMirrorShikiSurface({
 				const { doc, selection } = view.state;
 				const { liveMarkdown, propertyLines } = excerptMode.current;
 				const active = view.root.activeElement;
-				if (liveMarkdown && active instanceof HTMLInputElement && view.contentDOM.contains(active)) {
-					const table = active.closest("[data-table-editor]");
-					if (table && view.contentDOM.contains(table)) {
-						const row = Number(active.dataset.row);
-						const excerpt = boundedExcerpt(active.value, active.selectionStart ?? 0, active.selectionEnd ?? 0);
-						if (!excerpt || !Number.isInteger(row) || row < 0) return null;
-						// The header is row zero; body rows follow the delimiter line.
-						const line = doc.lineAt(view.posAtDOM(table)).number + (row === 0 ? 0 : row + 1);
-						return { ...excerpt, firstLine: line, lastLine: line };
-					}
+				const table = liveMarkdown && active?.closest("[data-table-editor]");
+				if (table && view.contentDOM.contains(table)) {
+					if (!(active instanceof HTMLInputElement)) return null;
+					const row = Number(active.dataset.row);
+					const excerpt = boundedExcerpt(active.value, active.selectionStart ?? 0, active.selectionEnd ?? 0);
+					if (!excerpt || !Number.isSafeInteger(row) || row < 0) return null;
+					// The header is row zero; body rows follow the delimiter line.
+					const line = Math.min(doc.lines, doc.lineAt(view.posAtDOM(table)).number + (row === 0 ? 0 : row + 1));
+					return { ...excerpt, firstLine: line, lastLine: line };
 				}
 				const { from, to } = selection.main;
 				return selectedExcerpt(doc, from, to, liveMarkdown ? bodyStart(doc, propertyLines) : 0);

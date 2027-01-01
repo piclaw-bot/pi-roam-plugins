@@ -121,9 +121,11 @@ class EditableTableWidget extends WidgetType {
 		const cells: HTMLInputElement[] = [];
 		const clearBodySelection = () => {
 			if (view.state.selection.ranges.every((range) => range.empty) || !view.contentDOM.contains(wrapper)) return;
-			// The cell owns its selection. Don't leave a previous document range available for sharing.
+			// Entering the table must not leave a previous document range available for sharing.
 			view.dispatch({ selection: { anchor: view.posAtDOM(wrapper) } });
 		};
+		wrapper.addEventListener("mousedown", clearBodySelection, true);
+		wrapper.addEventListener("focusin", clearBodySelection, true);
 		const focusCell = (row: number, col: number) => {
 			const cell = cells[row * model.header.length + col];
 			if (cell) {
@@ -241,17 +243,7 @@ class EditableTableWidget extends WidgetType {
 			);
 			cells.push(input);
 			cell.append(input);
-			cell.addEventListener(
-				"mousedown",
-				(event) => {
-					if (event.button === 0 && !event.ctrlKey && !event.metaKey) clearBodySelection();
-				},
-				{ capture: true },
-			);
-			input.addEventListener("focus", () => {
-				clearBodySelection();
-				markActive(row, col);
-			});
+			input.addEventListener("focus", () => markActive(row, col));
 			const change = () => {
 				const current = row ? model.rows[row - 1]! : model.header;
 				if (input.value === current[col]) return;

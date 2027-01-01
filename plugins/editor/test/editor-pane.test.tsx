@@ -1977,6 +1977,60 @@ it("uses only the focused table cell selection and keeps the reviewed snapshot t
 	assert.deepEqual(page.errors, []);
 });
 
+for (const interaction of ["toolbar", "right-click", "read-only"] as const) {
+	it(`does not share a stale body selection after ${interaction} table interaction`, async () => {
+		const { page } = await openMarkdownEditor(tableNote, interaction !== "read-only", false, () => {
+			assert.fail("The preview must not submit anything");
+		});
+		const { screen, user } = page;
+		const shadow = document.querySelector<HTMLElement>("[data-editor-cm]")!.shadowRoot!;
+		const view = EditorView.findFromDOM(shadow.querySelector<HTMLElement>(".cm-content")!)!;
+		const table = shadow.querySelector<HTMLElement>("[data-table-editor]")!;
+		const cell = table.querySelector<HTMLTableCellElement>("td")!;
+		const toolbarButton = table.querySelector<HTMLButtonElement>('[data-action="tableInsertRow"]');
+		const selectBody = () => {
+			const before = view.state.doc.line(5);
+			view.dispatch({ selection: { anchor: before.from, head: before.to } });
+			assert.equal(view.state.selection.main.empty, false);
+		};
+		const share = await screen.findByRole("button", { name: "Send to Agent" });
+		const preview = () => document.querySelector("[data-pane-send-preview]")?.textContent;
+		const checkReference = async () => {
+			await user.click(share);
+			await waitFor(() => assert.equal(preview(), "File: /workspace/note.md"));
+			await user.keyboard("{Escape}");
+			await waitFor(() => assert.equal(preview(), undefined));
+		};
+		view.focus();
+		selectBody();
+		if (interaction === "toolbar") {
+			assert.ok(toolbarButton);
+			fireEvent.mouseDown(toolbarButton, { button: 0 });
+			assert.equal(view.state.selection.main.empty, true, "toolbar press clears the document selection");
+			selectBody();
+			toolbarButton.focus();
+			assert.equal(shadow.activeElement === toolbarButton, true);
+			assert.equal(view.state.selection.main.empty, true, "toolbar focus clears the document selection");
+			// Even a new programmatic body selection must not win while the toolbar owns focus.
+			selectBody();
+			assert.equal(shadow.activeElement === toolbarButton, true);
+		} else if (interaction === "right-click") {
+			fireEvent.mouseDown(cell, { button: 2 });
+			assert.equal(view.state.selection.main.empty, true, "right-click clears the document selection");
+			fireEvent.contextMenu(cell);
+			assert.equal(shadow.activeElement === toolbarButton, true);
+		} else {
+			assert.ok(table.hasAttribute("data-readonly"));
+			assert.equal(table.querySelectorAll("input, button").length, 0);
+			fireEvent.mouseDown(cell, { button: 0 });
+			fireEvent.click(cell);
+			assert.equal(view.state.selection.main.empty, true, "read-only table clears the document selection");
+		}
+		await checkReference();
+		assert.deepEqual(page.errors, []);
+	});
+}
+
 it("refreshes tables after delimiter, fence and parser changes", async () => {
 	await openMarkdownEditor("");
 	const shadow = document.querySelector<HTMLElement>("[data-editor-cm]")!.shadowRoot!;
