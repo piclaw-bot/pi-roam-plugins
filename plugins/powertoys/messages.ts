@@ -44,6 +44,12 @@ export const messages = powertoysPlugin.messages({
 		questionReminderLabel: "Remind me of questions waiting in this chat",
 		questionReminderDescription:
 			"Show a note under the message box when an agent in the chat you are in asks you a Question. It points to the question in the conversation: answer it there. Uses Pi's request Inbox and needs permission to read the conversation.",
+		handoffRequestLabel: "Show a handoff request in the compose box",
+		handoffRequestDescription:
+			"Add a request for the agent to continue in a fresh context. Review and send it yourself. Automatic compaction stays on.",
+		handoffRequestAction: "Draft handoff request",
+		handoffRequestText:
+			"Please hand off this conversation to a fresh context now. Preserve the objective, current state, decisions, open items and relevant file paths. Omit credentials and private details. Continue the existing task after the handoff.",
 		questionReminderRegion: "Questions waiting",
 		questionReminderOne: "A question is waiting for your answer in this chat.",
 		questionReminderCount: (count: number) => `${count} questions are waiting for your answer in this chat.`,
