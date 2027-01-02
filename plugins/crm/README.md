@@ -26,7 +26,7 @@ Select a message title from search, recent messages or a contact’s **Recent ma
 
 ## Read and download attachments
 
-In an open message, choose **List attachments**. **Preview** reads only the selected attachment. It supports UTF-8 plain text and CSV up to 64 KiB, supported static PNG and JPEG images up to 4 million pixels and 4,096 pixels per side, and PDFs up to 100 pages. The image and PDF preview transfer limit is 2 MiB. PDF preview draws one bounded canvas page at a time in an isolated frame, with no document interactions or network requests. SVG, HTML, and unsupported or malformed files are download-only. **Download** requests the original attachment again and saves it through the browser. Treat downloaded files as untrusted.
+In an open message, choose **List attachments**. **Preview** reads only the selected attachment. It supports UTF-8 plain text and CSV up to 64 KiB, and supported static PNG and JPEG images up to 2 MiB, 4 million pixels and 4,096 pixels per side. PDF, SVG, HTML, and unsupported or malformed files are download-only. **Download** requests the original attachment again and saves it through the browser. Treat downloaded files as untrusted.
 
 Attachments remain embedded in the original MIME message. Agents can call `attachments` with a message ID to list each attachment's stable index, safe filename, MIME type, byte count and SHA-256 digest. Use `download_attachment` with that message ID and index to write the exact bytes into the conversation's working folder.
 

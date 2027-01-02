@@ -74,6 +74,7 @@ export const messages = crmPlugin.messages({
 			"Literal search covers the first 65,536 characters of each indexed body and the start of each header field. If more messages remain after an empty batch, choose Continue search.",
 		mailRecentEmpty: "No messages in this batch.",
 		mailSearchEmpty: "No matches in this batch.",
+		mailPage: (page: number) => `Page ${page}`,
 		mailPrevious: "Previous page",
 		mailNext: "Next page",
 		mailContinue: "Continue search",
@@ -107,9 +108,7 @@ export const messages = crmPlugin.messages({
 		mailPreviewUnsupported: "No safe preview is available. You can try downloading the original.",
 		mailPreviewSize: "This file is too large to preview. You can try downloading the original.",
 		mailDownloadSize: "This file exceeds the 16 MiB download limit.",
-		mailPdfTitle: "PDF page preview",
-		mailPdfLoading: "Rendering PDF page",
-		mailPdfPage: (page: number, count: number) => `Page ${page} of ${count}`,
+		mailPdfDownloadOnly: "PDFs are download-only.",
 		mailLoading: "Reading archived mail",
 		mailFailed: "Could not read archived mail. Check your archive access or try again.",
 		mailFilesFailed:

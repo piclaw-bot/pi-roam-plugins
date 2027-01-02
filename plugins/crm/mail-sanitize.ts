@@ -2,6 +2,7 @@ import { crc32, inflateSync } from "node:zlib";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { type DefaultTreeAdapterTypes, parseFragment } from "parse5";
 import {
+	isPdfMime,
 	type MailBody,
 	type MailFile,
 	PREVIEW_BYTES,
@@ -274,25 +275,16 @@ function jpeg(data: Buffer) {
 	return false;
 }
 
-function pdf(data: Buffer) {
-	if (!/^%PDF-[12]\.\d[\r\n]/.test(data.toString("latin1", 0, 10))) return false;
-	const end = /(?:^|[\r\n])startxref[\t\n\f\r ]+(\d{1,8})[\t\n\f\r ]+%%EOF[\t\n\f\r ]*$/.exec(
-		data.subarray(-128).toString("latin1"),
-	);
-	if (!end) return false;
-	const offset = Number(end[1]);
-	if (offset < 9 || offset >= data.length - end[0].length) return false;
-	// The final cross-reference pointer must address a table or an indirect stream object.
-	return /^(?:xref[\r\n ]|\d+ +\d+ +obj[\t\r\n <])/.test(data.toString("latin1", offset, offset + 64));
-}
-
 export function previewFile(mime: string, data: Uint8Array): Static<typeof MailFile> {
-	if (data.byteLength > PREVIEW_BYTES) return { kind: "unavailable", reason: "size" };
+	// PDF stays download-only even when its MIME label is wrong. Look at only the header window;
+	// never open the document, parse its objects, or decode its streams for a preview.
 	const buf = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+	if (isPdfMime(mime) || /%PDF-\d\.\d/.test(buf.toString("latin1", 0, 1024)))
+		return { kind: "unavailable", reason: "pdf" };
+	if (data.byteLength > PREVIEW_BYTES) return { kind: "unavailable", reason: "size" };
 	if ((mime === "image/png" && png(buf)) || (mime === "image/jpeg" && jpeg(buf))) {
 		return { kind: "image", mimeType: mime, data };
 	}
-	if (mime === "application/pdf" && pdf(buf)) return { kind: "pdf", data };
 	if (mime === "text/plain" || mime === "text/csv") {
 		if (data.byteLength > PREVIEW_TEXT_BYTES) return { kind: "unavailable", reason: "size" };
 		try {

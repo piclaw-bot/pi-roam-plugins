@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import type { MailHeader, MailSearchInput, MailSearchPage, MailThreadPage } from "./mail-browse-contract.ts";
 import { MailMessage } from "./mail-message.tsx";
+import { MailPager } from "./mail-pager.tsx";
 import { type ArchiveRead, useMailRequest } from "./mail-request.ts";
 import { messages } from "./messages.ts";
 import styles from "./web.module.css";
@@ -76,35 +77,6 @@ export function MailTitle({
 	);
 }
 
-export function MailPager({
-	previous,
-	next,
-	pending,
-	more,
-}: {
-	readonly previous?: () => void;
-	readonly next?: () => void;
-	readonly pending: boolean;
-	readonly more?: string;
-}) {
-	const { t } = useMessages(messages);
-	if (!previous && !next) return null;
-	return (
-		<div className={styles.mailActions}>
-			{previous && (
-				<Button hierarchy="secondary" disabled={pending} onClick={previous}>
-					{t("mailPrevious")}
-				</Button>
-			)}
-			{next && (
-				<Button hierarchy="secondary" disabled={pending} onClick={next}>
-					{more ?? t("mailNext")}
-				</Button>
-			)}
-		</div>
-	);
-}
-
 export function MailBrowseList({
 	read,
 	open,
@@ -122,17 +94,15 @@ export function MailBrowseList({
 	const [result, setResult] = useState<ResultPage>();
 	const [active, setActive] = useState<Search>({ query: "", field: "all", includeBulk: true });
 	const [cursors, setCursors] = useState<(Cursor | undefined)[]>([]);
-	const heading = useRef<HTMLHeadingElement>(null);
 	const pending = request.status === "pending";
 
-	function load(options: Search, history: (Cursor | undefined)[], focus = false) {
+	function load(options: Search, history: (Cursor | undefined)[]) {
 		void request.run(
 			(ctx) => read.browseMessages(options, ctx),
 			(answer) => {
 				setResult(answer);
 				setActive(options);
 				setCursors(history);
-				if (focus) heading.current?.focus();
 			},
 		);
 	}
@@ -178,9 +148,7 @@ export function MailBrowseList({
 			<ErrorLine text={request.status === "failed" ? t("mailFailed") : undefined} />
 			{result && (
 				<section data-crm-mail-results="" aria-label={t(active.query ? "mailResults" : "mailRecent")}>
-					<h2 className={styles.mailHeading} ref={heading} tabIndex={-1}>
-						{t(active.query ? "mailResults" : "mailRecent")}
-					</h2>
+					<h2 className={styles.mailHeading}>{t(active.query ? "mailResults" : "mailRecent")}</h2>
 					{result.items.length ? (
 						<ul className={styles.mailList}>
 							{result.items.map(({ header, snippet }) => (
@@ -191,13 +159,14 @@ export function MailBrowseList({
 						<output>{t(active.query ? "mailSearchEmpty" : "mailRecentEmpty")}</output>
 					)}
 					<MailPager
+						page={cursors.length + 1}
 						pending={pending}
 						more={!result.items.length && active.query ? t("mailContinue") : undefined}
 						previous={
 							cursors.length
 								? () => {
 										resetThread();
-										load({ ...active, cursor: cursors.at(-1) }, cursors.slice(0, -1), true);
+										load({ ...active, cursor: cursors.at(-1) }, cursors.slice(0, -1));
 									}
 								: undefined
 						}
@@ -205,7 +174,7 @@ export function MailBrowseList({
 							result.next
 								? () => {
 										resetThread();
-										load({ ...active, cursor: result.next }, [...cursors, active.cursor], true);
+										load({ ...active, cursor: result.next }, [...cursors, active.cursor]);
 									}
 								: undefined
 						}
@@ -285,6 +254,7 @@ export function MailThread({
 						))}
 					</ul>
 					<MailPager
+						page={previous.length + 1}
 						pending={thread.status === "pending"}
 						previous={previous.length ? () => load(previous.at(-1), previous.slice(0, -1)) : undefined}
 						next={page.next ? () => load(page.next, [...previous, cursor]) : undefined}

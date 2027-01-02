@@ -25,7 +25,7 @@ export async function stageCrm(): Promise<string> {
 				filter: (path) => !path.endsWith("node_modules"),
 			}),
 			cp(join(REPO, "shared"), join(root, "shared"), { recursive: true }),
-			...["postal-mime", "parse5", "entities", "pdfjs-dist"].map((name) =>
+			...["postal-mime", "parse5", "entities"].map((name) =>
 				cp(join(REPO, "node_modules", name), join(root, "node_modules", name), {
 					recursive: true,
 					dereference: true,

@@ -3,7 +3,7 @@
 ## [0.5.0] - 2027-01-01
 
 - Add literal message search to Browse, with results above the selected thread. Select a message title from search, recent messages or a contact to open its chronological thread and read the selected body.
-- Add isolated formatted-body and attachment previews, including canvas-only PDF pages, and direct browser downloads of exact attachment bytes within the existing limit. Archive Read gates each fetch; switching archives or losing Read clears the view.
+- Add isolated formatted bodies, text and raster attachment previews, and browser downloads of exact attachment bytes within the existing limit. PDFs are download-only. Archive Read gates each fetch; switching archives or losing Read clears the view.
 - Add a SQLite thread paging index (schema version 4). Restore a pre-upgrade backup to roll back.
 
 ## [0.4.0] - 2027-01-01

@@ -22,7 +22,7 @@ import {
 	type Watchable,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { callerOf, givesTo, Http, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { callerOf, givesTo, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { archiveDirectory, archiveErrorText, confinedPath } from "./archive-paths.ts";
 import {
 	ArchiveId,
@@ -35,9 +35,7 @@ import {
 } from "./contract.ts";
 import { CrmStore } from "./crm-store.ts";
 import { MailBrowse } from "./mail-browse.ts";
-import { PDF_ROUTE } from "./mail-browse-contract.ts";
 import * as op from "./operations.ts";
-import { pdfFrame } from "./pdf-frame.ts";
 import { crmPlugin } from "./plugin.ts";
 
 const EMPTY_LINK = null;
@@ -123,11 +121,7 @@ function archiveReadable(
 	});
 }
 
-export default defineFacet((host, scope) => {
-	scope.contribute(Http, {
-		csp: { "frame-src": ["'self'"] },
-		routes: { [`GET ${PDF_ROUTE}`]: { public: true, handler: pdfFrame } },
-	});
+export default defineFacet((host) => {
 	const graphInProgress = new Set<ArchiveId>();
 	host.serve(LinkKey, (_params, self) => {
 		const runtime = self.registry(ServerRuntime);

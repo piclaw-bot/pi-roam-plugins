@@ -4,10 +4,10 @@ import { ErrorLine, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import type { MailBody, MailFile, MailFilesPage, MailHeader } from "./mail-browse-contract.ts";
-import { RASTER_PIXELS, RASTER_SIDE } from "./mail-browse-contract.ts";
+import { isPdfMime, RASTER_PIXELS, RASTER_SIDE } from "./mail-browse-contract.ts";
+import { MailPager } from "./mail-pager.tsx";
 import { type ArchiveRead, useMailRequest } from "./mail-request.ts";
 import { messages } from "./messages.ts";
-import { PdfPreview } from "./pdf-preview.tsx";
 import styles from "./web.module.css";
 
 type Body = Static<typeof MailBody>;
@@ -210,19 +210,24 @@ function MailAttachments({ read, header }: { readonly read: ArchiveRead; readonl
 								<bdi>{entry.name}</bdi>
 								<span className={styles.mailMeta}>{t("mailFileMeta", entry.mimeType, entry.bytes)}</span>
 								<div className={styles.mailActions}>
-									<Button
-										hierarchy="secondary"
-										density="compact"
-										aria-label={t("mailPreviewNamed", entry.name)}
-										aria-expanded={selected?.index === entry.index}
-										onClick={(event) => open(entry, event.currentTarget)}
-									>
-										{t("mailPreview")}
-									</Button>
+									{isPdfMime(entry.mimeType) ? (
+										<span className={styles.mailMeta}>{t("mailPdfDownloadOnly")}</span>
+									) : (
+										<Button
+											hierarchy="secondary"
+											density="compact"
+											aria-label={t("mailPreviewNamed", entry.name)}
+											aria-expanded={selected?.index === entry.index}
+											onClick={(event) => open(entry, event.currentTarget)}
+										>
+											{t("mailPreview")}
+										</Button>
+									)}
 									<Button
 										hierarchy="secondary"
 										density="compact"
 										disabled={download.status === "pending"}
+										focusableWhenDisabled
 										aria-label={t("mailDownloadNamed", entry.name)}
 										onClick={() => save(entry)}
 									>
@@ -232,26 +237,12 @@ function MailAttachments({ read, header }: { readonly read: ArchiveRead; readonl
 							</li>
 						))}
 					</ul>
-					<div className={styles.mailActions}>
-						{previous.length > 0 && (
-							<Button
-								hierarchy="secondary"
-								disabled={list.status === "pending"}
-								onClick={() => load(previous.at(-1), previous.slice(0, -1))}
-							>
-								{t("mailPrevious")}
-							</Button>
-						)}
-						{page.next !== undefined && (
-							<Button
-								hierarchy="secondary"
-								disabled={list.status === "pending"}
-								onClick={() => load(page.next, [...previous, after])}
-							>
-								{t("mailNext")}
-							</Button>
-						)}
-					</div>
+					<MailPager
+						page={previous.length + 1}
+						pending={list.status === "pending"}
+						previous={previous.length ? () => load(previous.at(-1), previous.slice(0, -1)) : undefined}
+						next={page.next !== undefined ? () => load(page.next, [...previous, after]) : undefined}
+					/>
 				</>
 			)}
 			{selected && (
@@ -271,7 +262,15 @@ function MailAttachments({ read, header }: { readonly read: ArchiveRead; readonl
 					<LoadingStatus label={preview.status === "pending" ? t("mailLoading") : undefined} />
 					<ErrorLine text={preview.status === "failed" ? t("mailFilesFailed") : undefined} />
 					{answer?.kind === "unavailable" && (
-						<output>{t(answer.reason === "size" ? "mailPreviewSize" : "mailPreviewUnsupported")}</output>
+						<output>
+							{t(
+								answer.reason === "pdf"
+									? "mailPdfDownloadOnly"
+									: answer.reason === "size"
+										? "mailPreviewSize"
+										: "mailPreviewUnsupported",
+							)}
+						</output>
 					)}
 					{answer?.kind === "text" && (
 						<pre className={`${styles.selectable} ${styles.mailText}`} data-selectable="" dir="auto">
@@ -279,7 +278,6 @@ function MailAttachments({ read, header }: { readonly read: ArchiveRead; readonl
 						</pre>
 					)}
 					{answer?.kind === "image" && <RasterPreview key={selected.index} file={answer} name={selected.name} />}
-					{answer?.kind === "pdf" && <PdfPreview key={selected.index} bytes={answer.data} />}
 				</div>
 			)}
 		</section>

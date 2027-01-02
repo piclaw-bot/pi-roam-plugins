@@ -236,8 +236,11 @@ test("preview refuses spoofed, malformed and oversized data, while raw and exact
 	assert.equal(previewFile("text/plain", Buffer.from(" <svg/>")).kind, "unavailable");
 	assert.equal(previewFile("text/plain", Uint8Array.of(0xff)).kind, "unavailable");
 	assert.equal(previewFile("text/plain", Buffer.alloc(PREVIEW_TEXT_BYTES + 1, 65)).kind, "unavailable");
-	assert.equal(previewFile("application/pdf", valid).kind, "unavailable");
-	assert.equal(previewFile("application/pdf", await fixturePdf("https://example.test/ignored")).kind, "pdf");
+	const pdf = await fixturePdf("https://example.test/ignored");
+	for (const mime of ["application/pdf", "application/x-pdf", "text/plain", "application/octet-stream"]) {
+		assert.deepEqual(previewFile(mime, pdf), { kind: "unavailable", reason: "pdf" });
+	}
+	assert.deepEqual(previewFile("application/pdf", valid), { kind: "unavailable", reason: "pdf" });
 	const db = new CrmStore(":memory:");
 	try {
 		const mail = new MailBrowse(db, "caps");

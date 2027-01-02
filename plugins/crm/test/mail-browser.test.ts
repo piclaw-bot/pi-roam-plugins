@@ -7,6 +7,7 @@ import { BACKGROUND_CONTEXT as context, Workspace } from "@earendil-works/pi-roa
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	BROWSER_SKIP,
+	type Browser,
 	DESKTOP,
 	openPage,
 	PHONE,
@@ -16,7 +17,6 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { type ArchiveId, ArchiveKind, ArchiveView } from "../contract.ts";
 import { CrmStore } from "../crm-store.ts";
-import { PDF_ROUTE } from "../mail-browse-contract.ts";
 import { crmPlugin } from "../plugin.ts";
 import { stageCrm } from "./crm-fixture.ts";
 import { fixturePdf, fixturePng, mailMime } from "./mail-fixture.ts";
@@ -71,11 +71,7 @@ test(
 					[
 						{ name: "two-pages.pdf", mime: "application/pdf", data: pdf },
 						{ name: "pixel.png", mime: "image/png", data: fixturePng() },
-						{
-							name: "bad.pdf",
-							mime: "application/pdf",
-							data: Buffer.from("%PDF-1.7\nxref\nthis is not a document\nstartxref\n9\n%%EOF"),
-						},
+						{ name: "mislabelled.txt", mime: "text/plain", data: pdf },
 					],
 					`<p><b>Formatted fixture body</b> <a href="${url}">link text</a></p><img src="${url}"><form action="${url}"><input></form><style>p{background:url(${url})}</style><meta http-equiv="refresh" content="0;url=${url}">`,
 				);
@@ -106,14 +102,21 @@ test(
 				} finally {
 					store.close();
 				}
-				const renderer = await fetch(`http://127.0.0.1:${server.port}${PDF_ROUTE}`);
-				assert.equal(renderer.status, 200);
-				assert.match(
-					renderer.headers.get("content-security-policy") ?? "",
-					/sandbox allow-scripts; default-src 'none'.*worker-src blob:; connect-src 'none'/,
+				const renderer = await fetch(`http://127.0.0.1:${server.port}${crmPlugin.route("pdf")}`, {
+					redirect: "manual",
+				});
+				const missingRoute = await fetch(`http://127.0.0.1:${server.port}${crmPlugin.route("never-registered")}`, {
+					redirect: "manual",
+				});
+				// The host can fall back to its HTML shell for an unregistered route.
+				assert.equal(renderer.status, missingRoute.status);
+				assert.equal(renderer.headers.get("content-type"), missingRoute.headers.get("content-type"));
+				assert.doesNotMatch(renderer.headers.get("content-security-policy") ?? "", /sandbox allow-scripts/);
+				assert.doesNotMatch(
+					await renderer.text(),
+					/WorkerMessageHandler|crm-pdf-ready|workerData|standardFontDataUrl/,
 				);
-				const rendererSource = await renderer.text();
-				assert.doesNotMatch(rendererSource, /Formatted fixture body|sender-resource|two-pages\.pdf/);
+				await missingRoute.body?.cancel();
 				await page.open(
 					targetPath([pi], { kind: "thing", thing: archive, workspace: pi }, { kind: "view", view: ArchiveView }),
 				);
@@ -178,7 +181,7 @@ test(
 					`Boolean(document.querySelector('[data-crm-mail-results]').compareDocumentPosition(document.querySelector('[data-crm-thread]')) & Node.DOCUMENT_POSITION_FOLLOWING)`,
 				);
 				const previewMounted = await browser.evaluate<boolean>(
-					`Boolean(document.querySelector('[data-crm-rich], [data-crm-pdf], [data-crm-attachments]'))`,
+					`Boolean(document.querySelector('[data-crm-rich], [data-crm-attachments]'))`,
 				);
 				assert.equal(resultsFirst, true);
 				assert.equal(previewMounted, false);
@@ -193,42 +196,15 @@ test(
 				await browser.wait(`document.querySelector('[data-crm-rich]').contentDocument === null`);
 				await browser.evaluate(`${buttons("Show plain text")}.click()`);
 				await browser.evaluate(`${buttons("List attachments")}.click()`);
-				await browser.wait(`!!document.querySelector('[aria-label="Preview two-pages.pdf"]')`);
-				// Even a caller that supplies the right token and an opaque-origin claim is not the selected frame.
-				await browser.evaluate(`(() => {
-					window.wrongFrameReceivedCrmBytes = false;
-					const observer = new MutationObserver(() => {
-						const frame = document.querySelector('[data-crm-pdf][src]');
-						if (!frame) return;
-						observer.disconnect();
-						const channel = new MessageChannel();
-						channel.port1.onmessage = () => { window.wrongFrameReceivedCrmBytes = true; channel.port1.close(); };
-						const token = new URL(frame.src).hash.slice(1);
-						window.dispatchEvent(new MessageEvent('message', { source: window, origin: 'null', data: {kind: 'crm-pdf-ready', token}, ports: [channel.port2] }));
-					});
-					observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
-				})()`);
-				await browser.click('[aria-label="Preview two-pages.pdf"]');
 				await browser.wait(
-					`document.querySelector('[data-crm-file-preview]')?.textContent.includes('Page 1 of 2') || document.querySelector('[data-crm-file-preview]')?.textContent.includes('No safe preview')`,
+					`document.querySelector('[data-crm-attachments]')?.textContent.includes('PDFs are download-only.')`,
 				);
-				assert.match(await browser.text("[data-crm-file-preview]"), /Page 1 of 2/, browser.console.join("\n"));
-				assert.equal(await browser.evaluate(`window.wrongFrameReceivedCrmBytes`), false);
-				await browser.click("[data-crm-pdf]");
-				assert.equal(
-					await browser.evaluate(`document.querySelector('[data-crm-pdf]').getAttribute('sandbox')`),
-					"allow-scripts",
+				const pdfHasPreview = await browser.evaluate<boolean>(
+					`Boolean(document.querySelector('[aria-label="Preview two-pages.pdf"]'))`,
 				);
-				assert.equal(
-					await browser.evaluate(`document.querySelector('[data-crm-pdf]').contentDocument === null`),
-					true,
-				);
-				await browser.evaluate(
-					`${buttons("Next page", "document.querySelector('[data-crm-file-preview]')")}.click()`,
-				);
-				await browser.wait(
-					`document.querySelector('[data-crm-file-preview]')?.textContent.includes('Page 2 of 2')`,
-				);
+				assert.equal(pdfHasPreview, false);
+				await browser.click('[aria-label="Preview pixel.png"]');
+				await browser.wait(`!!document.querySelector('[data-crm-file-preview] img')?.naturalWidth`);
 				for (const viewport of [DESKTOP, PHONE]) {
 					await browser.size(viewport);
 					await browser.evaluate(`document.querySelector('[data-crm-mail-search]').focus()`);
@@ -237,7 +213,7 @@ test(
 						await browser.wait(`matchMedia('(prefers-color-scheme: ${scheme})').matches`);
 						assert.equal(
 							await browser.evaluate(
-								`document.activeElement === document.querySelector('[data-crm-mail-search]') && document.activeElement.value === 'Search result' && document.documentElement.scrollWidth <= innerWidth && document.querySelector('[data-crm-file-preview]').textContent.includes('Page 2 of 2')`,
+								`document.activeElement === document.querySelector('[data-crm-mail-search]') && document.activeElement.value === 'Search result' && document.documentElement.scrollWidth <= innerWidth && document.querySelector('[data-crm-file-preview] img')?.naturalWidth === 1`,
 							),
 							true,
 						);
@@ -246,7 +222,7 @@ test(
 				await browser.evaluate(`${buttons("Close preview")}.click()`);
 				assert.equal(
 					await browser.evaluate(`document.activeElement.getAttribute('aria-label')`),
-					"Preview two-pages.pdf",
+					"Preview pixel.png",
 				);
 				await browser.evaluate(`(() => {
 					const originalUrl = URL.createObjectURL;
@@ -265,9 +241,9 @@ test(
 					`typeof window.crmDownloadBytes === 'string' && window.crmDownloadName === 'two-pages.pdf'`,
 				);
 				assert.equal(await browser.evaluate(`window.crmDownloadBytes`), Buffer.from(pdf).toString("base64"));
-				await browser.evaluate(`document.querySelector('[aria-label="Preview bad.pdf"]').click()`);
+				await browser.evaluate(`document.querySelector('[aria-label="Preview mislabelled.txt"]').click()`);
 				await browser.wait(
-					`document.querySelector('[data-crm-file-preview]')?.textContent.includes('No safe preview')`,
+					`document.querySelector('[data-crm-file-preview]')?.textContent.includes('PDFs are download-only.')`,
 				);
 				await browser.evaluate(
 					`window.revokedCrm = []; const prior = URL.revokeObjectURL; URL.revokeObjectURL = (url) => { window.revokedCrm.push(url); prior(url); }; document.querySelector('[aria-label="Preview pixel.png"]').click()`,
@@ -314,6 +290,116 @@ test(
 			}
 		} finally {
 			await new Promise<void>((resolve) => trap.close(() => resolve()));
+			await rm(source, { recursive: true, force: true });
+		}
+	},
+);
+
+async function checkPagerKeys(browser: Browser, scope: string) {
+	const pager = `${scope} > [data-crm-mail-pager]`;
+	const status = `${pager} [data-crm-mail-page-status]`;
+	for (const [direction, from, to] of [
+		["next", 1, 2],
+		["previous", 2, 1],
+	] as const) {
+		const control = `${pager} [data-crm-mail-page="${direction}"]`;
+		await browser.wait(`document.querySelector(${JSON.stringify(status)})?.textContent.trim() === 'Page ${from}'`);
+		await browser.evaluate(
+			`window.crmFocusedPager = document.querySelector(${JSON.stringify(control)}); window.crmFocusedPager.focus();`,
+		);
+		await browser.enter();
+		await browser.wait(`document.querySelector(${JSON.stringify(status)})?.textContent.trim() === 'Page ${to}'`);
+		const atBoundary = `document.activeElement === window.crmFocusedPager && window.crmFocusedPager.getAttribute('aria-disabled') === 'true'`;
+		assert.equal(await browser.evaluate(atBoundary), true, `${scope}: keep focus on ${direction} at page ${to}`);
+		await browser.enter();
+		assert.equal(
+			await browser.evaluate(
+				`${atBoundary} && document.querySelector(${JSON.stringify(status)}).textContent.trim() === 'Page ${to}'`,
+			),
+			true,
+		);
+	}
+}
+
+test(
+	"Enter keeps focus on CRM search, thread and attachment pagers at both boundaries",
+	{ skip: BROWSER_SKIP, timeout: 180_000 },
+	async () => {
+		const source = await stageCrm();
+		try {
+			const page = await openPage(
+				{
+					plugins: [source],
+					as: async (server, ctx) => {
+						const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), ctx);
+						return person(server, { name: "Mail pagination viewer", in: [pi], role: "viewer" }, ctx);
+					},
+					viewport: DESKTOP,
+				},
+				context,
+			);
+			try {
+				const { server, browser } = page;
+				const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+				const archive = await server.host.root(async (ctx) => {
+					const ws = await ctx.get(Workspace, { workspace: pi });
+					return (await ws.makeThing!({ kind: ArchiveKind.name, name: "Paged mail fixtures", input: {} }, ctx))
+						.thing;
+				}, context);
+				const path = join(server.dataDir, "crm", archive);
+				await mkdir(path, { recursive: true });
+				const store = new CrmStore(join(path, "crm.sqlite"));
+				try {
+					for (let i = 0; i < 25; i++)
+						store.putRaw(Buffer.from(`Fixture mail ${i}`), {
+							threadId: "paged thread",
+							sentAt: "2027-01-01T00:00:00.000Z",
+							subject: `Earlier message ${i}`,
+						});
+					const files = Array.from({ length: 26 }, (_, i) => ({
+						name: `File-${i}.txt`,
+						mime: "text/plain",
+						data: Buffer.from(`Fixture attachment ${i}`),
+					}));
+					store.putRaw(mailMime(files, "<p>Formatted page fixture</p>"), {
+						threadId: "paged thread",
+						sentAt: "2027-01-02T00:00:00.000Z",
+						subject: "Cursor fixture",
+						hasAttachments: true,
+						bodyText: "Selected fixture message",
+					});
+				} finally {
+					store.close();
+				}
+				await page.open(
+					targetPath([pi], { kind: "thing", thing: archive, workspace: pi }, { kind: "view", view: ArchiveView }),
+				);
+				await browser.wait(
+					`Array.from(document.querySelectorAll('button[aria-haspopup=menu]')).some(el => el.textContent.includes('Contacts'))`,
+				);
+				await browser.evaluate(
+					`Array.from(document.querySelectorAll('button[aria-haspopup=menu]')).find(el => el.textContent.includes('Contacts')).click()`,
+				);
+				await browser.wait(
+					`Array.from(document.querySelectorAll('[role=menuitemradio]')).some(el => el.textContent.trim() === 'Messages')`,
+				);
+				await browser.evaluate(
+					`Array.from(document.querySelectorAll('[role=menuitemradio]')).find(el => el.textContent.trim() === 'Messages').click()`,
+				);
+				await checkPagerKeys(browser, "[data-crm-mail-results]");
+				await browser.evaluate(
+					`${buttons("Cursor fixture", "document.querySelector('[data-crm-mail-results]')")}.click()`,
+				);
+				await checkPagerKeys(browser, "[data-crm-thread]");
+				await browser.evaluate(`${buttons("List attachments")}.click()`);
+				await checkPagerKeys(browser, "[data-crm-attachments]");
+				assert.deepEqual(await browser.leave(), []);
+				assert.deepEqual(browser.errors, []);
+				assert.deepEqual(server.errors, []);
+			} finally {
+				await page.close(context);
+			}
+		} finally {
 			await rm(source, { recursive: true, force: true });
 		}
 	},

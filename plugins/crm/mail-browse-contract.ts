@@ -15,7 +15,6 @@ import {
 	unknown,
 } from "@earendil-works/pi-roam/v1";
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_INDEX } from "./limits.ts";
-import { crmPlugin } from "./plugin.ts";
 
 export const MAIL_PAGE = 25;
 export const MAIL_SCAN = 96;
@@ -28,12 +27,9 @@ export const PREVIEW_BYTES = 2 * 1024 * 1024;
 export const PREVIEW_TEXT_BYTES = 64 * 1024;
 export const RASTER_SIDE = 4096;
 export const RASTER_PIXELS = 4_000_000;
-export const PDF_PAGES = 100;
-export const PDF_PAGE_OPERATIONS = 100_000;
-export const PDF_PIXELS = 2_000_000;
-export const PDF_SIDE = 1600;
-export const PDF_TIMEOUT_MS = 12_000;
-export const PDF_ROUTE = crmPlugin.route("pdf");
+export function isPdfMime(mimeType: string): boolean {
+	return mimeType === "application/pdf" || mimeType === "application/x-pdf";
+}
 
 const MailRow = int({ min: 1, max: Number.MAX_SAFE_INTEGER });
 const Digest = str({ pattern: "^[a-f0-9]{64}$" });
@@ -99,6 +95,5 @@ export const MailFile = union([
 	obj({ kind: lit("download"), name: FileName, data: bytes({ max: MAX_ATTACHMENT_BYTES }) }),
 	obj({ kind: lit("text"), text: str({ max: PREVIEW_TEXT_BYTES }) }),
 	obj({ kind: lit("image"), mimeType: oneOf("image/png", "image/jpeg"), data: bytes({ max: PREVIEW_BYTES }) }),
-	obj({ kind: lit("pdf"), data: bytes({ max: PREVIEW_BYTES }) }),
-	obj({ kind: lit("unavailable"), reason: oneOf("size", "format") }),
+	obj({ kind: lit("unavailable"), reason: oneOf("size", "format", "pdf") }),
 ]);
