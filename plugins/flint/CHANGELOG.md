@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.1] - 2027-01-01
+
+- Wrap note and vault actions in narrow panes. Native Markdown documents omit the file picker.
+
 ## [0.2.0] - 2027-01-01
 
 - Open or create a live Markdown document in the session pane. Edit with collaborators, update YAML properties and tables, and send anchored comments.

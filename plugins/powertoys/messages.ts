@@ -22,6 +22,8 @@ export const messages = powertoysPlugin.messages({
 		commandShowSubscriptionsDock: "Show subscriptions sidebar dock",
 		commandHideSubscriptionsDock: "Hide subscriptions sidebar dock",
 		timingPaneTitle: "Timing",
+		timingSummary: (turns: number, calls: number, tools: number, subagents: number) =>
+			`${turns} ${turns === 1 ? "turn" : "turns"} · ${calls} ${calls === 1 ? "call" : "calls"} · ${tools} ${tools === 1 ? "tool" : "tools"}${subagents > 0 ? ` · ${subagents} ${subagents === 1 ? "subagent" : "subagents"}` : ""}`,
 		linkPreviewsLabel: "Preview remote links in the timeline",
 		linkPreviewsDescription:
 			"The Pi server fetches public pages and images without cookies. Sites can see the URL and the server’s IP address.",
