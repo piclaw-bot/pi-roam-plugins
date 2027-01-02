@@ -118,13 +118,13 @@ for (const [width, setup] of [
 			const bonjour = await page.screen.findByRole("checkbox", {
 				name: /Advertise this instance on the local network/,
 			});
-			assert.equal((bonjour as HTMLInputElement).checked, false);
+			assert.equal(bonjour.getAttribute("aria-checked"), "false");
 			await page.user.click(bonjour);
 			await waitFor(() => assert.deepEqual(bonjourToggles, [true]));
 			await waitFor(() =>
 				assert.equal(
-					(page.screen.getByRole("checkbox", { name: /Advertise this instance/ }) as HTMLInputElement).checked,
-					true,
+					page.screen.getByRole("checkbox", { name: /Advertise this instance/ }).getAttribute("aria-checked"),
+					"true",
 				),
 			);
 			const relaySettings = await page.screen.findByText("Relay settings · Iroh public · Discovery on", {
