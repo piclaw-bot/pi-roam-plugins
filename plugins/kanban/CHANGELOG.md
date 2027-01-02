@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.1] - 2027-01-01
+
+- Autosave valid Kanban board changes after a short idle delay, for native Things and workspace files. Keep manual Save for immediate writes and preserve conflicts, access loss and save refusals as reviewable local drafts.
+
 ## [0.7.0] - 2027-01-01
 
 - Navigate lanes, cards, archived items, the toolbar and **Source** from the keyboard with spatial arrow keys, `Home`/`End`, `Enter`/`Space` activation and `Escape` cancellation across both native board Things and `.kanban.md` files.
