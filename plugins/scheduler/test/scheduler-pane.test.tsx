@@ -266,12 +266,22 @@ it("previews only selected current-session task or run metadata", async (t) => {
 		cron: "0 2 * * *",
 		prompt: "other session private prompt",
 	});
-	await user.click(button("Refresh schedules"));
-	const selectTask = await screen.findByRole("button", { name: "Select task Nightly backup to send" });
+	const refresh = button("Refresh schedules");
+	const readyToSelect = (name: string | RegExp) =>
+		waitFor(() => {
+			assert.notEqual(refresh.getAttribute("aria-busy"), "true");
+			assert.notEqual(refresh.getAttribute("aria-disabled"), "true");
+			assert.equal(refresh.disabled, false);
+			const select = screen.getByRole<HTMLButtonElement>("button", { name });
+			assert.equal(select.disabled, false);
+			assert.notEqual(select.getAttribute("aria-disabled"), "true");
+			return select;
+		});
+	await user.click(refresh);
+	const selectTask = await readyToSelect("Select task Nightly backup to send");
 	assert.ok(screen.queryByRole("button", { name: "Send to Agent" }) === null);
 	await user.click(selectTask);
 	assert.equal(selectTask.getAttribute("aria-pressed"), "true");
-	const refresh = button("Refresh schedules");
 	await checkPaneChrome(page, refresh.closest("header")!, [
 		screen.getByRole("button", { name: "Send to Agent" }),
 		refresh,
@@ -287,7 +297,9 @@ it("previews only selected current-session task or run metadata", async (t) => {
 	await user.keyboard("{Escape}");
 	const row = document.querySelector<HTMLElement>(`[data-scheduler-task="${task.id}"]`)!;
 	await user.click(within(row).getByRole("button", { name: "Run now" }));
-	await user.click(await screen.findByRole("button", { name: /Select run of Nightly backup/ }));
+	const selectRun = await readyToSelect(/Select run of Nightly backup/);
+	await user.click(selectRun);
+	assert.equal(selectRun.getAttribute("aria-pressed"), "true");
 	await user.click(await screen.findByRole("button", { name: "Send to Agent" }));
 	dialog = await screen.findByRole("dialog", { name: "Send to Agent" });
 	const preview = dialog.querySelector("[data-pane-send-preview]")?.textContent ?? "";
