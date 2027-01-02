@@ -75,7 +75,7 @@ Before upgrading, drain active sessions and stop the supervisor. Back up the pri
 
 - The command includes a parent public key, a slot derived from the Pi machine ID, and a ten-minute invitation. Do not log it or save it in shell history. Only the archive name goes to the download server. The remote generates its own key and pins the parent. The first valid claim pins the machine key. A restart uses that key, never a new invitation.
 - Treat the state directory and the local Pi service account as trusted. The Unix socket is not a security boundary between programs running as this account. Keep agents that are not trusted on separate hosts. The plugin checks Work for each worker connection and closes its channels on loss of Work or owner revocation.
-- Each stream starts a separate `pi-env serve` via a private systemd socket. A lost stream fails outstanding work. Reconnecting does not repeat it. Check `journalctl -u pi-hydra` for connection problems. A different parent or slot requires an intentional reinstall, not a second pairing command.
+- Each stream starts a separate `pi-env serve` via a private systemd socket. A lost stream fails outstanding work. Reconnecting does not repeat it. Check `journalctl -u pi-hydra` for connection problems. A machine can pair to several masters, one namespace per master, all sharing one execution account and home with no isolation between masters; see [pair one machine to several masters](installation.md#pair-one-machine-to-several-masters).
 
 ### Admission under load
 
@@ -96,7 +96,7 @@ printf '?%s' "$slot" | socat -t 2 - "UNIX-CONNECT:$PI_HYDRA_DIR/connect"
 
 ## Diagnose enrolment
 
-On the guest, inspect the latest enrolment lines from `journalctl -u pi-hydra.service`. They identify the stage that failed or timed out: reading the local offer, connecting to the parent, sending the hello, reading the acknowledgement or persisting it locally. `stage=persist outcome=paired` means the guest received the acknowledgement and finished updating its local state. A stalled journal can drop diagnostic lines; it does not hold up the link.
+On the guest, inspect the latest enrolment lines from `journalctl -u pi-hydra@LABEL.service` (or `pi-hydra.service` for a legacy namespace). They identify the stage that failed or timed out: reading the local offer, connecting to the parent, sending the hello, reading the acknowledgement or persisting it locally. `stage=persist outcome=paired` means the guest received the acknowledgement and finished updating its local state. A stalled journal can drop diagnostic lines; it does not hold up the link.
 
 The parent’s private `connect` socket accepts a single `!` as a read-only query. Run this as the parent user:
 

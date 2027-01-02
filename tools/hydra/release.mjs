@@ -217,7 +217,7 @@ function stage(arch, binary, dest) {
 			0o644,
 		]),
 		...["install.sh", "run-env"].map((file) => [file, join(src, file), 0o755]),
-		...["LICENSE.pi-env", "pi-hydra.service", "pi-hydra-env.socket", "pi-hydra-env@.service"].map((file) => [
+		...["LICENSE.pi-env", "pi-hydra.service", "pi-hydra@.service", "pi-hydra-env.socket", "pi-hydra-env@.service"].map((file) => [
 			file,
 			join(src, file),
 			0o644,
