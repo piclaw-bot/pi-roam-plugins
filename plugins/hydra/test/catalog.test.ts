@@ -34,6 +34,8 @@ const server = defineFacet((host) => {
 			paired: constant(false),
 			setupMode: constant(""),
 			pairingRevision: constant(0),
+			suggestedLabel: constant(""),
+			orphanedLabel: constant(""),
 			invite: async () => assert.fail("never"),
 			inviteRecord: async () => assert.fail("never"),
 			inviteWith: async () => assert.fail("never"),

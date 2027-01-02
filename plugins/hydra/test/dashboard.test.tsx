@@ -113,6 +113,8 @@ for (const width of [375, 1280])
 						paired: constant(false),
 						setupMode: constant("direct"),
 						pairingRevision: constant(0),
+						suggestedLabel: constant(""),
+						orphanedLabel: constant(""),
 						invite: async () => assert.fail("Opening settings must not issue an invitation"),
 						inviteWith: async () => assert.fail("Opening settings must not issue an invitation"),
 						inviteRecord: async () => assert.fail("Opening settings must not issue an invitation"),

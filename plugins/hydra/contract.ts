@@ -25,14 +25,25 @@ const PairingOptions = obj({
 	rendezvous: bool(),
 	relay: str({ max: 267 }),
 	executionUser: opt(str({ max: 32 })),
+	label: opt(str({ max: 32 })),
 });
 export type PairingOptions = Static<typeof PairingOptions>;
 
 export const Hydra = hydraPlugin.thing("machine", {
 	implements: Machine,
-	version: 2,
+	version: 3,
 	make: { atLeast: editor, for: "people" },
-	state: { paired: bool(), setupMode: str(), linkPath: LinkPath, pairingRevision: int() },
+	state: {
+		paired: bool(),
+		setupMode: str(),
+		linkPath: LinkPath,
+		pairingRevision: int(),
+		// Owner-only in the server implementation: the label suggested for
+		// this instance's namespace, and the orphaned namespace a revocation
+		// left on the machine. Both stay empty for everyone else.
+		suggestedLabel: str(),
+		orphanedLabel: str(),
+	},
 	methods: {
 		invite: method(undefined, str()),
 		revoke: method(int(), nul()),

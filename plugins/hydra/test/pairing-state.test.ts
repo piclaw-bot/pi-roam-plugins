@@ -53,7 +53,7 @@ it("uses bounded, non-following setup reads and preserves the previous invitatio
 	await symlink(fixture, publicPath);
 	await assert.rejects(prepare());
 	assert.equal((await readFile(offered, "utf8")) === before, true);
-	assert.deepEqual(await readdir(folder), ["invite"]);
+	assert.deepEqual((await readdir(folder)).sort(), ["invite", "label"]);
 });
 
 it("syncs the state directory for slot create/remove and the ticket before publishing its name", async (t) => {
@@ -65,6 +65,7 @@ it("syncs the state directory for slot create/remove and the ticket before publi
 	const sync = proto.sync;
 	const steps: string[] = [];
 	let interrupt: "file" | "directory" | undefined;
+	let interruptSkip = 0;
 	t.mock.method(proto, "sync", async function (this: typeof sample) {
 		const entry = await this.stat();
 		if (entry.ino === rootInode) steps.push("root");
@@ -77,7 +78,7 @@ it("syncs the state directory for slot create/remove and the ticket before publi
 			steps.push(
 				`${target}:${publishedInode === undefined ? "missing" : publishedInode === entry.ino ? "same" : "present"}`,
 			);
-			if (interrupt === target) {
+			if (interrupt === target && interruptSkip-- <= 0) {
 				interrupt = undefined;
 				throw new Error("fixture sync interrupted");
 			}
@@ -87,16 +88,24 @@ it("syncs the state directory for slot create/remove and the ticket before publi
 	await makeSlot(root, machine);
 	assert.deepEqual(steps.splice(0), ["root"]);
 	await inviteRecord(root, machine, options);
-	assert.deepEqual(steps.splice(0), ["file:missing", "directory:present"]);
+	assert.deepEqual(steps.splice(0), ["file:missing", "directory:missing", "file:missing", "directory:present"]);
 	const before = await readFile(offered, "utf8");
 	interrupt = "file";
+	interruptSkip = 1; // The label publish syncs first; interrupt the ticket file.
 	await assert.rejects(inviteRecord(root, machine, options), /fixture sync interrupted/);
 	assert.equal((await readFile(offered, "utf8")) === before, true);
-	assert.deepEqual(steps.splice(0), ["file:present", "directory:present"]);
+	assert.deepEqual(steps.splice(0), ["file:present", "directory:present", "file:present", "directory:present"]);
 	interrupt = "directory";
+	interruptSkip = 1; // Interrupt the ticket directory sync, after the label's.
 	await assert.rejects(inviteRecord(root, machine, options), /fixture sync interrupted/);
-	assert.deepEqual(await readdir(folder), []);
-	assert.deepEqual(steps.splice(0), ["file:present", "directory:present", "directory:missing"]);
+	assert.deepEqual(await readdir(folder), ["label"]);
+	assert.deepEqual(steps.splice(0), [
+		"file:present",
+		"directory:present",
+		"file:present",
+		"directory:present",
+		"directory:missing",
+	]);
 	await forgetSlot(root, machine);
 	assert.deepEqual(steps, ["root"]);
 });
@@ -116,13 +125,13 @@ it("burns an invitation on denial after publication, without burning a concurren
 	};
 	await assert.rejects(inviteRecord(root, machine, options, authorize(2)), refused);
 	assert.equal((await readFile(offered, "utf8")) === before, true);
-	assert.deepEqual(await readdir(folder), ["invite"]);
-	checks = 0;
-	await assert.rejects(inviteRecord(root, machine, options, authorize(3)), refused);
-	assert.deepEqual(await readdir(folder), []);
+	assert.deepEqual((await readdir(folder)).sort(), ["invite", "label"]);
 	checks = 0;
 	await assert.rejects(inviteRecord(root, machine, options, authorize(4)), refused);
-	assert.deepEqual(await readdir(folder), []);
+	assert.deepEqual(await readdir(folder), ["label"]);
+	checks = 0;
+	await assert.rejects(inviteRecord(root, machine, options, authorize(5)), refused);
+	assert.deepEqual(await readdir(folder), ["label"]);
 	checks = 0;
 	let replacement = "";
 	await assert.rejects(
@@ -130,7 +139,7 @@ it("burns an invitation on denial after publication, without burning a concurren
 			root,
 			machine,
 			options,
-			authorize(4, async () => {
+			authorize(5, async () => {
 				replacement = await inviteRecord(root, machine, options);
 			}),
 		),
@@ -212,7 +221,7 @@ it("does not remove the pin before the invitation burn is durable and still disc
 	await assert.rejects(revoke(), checkpoint);
 	assert.equal(disconnected, 0);
 	assert.equal(await readFile(peer, "utf8"), "malformed pin");
-	await assert.rejects(stat(offered), { code: "ENOENT" });
+	assert.equal((await readFile(offered, "utf8")).length, 64);
 	let authorityChecks = 0;
 	await assert.rejects(
 		revoke(async () => {
@@ -221,10 +230,10 @@ it("does not remove the pin before the invitation burn is durable and still disc
 		/fixture authority lost/,
 	);
 	assert.equal(await readFile(peer, "utf8"), "malformed pin");
-	failAt = checks + 2;
+	failAt = checks + 3; // Label publish, invitation burn, then the final sync.
 	await assert.rejects(revoke(), checkpoint);
 	assert.equal(disconnected, 1);
-	assert.deepEqual(await readdir(folder), []);
+	assert.deepEqual((await readdir(folder)).sort(), ["label", "orphaned-label"]);
 });
 
 it("moves a directory-shaped pin out of use without walking its contents", async (t) => {

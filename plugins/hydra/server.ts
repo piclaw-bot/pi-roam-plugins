@@ -49,7 +49,7 @@ import {
 	statePath,
 	withStateDirectory,
 } from "./grants.ts";
-import { directory, invite, inviteRecord, setupMode, slotOf } from "./invite.ts";
+import { directory, invite, inviteRecord, machineLabels, setupMode, slotOf } from "./invite.ts";
 import { messages } from "./messages.ts";
 import { emptyReport, reportFollowers } from "./metrics.server.ts";
 import { LinkMetrics, type Report } from "./metrics.ts";
@@ -86,7 +86,15 @@ const Parent = hydraPlugin.local("parent", { version: 1, params: {}, members: { 
 const Pairing = hydraPlugin.local("pairing", {
 	version: 1,
 	params: { machine: str() },
-	members: { paired: bool(), setupMode: str(), linkPath: LinkPath, revision: int(), pin: str() },
+	members: {
+		paired: bool(),
+		setupMode: str(),
+		linkPath: LinkPath,
+		revision: int(),
+		pin: str(),
+		suggestedLabel: str(),
+		orphanedLabel: str(),
+	},
 });
 const allowed = allow({});
 const denied = deny("Hydra access denied", messages.message("denied"));
@@ -131,6 +139,7 @@ export default defineFacet((host, self) => {
 		const snapshot = self.writable({ pin: "", revision: 0 });
 		const path = self.writable<LinkPath>("loading");
 		const mode = self.writable("");
+		const labels = self.writable({ suggested: "", orphaned: "" });
 		self.open(
 			async () => {
 				const dir = parent.path.value;
@@ -154,17 +163,19 @@ export default defineFacet((host, self) => {
 							snapshot.set({ pin, revision: pin ? randomInt(1, 2 ** 48 - 1) : 0 });
 							path.set(entry ? (entry.usable ? "loading" : "unavailable") : "unpaired");
 						}
-						const [next, nextMode] = await Promise.all([
+						const [next, nextMode, nextLabels] = await Promise.all([
 							entry
 								? entry.usable
 									? readPath(dir, machine, life.signal)
 									: ("unavailable" as const)
 								: ("unpaired" as const),
 							setupMode(dir),
+							machineLabels(dir, machine),
 						]);
 						const current = (await pairingPin(dir, machine))?.generation ?? "";
 						if (life.signal.aborted) return;
 						mode.set(nextMode);
+						labels.set(nextLabels);
 						if (current !== pin) changed = true;
 						else path.set(next);
 					} catch {
@@ -186,7 +197,7 @@ export default defineFacet((host, self) => {
 					await withStateDirectory(dir, (root) =>
 						withStateDirectory(statePath(root, slotOf(machine)), async (folder) => {
 							watcher = watch(statePath(folder, "."), (_event, file) => {
-								if (!file || file === "peer") void refresh();
+								if (!file || file === "peer" || file === "label" || file === "orphaned-label") void refresh();
 							});
 							watcher.on("error", () => watcher?.close());
 						}),
@@ -209,6 +220,8 @@ export default defineFacet((host, self) => {
 			revision: self.derive([snapshot], ([value]) => value.revision),
 			setupMode: self.derive([mode], ([value]) => value),
 			linkPath: self.derive([path], ([value]) => value),
+			suggestedLabel: self.derive([labels], ([value]) => value.suggested),
+			orphanedLabel: self.derive([labels], ([value]) => value.orphaned),
 		};
 	});
 	thingServer(host, Hydra, {
@@ -223,7 +236,17 @@ export default defineFacet((host, self) => {
 			const runtime = self.registry(ServerRuntime);
 			const authorize = (ctx: Ctx<PiRoamPrincipal>) =>
 				pairingAuthority(caller.kind === "person" ? caller.person : undefined, workspace, ctx, thing);
-			const { paired, setupMode: mode, linkPath, revision, pin } = self.get(Pairing, { machine: thing });
+			const {
+				paired,
+				setupMode: mode,
+				linkPath,
+				revision,
+				pin,
+				suggestedLabel,
+				orphanedLabel,
+			} = self.get(Pairing, {
+				machine: thing,
+			});
 			const access =
 				caller.kind === "person"
 					? self.get(OwnerAccess, { callerKey: callerKey({ ...caller, name: "" }) }).owner
@@ -233,6 +256,10 @@ export default defineFacet((host, self) => {
 				setupMode: mode,
 				linkPath: caller.kind === "person" ? linkPath : constant("unavailable" as const),
 				pairingRevision: self.derive([access, revision], ([isOwner, value]) => (isOwner ? value : 0)),
+				// Namespace labels are operator information: owners only, like
+				// the revocation revision. Agents and non-owners see neither.
+				suggestedLabel: self.derive([access, suggestedLabel], ([isOwner, value]) => (isOwner ? value : "")),
+				orphanedLabel: self.derive([access, orphanedLabel], ([isOwner, value]) => (isOwner ? value : "")),
 				status: self.derive([paired, machineStatus(self, thing)], ([ready, status]) =>
 					ready ? status : ("unavailable" as const),
 				),

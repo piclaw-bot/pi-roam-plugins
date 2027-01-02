@@ -1,3 +1,6 @@
+## [1.3.0] - 2027-01-02
+
+- Pair one machine to several Pi instances at once. The generated installation command and provisioning transports carry a namespace label (`--name`), machine settings gain an owner-only **Masters** section with add-another-master guidance, and revoking shows the exact `unpair --name` cleanup command for the orphaned namespace. All masters share one execution account and home.
 ## [1.2.4] - 2027-01-01
 
 - Place Refresh before machine settings and show progress on that card during the read.

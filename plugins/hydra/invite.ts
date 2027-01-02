@@ -3,10 +3,25 @@ import { type FileHandle, lstat, open, rename, rm } from "node:fs/promises";
 import { isIPv4 } from "node:net";
 import { join } from "node:path";
 import type { PairingOptions } from "./contract.ts";
-import { type CheckAuthority, locked, readStateFile, slotOf, statePath, withStateDirectory } from "./grants.ts";
+import {
+	type CheckAuthority,
+	locked,
+	namespaceLabels,
+	readStateFile,
+	recordNamespaceLabel,
+	slotOf,
+	statePath,
+	withStateDirectory,
+} from "./grants.ts";
 import { validOrigin } from "./relay.ts";
 import { parseReleaseBase } from "./release-download.ts";
-import { archivePreparation, installerCommand, validExecutionUser } from "./setup.ts";
+import {
+	archivePreparation,
+	installerCommand,
+	suggestedNamespaceLabel,
+	validExecutionUser,
+	validNamespaceLabel,
+} from "./setup.ts";
 
 export { slotOf } from "./grants.ts";
 export function directory(dataDir?: string) {
@@ -165,28 +180,44 @@ async function retireTicket(dir: string, slot: string, ticket?: string, lease?: 
 async function createInvitation(dir: string, machine: string, options?: PairingOptions, authorize?: CheckAuthority) {
 	const executionUser = options?.executionUser ?? "";
 	if (!validExecutionUser(executionUser)) throw new Error("Invalid Hydra execution account.");
+	const chosen = options?.label ?? "";
+	if (chosen && !validNamespaceLabel(chosen)) throw new Error("Invalid Hydra namespace label.");
 	const slot = slotOf(machine);
 	let issued: string | undefined;
 	try {
 		const result = await locked(dir, async (root) => {
 			await authorize?.();
 			const setup = await readDistribution(root, options);
+			// No instance display name is exposed to plugins, so the default
+			// suggestion is the parent endpoint ID prefix the installer derives.
+			const label = chosen || suggestedNamespaceLabel(undefined, setup.peer);
 			const ticket = await withUnpairedSlot(root, slot, async (folder) => {
 				if (await fresh(folder, installLease)) throw new Error("An approved Hydra installation is in progress.");
+				if (label) await recordNamespaceLabel(folder, label, authorize);
 				issued = await writeTicket(folder, authorize);
 				return issued;
 			});
-			return { ...setup, ticket };
+			return { ...setup, ticket, label };
 		});
 		// Closing the slot and lock descriptors can yield, too. Never deliver a
 		// record to a caller who has since lost access. Retire only our own grant.
 		await authorize?.();
-		const { peer, route, ticket, ...assets } = result;
-		return { ...assets, executionUser, record: `${peer} ${route} ${slot} ${ticket}` };
+		const { peer, route, ticket, label, ...assets } = result;
+		return { ...assets, executionUser, label, record: `${peer} ${route} ${slot} ${ticket}` };
 	} catch (error) {
 		if (issued) await retireTicket(dir, slot, issued);
 		throw error;
 	}
+}
+
+// The label machine settings suggest for this instance: the one recorded at
+// invite time, else the derived default. The orphaned label is the namespace
+// a revocation left behind on the machine.
+export async function machineLabels(dir: string, machine: string) {
+	const { suggested, orphaned } = await namespaceLabels(dir, machine);
+	if (suggested) return { suggested, orphaned };
+	const peer = await withStateDirectory(dir, (root) => readStateFile(statePath(root, "public"), 64)).catch(() => "");
+	return { suggested: suggestedNamespaceLabel(undefined, peer.trim()), orphaned };
 }
 
 export async function inviteRecord(dir: string, machine: string, options: PairingOptions, authorize?: CheckAuthority) {
@@ -194,20 +225,21 @@ export async function inviteRecord(dir: string, machine: string, options: Pairin
 }
 
 export async function invite(dir: string, machine: string, options?: PairingOptions, authorize?: CheckAuthority) {
-	const { base, x64, arm64, executionUser, record } = await createInvitation(dir, machine, options, authorize);
-	return installationBlock({ base, x64, arm64 }, executionUser, record);
+	const { base, x64, arm64, executionUser, label, record } = await createInvitation(dir, machine, options, authorize);
+	return installationBlock({ base, x64, arm64 }, executionUser, label, record);
 }
 
 export function installationBlock(
 	{ base, x64, arm64 }: Parameters<typeof archivePreparation>[0],
 	executionUser: string,
+	label: string,
 	record: string,
 ) {
 	return [
 		`(`,
 		`  set +x +v; set -eu; umask 077`,
 		...archivePreparation({ base, x64, arm64 }).map((line) => `  ${line}`),
-		`  ${installerCommand(executionUser)} <<'HYDRA_PAIRING'`,
+		`  ${installerCommand(executionUser, label)} <<'HYDRA_PAIRING'`,
 		record,
 		`HYDRA_PAIRING`,
 		`)`,
@@ -236,8 +268,10 @@ export async function provisionInvitation(
 	dir: string,
 	machine: string,
 	expected: ProvisionDistribution,
+	label: string,
 	authorize: CheckAuthority,
 ) {
+	if (label && !validNamespaceLabel(label)) throw new Error("Invalid Hydra namespace label.");
 	const slot = slotOf(machine);
 	let lease: string | undefined;
 	let ticket: string | undefined;
@@ -249,6 +283,7 @@ export async function provisionInvitation(
 				if (await fresh(folder, installLease)) throw new Error("An approved Hydra installation is in progress.");
 				if ((await fresh(folder, "invite")) || (await fresh(folder, ".invite.claiming")))
 					throw new Error("An invitation is already pending.");
+				if (label) await recordNamespaceLabel(folder, label, authorize);
 				const file = statePath(folder, installLease);
 				await rm(file, { force: true });
 				const nonce = randomBytes(leaseBytes / 2).toString("hex");
