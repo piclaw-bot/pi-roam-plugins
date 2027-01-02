@@ -78,7 +78,7 @@ it("switches local themes in one pinned action and copies an inherited theme wit
 	const copyRow = useCopy.closest("[data-folder-theme]");
 	assert.ok(copyRow !== null);
 	await waitFor(() => assert.ok(document.activeElement === copyRow));
-	assert.equal(selection(), "Selected here: Local.");
+	await waitFor(() => assert.equal(selection(), "Selected here: Local."));
 	assert.ok(
 		!page.calls.log.slice(before).some(({ contract, method }) => contract === MyPreferences.name && method === "set"),
 	);
