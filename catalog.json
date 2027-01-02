@@ -1343,7 +1343,7 @@
       "pluginName": "rcarmo.themes",
       "packageName": "@rcarmo/pi-roam-plugin-themes",
       "title": "Themes",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "description": "Fifty-six UI, syntax, and terminal colour palettes for Pi Roam, plus editable theme Things that theme a folder and below.",
       "icon": "visibility",
       "iconSvg": "plugins/themes/icon.svg",
@@ -1359,7 +1359,8 @@
         "pi.commands",
         "pi.harness",
         "pi.preferences",
-        "pi.things"
+        "pi.things",
+        "pi.transcript"
       ],
       "tags": [
         "appearance",
@@ -1373,7 +1374,7 @@
         "source": "git:github.com/rcarmo/pi-roam-plugins",
         "enable": "pi-roam plugin on rcarmo.themes"
       },
-      "updatedAt": "2027-01-01",
+      "updatedAt": "2027-01-02",
       "owner": {
         "login": "rcarmo",
         "url": "https://github.com/rcarmo"

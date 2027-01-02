@@ -73,7 +73,10 @@ it("renders the Themes swatch gallery, switches palettes live, and supports Defa
 	assert.equal(document.querySelectorAll("[data-theme-card]").length, 56, "renders all 56 theme cards");
 
 	assert.ok(document.querySelector("[data-themes-folder-themes]") !== null, "renders folder themes entry point");
-	assert.ok(document.querySelector('[data-theme-duplicate="dracula"]') !== null, "offers duplicate as theme Thing");
+	assert.ok(
+		document.querySelector('[data-theme-duplicate="dracula"]') !== null,
+		"offers an inactive copy to the current folder",
+	);
 	const draculaCard = document.querySelector<HTMLButtonElement>('[data-theme-pick="dracula"]');
 	assert.ok(draculaCard !== null);
 	await page.user.click(draculaCard);
