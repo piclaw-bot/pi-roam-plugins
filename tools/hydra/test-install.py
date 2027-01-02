@@ -3,9 +3,15 @@
 
 The fixture copies the script and substitutes its fixed system paths and search
 path. No test-mode environment variables are accepted by the shipped installer.
+
+Each test gets an isolated fixture tree, so tests run in parallel (up to four
+workers) by default: every installer run spawns hundreds of stub commands, and
+serially the suite outgrew the CI job timeout. Set HYDRA_INSTALL_TEST_JOBS=1
+for the plain serial unittest runner.
 """
 
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import pty
@@ -17,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import time
 import unittest
 
 SOURCES = Path(__file__).resolve().parent
@@ -267,7 +274,10 @@ class Installer(unittest.TestCase):
         self.db.write_text(json.dumps(dict(systemd="252", arch="x86_64", accounts={},
                                           events=[], active=[], ack=True, channels=False)))
         stub = self.commands / "stub"
-        stub.write_text(f"#!{sys.executable}\n" + STUB)
+        # The stub is spawned for every stat/getent/systemctl/... call the
+        # installer makes (hundreds per test), so skip site initialisation;
+        # it only uses the standard library.
+        stub.write_text(f"#!{sys.executable} -S\n" + STUB)
         stub.chmod(0o700)
         for c in "uname id getent groupadd useradd install stat chcon od systemd-analyze systemctl busctl".split():
             (self.commands / c).symlink_to(stub.name)
@@ -739,6 +749,10 @@ exec "$@"
 
     def test_existing_account_rerun_upgrade_rollback_and_uninstall(self):
         external, accounts = self.existing_account()
+        # Prime atime: on relatime mounts the reads below would otherwise
+        # bump ctime themselves and mask (or fake) installer mutation.
+        list(external.iterdir())
+        (external / "keep").read_bytes()
         before = (external.stat(), (external / "keep").stat())
         self.config(accounts=accounts)
         self.run_installer("--user", "work-user")
@@ -1513,7 +1527,88 @@ exec "$@"
         self.assertEqual(self.state()["events"], events)
 
 
+def _run_one(name):
+    result = unittest.TestResult()
+    started = time.monotonic()
+    Installer(name).run(result)
+    failures = [(str(test), err) for test, err in result.failures]
+    failures += [(str(test), "Unexpected success")
+                 for test in result.unexpectedSuccesses]
+    return (name, result.testsRun, failures,
+            [(str(test), err) for test, err in result.errors],
+            len(result.skipped), time.monotonic() - started)
+
+
+def main(argv):
+    verbose = False
+    names = []
+    for arg in argv:
+        if arg in ("-v", "--verbose"):
+            verbose = True
+        elif arg in ("-q", "--quiet"):
+            verbose = False
+        elif arg.startswith("-"):
+            return None  # Let unittest handle options we do not know.
+        else:
+            names.append(arg.removeprefix("Installer."))
+    known = unittest.TestLoader().getTestCaseNames(Installer)
+    if any(name not in known for name in names):
+        return None
+    selected = names or known
+    try:
+        jobs = int(os.environ.get("HYDRA_INSTALL_TEST_JOBS") or 0)
+    except ValueError:
+        sys.exit("HYDRA_INSTALL_TEST_JOBS must be an integer.")
+    if not jobs:
+        try:
+            jobs = len(os.sched_getaffinity(0))
+        except (AttributeError, OSError):
+            jobs = os.cpu_count() or 1
+        jobs = min(4, jobs)
+    if jobs <= 1 or len(selected) <= 1:
+        unittest.main(argv=[sys.argv[0]] + (["-v"] if verbose else [])
+                      + [f"Installer.{name}" for name in names])
+        return 0
+    started = time.monotonic()
+    run = skipped = 0
+    failures, errors = [], []
+    with multiprocessing.get_context("fork").Pool(
+            min(jobs, len(selected))) as pool:
+        for name, count, failed, errored, skip, elapsed in \
+                pool.imap_unordered(_run_one, selected, chunksize=1):
+            run += count
+            skipped += skip
+            failures += failed
+            errors += errored
+            if verbose:
+                outcome = "ERROR" if errored else "FAIL" if failed else "ok"
+                print(f"{name} ... {outcome} ({elapsed:.1f}s)", flush=True)
+            else:
+                print("E" if errored else "F" if failed else ".",
+                      end="", flush=True)
+    if not verbose:
+        print()
+    for kind, items in (("FAIL", failures), ("ERROR", errors)):
+        for test, err in items:
+            print("=" * 70)
+            print(f"{kind}: {test}")
+            print("-" * 70)
+            print(err)
+    print("-" * 70)
+    print(f"Ran {run} tests in {time.monotonic() - started:.3f}s")
+    print()
+    if failures or errors:
+        print(f"FAILED (failures={len(failures)}, errors={len(errors)}"
+              + (f", skipped={skipped}" if skipped else "") + ")")
+        return 1
+    print("OK" + (f" (skipped={skipped})" if skipped else ""))
+    return 0
+
+
 if __name__ == "__main__":
     if os.geteuid() == 0:
         sys.exit("Run the installer fixtures as an unprivileged user.")
-    unittest.main()
+    status = main(sys.argv[1:])
+    if status is None:
+        unittest.main()
+    sys.exit(status)
