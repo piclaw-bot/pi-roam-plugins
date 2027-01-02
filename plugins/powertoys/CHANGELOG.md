@@ -4,6 +4,10 @@
 
 - System meters switch to two columns at 210 pixels of panel width with the default text size. The breakpoint grows with the text size. In the compact two-column layout, charts sit below their labels and values. Wider panels put the charts inline and add more columns as space allows.
 
+## [1.4.0] - 2027-01-02
+
+- Add an optional **Draft handoff request** action to the main compose box in Coding. It appends editable text without sending and leaves compaction unchanged.
+
 ## [1.3.0] - 2026-12-31
 
 - Add primary network interface traffic (receive and transmit) to the System meters on Linux, and make the meters more compact, with two charts per row when the sidebar is wide enough.
