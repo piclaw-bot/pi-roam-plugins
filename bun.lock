@@ -276,7 +276,7 @@
     },
     "plugins/portainer": {
       "name": "@rcarmo/pi-roam-plugin-portainer",
-      "version": "1.2.3",
+      "version": "1.2.4",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
