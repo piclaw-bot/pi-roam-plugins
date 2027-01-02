@@ -68,7 +68,7 @@ export const messages = hydraPlugin.messages({
 		addMasterCommand: (label: string) =>
 			`In the other instance, copy its pairing command and add --name ${label || "<label>"} to the installer invocation, unless its generated command already carries a label — then use that one.`,
 		sharedHomeWarning:
-			"All masters share one execution account and home on this machine: the new master gets the same files, processes and terminals as this one. Only enrol a master you trust with the whole machine.",
+			"All masters share one execution account and home on this machine: the new master gets the same files, processes and terminals as this one. This is for one owner working from another front-end, not for sharing between owners. Only enrol a master you trust with the whole machine.",
 		addMasterUpgradeNote:
 			"Pairing from a newer bundle may upgrade the shared Hydra client on the machine and restart this instance’s link too.",
 		cleanup: "Remove the revoked namespace",

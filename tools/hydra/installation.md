@@ -38,10 +38,12 @@ without it, the installer derives one from the parent ID. Re-running a
 pairing command for an already-paired parent and slot reuses its namespace.
 
 All namespaces share the installed client binary, the execution account and
-its home. There is **no isolation between masters**: every master sees the
-same files, processes and terminals, and compromising one instance
-compromises the machine for all of them. Only enrol masters you trust with
-the whole machine. What stays separate is identity: each namespace has its
+its home. The model is one owner with two front-ends: both masters get the
+same local access and run as the same identity on the machine, by design.
+There is **no isolation between masters**: every master sees the same
+files, processes and terminals, and compromising one instance compromises
+the machine for all of them. Only enrol masters you trust with the whole
+machine; do not use this to share a machine between different owners. What stays separate is identity: each namespace has its
 own key and pin, so revoking or unpairing one master does not disturb the
 others. The same parent may pair a second machine slot on one host under a
 different label; the installer warns loudly because both namespaces share

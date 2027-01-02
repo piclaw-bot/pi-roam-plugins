@@ -194,12 +194,30 @@ export function cargoNotice(pkg) {
 		}),
 	);
 	let notices = [...paths.keys()].sort().map((name) => `${name}:\n\n${text(paths.get(name)).trimEnd()}`);
-	// A placeholder is not a license. iroh-mdns-peer-lookup 0.1.2 ships
-	// LICENSE containing only "TBD (open to suggestions)", so staging a
-	// release must stop here until upstream picks a license (or the
-	// crate is replaced) rather than ship unlicensed code with a notice
-	// that says nothing.
-	assert.ok(!notices.some((notice) => /^[^:]*:\n\nTBD\b/.test(notice)), `${id}: supply a reviewed license notice`);
+	// A placeholder is not a license, and this guard still refuses one
+	// for every crate except the single temporary exception below.
+	// Rui's decision, 2027-01-02: keep iroh-mdns-peer-lookup 0.1.2 as-is
+	// for Bonjour ("the license will get sorted"), poke upstream
+	// (https://codeberg.org/nfnitloop/sned) to pick a licence, and
+	// remove the crate and this exception if the licence lands
+	// unfavourable or is not sorted. The exception is exact-version
+	// only: any other version, or any other TBD placeholder, still
+	// fails here. It records the absence of a licence; it is not a
+	// licence grant and must not be read as one.
+	const temporaryException = id === "iroh-mdns-peer-lookup@0.1.2";
+	if (notices.some((notice) => /^[^:]*:\n\nTBD\b/.test(notice))) {
+		assert.ok(temporaryException, `${id}: supply a reviewed license notice`);
+		notices = [
+			"Temporary licence exception (Rui, 2027-01-02): upstream " +
+				"iroh-mdns-peer-lookup 0.1.2 ships LICENSE as \"TBD (open to " +
+				"suggestions)\" and declares no licence. Hydra ships it for " +
+				"Bonjour pending upstream picking a licence " +
+				"(https://codeberg.org/nfnitloop/sned); if the licence lands " +
+				"unfavourable or is not sorted, the crate and this exception " +
+				"are removed. This notice is not a licence grant.",
+			...notices,
+		];
+	}
 	// An ancillary notice in a subdirectory does not replace the crate's license.
 	if (!pkg.license_file && !files.some((file) => /^(licen[cs]e|copying|unlicense)[^/]*$/i.test(file))) {
 		const fallback = licenseFallbacks[id];

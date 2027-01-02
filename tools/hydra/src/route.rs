@@ -501,6 +501,78 @@ mod tests {
         assert_eq!(*recording.0.lock().unwrap(), [TransportAddr::Ip(ip)]);
     }
 
+    // Real mDNS on this host's interfaces: a parent that opted in must be
+    // discoverable by a lookup-only agent that knows only its endpoint ID,
+    // and the agent must be able to connect with no relay and no address
+    // hints. Ignored by default because CI sandboxes may lack multicast;
+    // run with `-- --ignored bonjour` on a LAN host to prove the path.
+    #[tokio::test]
+    #[ignore = "needs working mDNS multicast on a real interface"]
+    async fn bonjour_discovers_and_connects_by_id_only() -> Result<()> {
+        use n0_future::StreamExt;
+        let parent_route = Route::parent(Some("public bonjour"))?;
+        let parent = parent_route
+            .builder("0.0.0.0:0", true, false)
+            .await?
+            .alpns(vec![crate::ALPN.to_vec()])
+            .bind()
+            .await?;
+        let agent_route = Route::parse("public")?;
+        let agent = agent_route
+            .builder("0.0.0.0:0", false, true)
+            .await?
+            .bind()
+            .await?;
+        // Resolve by ID only: the answer must carry direct addresses and
+        // no relay URL (DirectOnly filter), proving mDNS supplied them.
+        let wait = Duration::from_secs(20);
+        // The crate's resolve window is ~5s and the parent may publish
+        // after the agent starts looking (the real agent redials, which
+        // re-resolves); retry until the deadline like a redial would.
+        let deadline = tokio::time::Instant::now() + wait;
+        let mut found = None;
+        while found.is_none() && tokio::time::Instant::now() < deadline {
+            let mut answers = agent.address_lookup()?.resolve(parent.id());
+            while found.is_none() {
+                match timeout(Duration::from_secs(6), answers.next()).await {
+                    Err(_) => break,
+                    Ok(answer) => match answer {
+                        Some(Ok(Ok(item))) => {
+                            let addr = item.into_endpoint_addr();
+                            if addr.ip_addrs().count() > 0 {
+                                assert_eq!(
+                                    addr.relay_urls().count(),
+                                    0,
+                                    "mDNS must not publish relays"
+                                );
+                                found = Some(addr);
+                            }
+                        }
+                        Some(Ok(Err(_))) | Some(Err(_)) => continue,
+                        None => break,
+                    },
+                }
+            }
+        }
+        let found = found.context("Bonjour lookup returned no direct addresses")?;
+        assert_eq!(found.id, parent.id());
+        // Connect with a bare ID: no address hints, lookup must supply them.
+        let target = EndpointAddr::new(parent.id());
+        let (client, server) = timeout(wait, async {
+            tokio::join!(agent.connect(target, crate::ALPN), async {
+                parent.accept().await.unwrap().await
+            })
+        })
+        .await?;
+        let (client, server) = (client?, server?);
+        assert_eq!(client.remote_id(), parent.id());
+        assert_eq!(server.remote_id(), agent.id());
+        client.close(0u32.into(), b"done");
+        agent.close().await;
+        parent.close().await;
+        Ok(())
+    }
+
     #[tokio::test]
     async fn lookup_by_id_only_announces_the_parents_relay() -> Result<()> {
         use iroh::test_utils::DnsPkarrServer;
