@@ -9,7 +9,7 @@ import { navigate, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { PageRoot } from "@earendil-works/pi-roam/v1/web/kit";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { ThemeKind } from "../contract.ts";
-import { MAX_THEME_IMPORT_CHARS } from "../theme-state.ts";
+import { exportTheme, MAX_THEME_IMPORT_CHARS, themeStateFromBase } from "../theme-state.ts";
 import themesWeb from "../web.tsx";
 
 function Root() {
@@ -109,7 +109,19 @@ it("makes only a validated inactive import and ignores a superseded local file r
 	const set = (text: string) => fireEvent.change(paste, { target: { value: text } });
 	const before = page.calls.log.length;
 	set('{"kind":{"toString":null},"theme":{"private":"needle-not-for-output"}}');
-	await folder().findByText(/^Could not read this theme/);
+	await folder().findByText(/^This Pi Roam theme uses an unsupported format/);
+	for (const [raw, notice] of [
+		["{not JSON", /^Could not read this theme as JSON/],
+		['{"include":"secret-path.json"}', /^This VS Code theme uses another file/],
+		['{"tokenColors":"private-absolute-file.json"}', /^This VS Code theme uses another file/],
+		['{"colors":{"editor.foreground":"#123456"}}', /^This VS Code theme needs an editor background/],
+		['{"theme":{}}', /^This Pi Roam theme is missing required settings/],
+	] as const) {
+		set(raw);
+		await folder().findByText(notice);
+		assert.doesNotMatch(folder().getByRole("alert").textContent ?? "", /secret-path|private-absolute-file|123456/);
+	}
+	set('{"kind":{"toString":null},"theme":{"private":"needle-not-for-output"}}');
 	assert.equal(paste.value.includes("needle-not-for-output"), true);
 	assert.doesNotMatch(folder().getByRole("alert").textContent ?? "", /needle-not-for-output/);
 	set("x".repeat(MAX_THEME_IMPORT_CHARS + 1));
@@ -139,10 +151,18 @@ it("makes only a validated inactive import and ignores a superseded local file r
 	assert.equal(name.value, "New theme");
 	assert.ok(folder().getByText("1 field not imported"));
 	await waitFor(() => assert.ok(!create.disabled));
+	set(exportTheme({ ...themeStateFromBase("github"), mode: "light" }, "Light fixed, with dark retained"));
+	const preview = document.querySelector<HTMLElement>("[data-theme-import-preview]")!;
+	assert.ok(!within(preview).queryByText(/^One variant/));
+	assert.equal(preview.querySelector<HTMLElement>("[style]")?.style.backgroundColor, "rgb(255, 255, 255)");
 	fireEvent.change(name, { target: { value: "My imported palette" } });
 	await page.user.click(create);
 	const use = await folder().findByRole("button", { name: "Use My imported palette in this folder" });
-	assert.ok(use.closest("[data-folder-theme]") !== null);
+	const row = use.closest("[data-folder-theme]");
+	assert.ok(row);
+	await waitFor(() =>
+		assert.equal(row.querySelector<HTMLElement>("[style]")?.style.backgroundColor, "rgb(255, 255, 255)"),
+	);
 	await waitFor(() => assert.match(selection(), /No folder theme applies/));
 	assert.ok(
 		!page.calls.log

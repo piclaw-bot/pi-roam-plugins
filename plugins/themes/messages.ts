@@ -153,8 +153,16 @@ export const messages = themesPlugin.messages({
 		importHelp:
 			"Use a self-contained theme. Includes and external token files are not loaded. VS Code font styles and semantic token rules are not imported.",
 		importReading: "Reading theme file…",
-		importInvalid:
-			"Could not read this theme. Check the JSON and make sure all required colours are in the same file.",
+		importBadJson:
+			"Could not read this theme as JSON. Check its syntax or paste a self-contained VS Code JSONC theme.",
+		importExternal:
+			"This VS Code theme uses another file. Merge its includes and external token colours into one file, then try again.",
+		importNeedsColours:
+			"This VS Code theme needs an editor background colour or an explicit light or dark type with colour rules.",
+		importNativeFormat:
+			"This Pi Roam theme uses an unsupported format or version. Export it as a supported Theme JSON file and try again.",
+		importNativeState:
+			"This Pi Roam theme is missing required settings or colours. Check it against a working Theme JSON export.",
 		importReadFailed: "Could not read the selected file. Try choosing it again or paste the JSON.",
 		importPasteTooLarge: "Paste at most 65,536 characters.",
 		importName: "Theme name",

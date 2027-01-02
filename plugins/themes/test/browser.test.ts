@@ -324,12 +324,27 @@ it(
 			await browser.wait(`document.querySelector('${copy}')?.disabled === false`);
 			await browser.click(copy);
 			await browser.wait(`!!document.querySelector('[aria-label="Use GitHub theme in this folder"]')`);
-			// Set this path when refreshing the synthetic catalogue screenshot.
-			if (process.env.THEMES_GALLERY_SCREENSHOT) {
-				await browser.evaluate(
-					`document.querySelector('[data-themes-folder-themes] h3').scrollIntoView({ block: 'start' })`,
-				);
-				await browser.screenshot(process.env.THEMES_GALLERY_SCREENSHOT);
+			// PI_ROAM_SHOTS=<scratch folder> captures both versions of this same fixture.
+			if (process.env.PI_ROAM_SHOTS) {
+				const root = `[data-themes-folder-themes]`;
+				const fore = `getComputedStyle(document.querySelector('${root}')).color`;
+				const light = await browser.evaluate(fore);
+				for (const scheme of ["light", "dark"] as const) {
+					await browser.colorScheme(scheme);
+					await browser.wait(
+						`matchMedia('(prefers-color-scheme: ${scheme})').matches && ${scheme === "dark" ? `${fore} !== ${JSON.stringify(light)}` : "true"}`,
+					);
+					await browser.evaluate(`(async () => {
+						await document.fonts.ready;
+						for (let el = document.querySelector('${root}').parentElement; el; el = el.parentElement) el.scrollTop = 0;
+						await Promise.allSettled(document.getAnimations().filter(a => a.playState === "running" && Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished));
+						await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+						return true;
+					})()`);
+					await browser.screenshot(
+						join(process.env.PI_ROAM_SHOTS, scheme === "dark" ? "themes-dialog-dark.png" : "themes-dialog.png"),
+					);
+				}
 			}
 			await browser.size({ ...PHONE, width: 320 });
 			const trigger = "[data-themes-folder-themes] [data-theme-import-open]";
@@ -357,6 +372,27 @@ it(
 			})()`);
 				assert.deepEqual(actual, [true, true, true, sample], scheme);
 			}
+			const long = "L".repeat(200);
+			await browser.evaluate(`document.querySelector('${selector}').select()`);
+			await browser.call("Input.insertText", { text: sample.replace("Lab preview", long) });
+			const create = "[data-theme-import-create]";
+			await browser.wait(`document.querySelector('${create}')?.disabled === false`);
+			await browser.evaluate(`document.querySelector('${create}').scrollIntoView({ block: 'center' })`);
+			await browser.click(create);
+			const use = `[aria-label="Use ${long} in this folder"]`;
+			await browser.wait(
+				`!!document.querySelector('${use}') && document.querySelector('${use}').getAttribute('aria-disabled') !== 'true'`,
+			);
+			const fits = `(() => {
+				const folder = document.querySelector('[data-themes-folder-themes]');
+				return folder.scrollWidth <= folder.clientWidth && folder.getBoundingClientRect().right <= innerWidth;
+			})()`;
+			assert.ok(await browser.evaluate(fits), "Long copied name and creation status fit at 320px");
+			await browser.click(use);
+			await browser.wait(
+				`document.querySelector('[data-themes-folder-selection]')?.textContent.includes('${long}')`,
+			);
+			assert.ok(await browser.evaluate(fits), "Long selected name fits at 320px");
 			assert.deepEqual(browser.errors, []);
 			assert.deepEqual(opened.server.errors, []);
 		} finally {

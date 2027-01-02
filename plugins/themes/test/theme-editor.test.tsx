@@ -74,7 +74,7 @@ it("edits a token, saves, activates, previews in folder and rejects bad import",
 			.getByRole<HTMLButtonElement>("button", { name: "Import into draft" })
 			.getAttribute("aria-disabled") === "true",
 	);
-	await page.screen.findByText(/^Could not read this theme/);
+	await page.screen.findByText(/^This Pi Roam theme is missing required settings/);
 	assert.equal(accentHex.value, "#123456");
 	assert.deepEqual(page.errors, []);
 });

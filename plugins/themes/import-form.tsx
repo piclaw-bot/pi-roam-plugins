@@ -4,7 +4,13 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import styles from "./gallery.module.css";
 import { messages } from "./messages.ts";
-import { importTheme, MAX_THEME_IMPORT_CHARS, MAX_THEME_NAME_CHARS, type ThemeThingState } from "./theme-state.ts";
+import {
+	type ImportRefusal,
+	importTheme,
+	MAX_THEME_IMPORT_CHARS,
+	MAX_THEME_NAME_CHARS,
+	type ThemeThingState,
+} from "./theme-state.ts";
 
 type Candidate = Extract<ReturnType<typeof importTheme>, { readonly ok: true }>;
 
@@ -22,8 +28,17 @@ type ImportProps = {
 	  }
 );
 
+const REFUSALS = {
+	size: "importPasteTooLarge",
+	json: "importBadJson",
+	external: "importExternal",
+	"vscode-colours": "importNeedsColours",
+	"native-format": "importNativeFormat",
+	"native-state": "importNativeState",
+} as const satisfies Record<ImportRefusal, string>;
+
 export function ThemeSwatches({ state }: { readonly state: ThemeThingState }) {
-	const palette = state.dark ?? state.light;
+	const palette = state.mode === "light" ? state.light : state.dark;
 	if (!palette) return null;
 	return (
 		<span aria-hidden="true" className={styles.swatches}>
@@ -61,7 +76,7 @@ export function ThemeImportForm(props: ImportProps) {
 		try {
 			return importTheme(text);
 		} catch {
-			return { ok: false as const };
+			return { ok: false as const, reason: "json" as const };
 		}
 	}, [text]);
 	const candidate = parsed?.ok ? parsed : undefined;
@@ -73,7 +88,7 @@ export function ThemeImportForm(props: ImportProps) {
 		(text.length > MAX_THEME_IMPORT_CHARS
 			? t("importPasteTooLarge")
 			: parsed?.ok === false
-				? t("importInvalid")
+				? t(REFUSALS[parsed.reason])
 				: undefined);
 	const canApply =
 		open && !disabled && !reading && !error && candidate !== undefined && (props.mode === "editor" || validName);
@@ -173,7 +188,9 @@ export function ThemeImportForm(props: ImportProps) {
 							</span>
 							<ThemeSwatches state={candidate.state} />
 						</div>
-						{candidate.state.mode !== "auto" ? <p className={styles.lead}>{t("importOneVariant")}</p> : null}
+						{candidate.state.light === null || candidate.state.dark === null ? (
+							<p className={styles.lead}>{t("importOneVariant")}</p>
+						) : null}
 						{candidate.dropped.length > 0 ? (
 							<details>
 								<summary>{t("importOmitted", candidate.dropped.length)}</summary>
@@ -200,6 +217,7 @@ export function ThemeImportForm(props: ImportProps) {
 				<div>
 					{props.mode === "folder" ? (
 						<Button
+							data-theme-import-create=""
 							disabled={!canApply}
 							pending={props.pending}
 							density="compact"
