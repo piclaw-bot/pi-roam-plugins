@@ -37,7 +37,7 @@ import {
 import { CommandGroup, CommandItem, useCommandMenuQuery } from "@earendil-works/pi-roam/v1/web/commands";
 import { openModalRoute, useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { preferenceSection, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import {
 	DEFAULT_TINT_OPTIONS,
@@ -522,11 +522,30 @@ function ThemeGallerySection() {
 	const [ignoreFolder, setIgnoreFolder] = usePreference(IgnoreFolderThemesPreference);
 	const personal = useRef<HTMLDivElement>(null);
 	const focusPalettes = () => personal.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
-	const paletteSection = (copy: FolderCopy) => (
-		<div ref={personal}>
-			<PersonalPalette copy={copy} ignoreFolder={ignoreFolder} setIgnoreFolder={setIgnoreFolder} />
-		</div>
-	);
+	const liveCopy = useRef<{ workspace: WorkspaceId; copy: FolderCopy }>(undefined);
+	const [folderActions, setFolderActions] = useState<{ workspace: WorkspaceId; canCopy: boolean; pending: boolean }>();
+	const publish = useCallback((where: WorkspaceId, copy: FolderCopy | undefined) => {
+		if (!copy) {
+			if (liveCopy.current?.workspace === where) liveCopy.current = undefined;
+			setFolderActions((before) => (before?.workspace === where ? undefined : before));
+			return;
+		}
+		liveCopy.current = { workspace: where, copy };
+		const { canCopy, pending } = copy;
+		setFolderActions((before) =>
+			before?.workspace === where && before.canCopy === canCopy && before.pending === pending
+				? before
+				: { workspace: where, canCopy, pending },
+		);
+	}, []);
+	const copy: FolderCopy = {
+		canCopy: folderActions?.workspace === workspace && folderActions?.canCopy === true,
+		pending: folderActions?.workspace === workspace && folderActions?.pending === true,
+		copyPreset: (preset) => {
+			const current = liveCopy.current;
+			if (current && current.workspace === workspace) current.copy.copyPreset(preset);
+		},
+	};
 	return (
 		<div className={styles.section} data-themes-gallery="">
 			{workspace && workspace !== PI_WORKSPACE ? (
@@ -535,22 +554,21 @@ function ThemeGallerySection() {
 					workspace={workspace}
 					ignoreFolder={ignoreFolder}
 					focusPalettes={focusPalettes}
-				>
-					{paletteSection}
-				</FolderGallery>
+					onCopyChange={publish}
+				/>
 			) : (
-				<>
-					<section className={styles.folderBox} data-themes-folder-themes="">
-						<h3 className={styles.heading}>{t("folderThemesHeading")}</h3>
-						{loading ? (
-							<LoadingStatus label={t("folderThemesLoading")} />
-						) : (
-							<p className={styles.lead}>{t("folderThemesUnavailable")}</p>
-						)}
-					</section>
-					{paletteSection({ canCopy: false, pending: false, copyPreset: () => {} })}
-				</>
+				<section className={styles.folderBox} data-themes-folder-themes="">
+					<h3 className={styles.heading}>{t("folderThemesHeading")}</h3>
+					{loading ? (
+						<LoadingStatus label={t("folderThemesLoading")} />
+					) : (
+						<p className={styles.lead}>{t("folderThemesUnavailable")}</p>
+					)}
+				</section>
 			)}
+			<div ref={personal}>
+				<PersonalPalette copy={copy} ignoreFolder={ignoreFolder} setIgnoreFolder={setIgnoreFolder} />
+			</div>
 		</div>
 	);
 }
