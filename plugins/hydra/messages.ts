@@ -94,6 +94,10 @@ export const messages = hydraPlugin.messages({
 		rendezvous: "Rendezvous discovery",
 		discoveryNote: "Find the parent by its signed record. Relay fallback works either way.",
 		noDiscovery: "Disabled on the parent. Relay fallback still works.",
+		bonjour: "Bonjour",
+		bonjourAdvertise: "Advertise this instance on the local network",
+		bonjourNote:
+			"Opt-in for this Pi instance only: the parent announces its endpoint ID and LAN addresses over mDNS (UDP 5353), visible to Bonjour browsers on the segment, so paired machines on the same network can connect directly without a relay. Allow UDP 5353 multicast at both ends. Machines only look up, never announce; turn lookup off per namespace on the machine with sh install.sh bonjour --name LABEL off. Relay fallback works either way, including when 5353 is blocked. Takes effect when the Hydra parent restarts, and never while it runs relay-only.",
 		unconfigured: "Check the parent configuration, then reopen machine settings.",
 		installation: "Installation",
 		installationMethod: "Installation method",

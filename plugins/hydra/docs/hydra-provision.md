@@ -21,6 +21,8 @@ command -v tar sha256sum timeout flock runuser getent systemctl awk groupadd use
 
 Use Iroh public relays unless the owner specifies a private HTTPS relay. Ordinary Hydra access requires no published UDP port, SSH login, VPN or Radius account. An existing SSH login can be used for installation. Allow outbound HTTPS and DNS. Outbound UDP lets Iroh try a direct path. A relay path is a valid connection.
 
+Bonjour advertise is a separate owner-only, per-instance opt-in in machine settings: it announces the parent endpoint ID and LAN addresses over mDNS (UDP 5353) so same-network machines can connect without a relay. Never enable it on someone else's behalf without approval; provisioning neither enables it nor needs it. Agent lookup is on by default, never announces, and root can turn it off per namespace on the machine (`sh install.sh bonjour --name LABEL off`). Relay fallback works either way.
+
 Relay choice and rendezvous are independent. `auto` selects public relays and signed discovery; `public` skips discovery. A private HTTPS origin alone skips discovery; `auto+` before that origin enables it. Explain that publication advertises the parent endpoint ID and relay location, including a private relay’s name, to n0. Never enable publication on someone else’s behalf without approval. Turning off a machine’s lookup does not stop publication by its parent. A custom client relay does not change the parent relay. Refuse credentials, paths, query strings and fragments in origins.
 
 ## Let the owner enrol the machine

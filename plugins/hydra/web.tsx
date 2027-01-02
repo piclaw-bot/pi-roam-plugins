@@ -35,7 +35,15 @@ function Status({ held }: ThingSettingsProps<typeof Hydra, readonly ["linkPath"]
 }
 type SetupProps = ThingSettingsProps<
 	typeof Hydra,
-	readonly ["paired", "setupMode", "linkPath", "pairingRevision", "suggestedLabel", "orphanedLabel"]
+	readonly [
+		"paired",
+		"setupMode",
+		"linkPath",
+		"pairingRevision",
+		"suggestedLabel",
+		"orphanedLabel",
+		"bonjourAdvertise",
+	]
 >;
 type Pair = NonNullable<SetupProps["held"]["can"]["pair"]>;
 
@@ -45,7 +53,15 @@ function Settings({ thing, held, workspace, readOnly }: SetupProps) {
 	// Pairing, labels and the Masters section are owner-only: a person with
 	// the pair tick. Everyone else, agents included, sees link status only.
 	const pair = !readOnly && me?.kind === "person" && me.owner ? held.can.pair : undefined;
-	const { paired, setupMode: mode, pairingRevision: revision, linkPath, suggestedLabel, orphanedLabel } = held.data;
+	const {
+		paired,
+		setupMode: mode,
+		pairingRevision: revision,
+		linkPath,
+		suggestedLabel,
+		orphanedLabel,
+		bonjourAdvertise,
+	} = held.data;
 	return (
 		<>
 			<div>
@@ -61,6 +77,7 @@ function Settings({ thing, held, workspace, readOnly }: SetupProps) {
 			{paired && pair ? (
 				<Masters pair={pair} revision={revision} linkPath={linkPath} suggestedLabel={suggestedLabel} />
 			) : null}
+			{pair && mode !== "unavailable" ? <Bonjour pair={pair} advertise={bonjourAdvertise} /> : null}
 			<MachineSettingsExtras machine={thing} workspace={workspace} readOnly={readOnly} />
 		</>
 	);
@@ -84,6 +101,32 @@ function Cleanup({ label }: { label: string }) {
 			<CopyButton copiedLabel={t("copied")} value={() => command}>
 				{t("copyCleanup")}
 			</CopyButton>
+		</Stack>
+	);
+}
+
+// Parent advertise is an instance-wide disclosure decision, so it lives
+// with the other owner-only settings and is labelled as this instance's,
+// not this machine's. The agent side is lookup-only and is toggled per
+// namespace on the machine itself.
+function Bonjour({ pair, advertise }: { pair: Pair; advertise: boolean }) {
+	const { t } = useMessages(messages);
+	const action = useAction(pair);
+	return (
+		<Stack gap="small">
+			<div>
+				<RowHeading>{t("bonjour")}</RowHeading>
+				<RowList>
+					<CheckRow
+						label={t("bonjourAdvertise")}
+						description={t("bonjourNote")}
+						checked={advertise}
+						disabled={action.pending}
+						onChange={(next) => void action.run((ctx) => pair.setBonjourAdvertise(next, ctx))}
+					/>
+				</RowList>
+			</div>
+			<ErrorLine text={action.error} />
 		</Stack>
 	);
 }
@@ -344,7 +387,15 @@ export default defineFacet((host, self) => {
 		status: { component: Status, read: ["linkPath"] as const },
 		settings: {
 			component: Settings,
-			read: ["paired", "setupMode", "linkPath", "pairingRevision", "suggestedLabel", "orphanedLabel"] as const,
+			read: [
+				"paired",
+				"setupMode",
+				"linkPath",
+				"pairingRevision",
+				"suggestedLabel",
+				"orphanedLabel",
+				"bonjourAdvertise",
+			] as const,
 		},
 	});
 	self.contribute(Translations, messages.translations);

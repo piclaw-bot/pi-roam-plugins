@@ -235,6 +235,8 @@ test("declared notices must resolve to regular files inside the crate", () => {
 			assert.throws(() => cargoNotice({ ...manifest, license_file }), /notice outside crate/);
 		}
 		assert.throws(() => cargoNotice({ ...manifest, license_file: "docs" }), /not a regular file/);
+		writeFileSync(join(dir, "LICENSE"), "TBD (open to suggestions)\n");
+		assert.throws(() => cargoNotice({ ...manifest, license_file: "LICENSE" }), /supply a reviewed license notice/);
 	} finally {
 		rmSync(root, { force: true, recursive: true });
 	}

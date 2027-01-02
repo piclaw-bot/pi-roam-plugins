@@ -26,6 +26,7 @@ The default setup uses public Iroh relays with rendezvous discovery off. Allow o
 
 - **Relay** carries traffic when a direct path is unavailable. The operator can use a private Iroh relay instead of the public network. In machine settings, **Custom** changes only that machine’s home relay. Enter an HTTPS origin without a path or credentials.
 - **Rendezvous discovery** helps a machine find its parent by its pinned identity. The operator can enable signed publication independently of the relay choice. This publishes the parent’s public endpoint ID and relay location, even for a private relay. A machine can opt out of lookup without disabling relay fallback, direct connections or publication for other machines.
+- **Bonjour** lets a machine on the same network as its parent connect directly without a relay or public rendezvous. It is off by default: a Pi owner opts this instance in with the **Bonjour** toggle in machine settings, and the parent then advertises its endpoint ID and LAN addresses over mDNS (UDP 5353), visible to Bonjour browsers on the segment. Machines only look up, never announce, and lookup can be turned off per namespace on the machine (`sh install.sh bonjour --name LABEL off`). Allow UDP 5353 multicast at both ends; when it is blocked, relay fallback works as before. The toggle takes effect when the Hydra parent restarts.
 
 Relay operators can observe endpoint IDs, network addresses, timing and traffic volume, but not the command stream. Existing direct IPv4 installations stay direct and still need a reachable parent UDP port.
 

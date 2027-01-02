@@ -83,9 +83,20 @@ than one namespace it refuses unless you pass `uninstall --all`, so it
 cannot be run by single-master muscle memory.
 
 Bonjour (mDNS) lookup is per namespace: `sh install.sh bonjour --name
-LABEL on|off` records the setting in the namespace state directory and
-restarts that namespace's link. Lookup is on by default; it takes effect
-when the parent advertises and the agent supports it.
+LABEL on|off` records the setting in the namespace state directory (a
+`bonjour` file holding `on` or `off`; absence means on, and the legacy
+namespace's state directory is `/var/lib/pi-hydra-link` itself) and
+restarts that namespace's link. Lookup is on by default and the agent
+never announces itself; it only resolves its pinned parent when that
+parent has opted in to advertising (the owner-only **Bonjour** toggle in
+machine settings, or a trailing `bonjour` field in the parent's
+`distribution` config, taking effect when the parent restarts). One
+master's Bonjour setting does not affect another's link. Allow UDP 5353
+multicast at both ends; if it is blocked, or the parent does not
+advertise, the link uses its relay or direct route as before. Lookup
+queries disclose that the machine is looking for its parent on each
+network it joins, so turn it off for namespaces where that matters. A
+link running `relay-only` does not look up.
 
 There are no per-namespace CPU, memory or task limits. Each link allows up
 to 32 pi-env streams in the shared home, so one master's runaway agent can

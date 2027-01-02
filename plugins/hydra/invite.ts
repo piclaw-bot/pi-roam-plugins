@@ -68,11 +68,14 @@ function clientRoute(parent: string, options?: PairingOptions) {
 	return relay ? `${route},${relay}` : route;
 }
 
-async function readDistribution(root: FileHandle, options?: PairingOptions | "no-lookup") {
-	const peer = await readStateFile(statePath(root, "public"), 64);
-	const [address, base, x64, arm64, extra] = (await readStateFile(statePath(root, "distribution"), distributionLimit))
-		.trim()
-		.split(/\s+/);
+// The distribution config is `route base x64 arm64`, with an optional
+// trailing `bonjour` field: this instance's opt-in to advertise its
+// endpoint ID and LAN addresses over mDNS. It is a parent setting only —
+// it never enters a pairing record, whose route stays exactly as before.
+function parseDistribution(contents: string) {
+	const fields = contents.trim().split(/\s+/);
+	const bonjour = fields.length === 5 && fields[4] === "bonjour";
+	const [address, base, x64, arm64, extra] = bonjour ? fields.slice(0, 4) : fields;
 	const release = base && parseReleaseBase(base);
 	if (
 		extra !== undefined ||
@@ -81,14 +84,64 @@ async function readDistribution(root: FileHandle, options?: PairingOptions | "no
 		!release ||
 		!x64 ||
 		!arm64 ||
-		![peer, x64, arm64].every((v) => /^[a-f0-9]{64}$/.test(v))
+		![x64, arm64].every((v) => /^[a-f0-9]{64}$/.test(v))
 	)
 		throw new Error("Invalid Hydra distribution settings.");
+	return { address, base, releaseBase: release.base, x64, arm64, bonjour };
+}
+
+async function readDistribution(root: FileHandle, options?: PairingOptions | "no-lookup") {
+	const peer = await readStateFile(statePath(root, "public"), 64);
+	if (!/^[a-f0-9]{64}$/.test(peer)) throw new Error("Invalid Hydra distribution settings.");
+	const { address, releaseBase, x64, arm64, bonjour } = parseDistribution(
+		await readStateFile(statePath(root, "distribution"), distributionLimit),
+	);
 	const route = clientRoute(
 		address,
 		options === "no-lookup" ? { mode: mode(address), rendezvous: false, relay: "" } : options,
 	);
-	return { peer, route, base: release.base, x64, arm64 };
+	return { peer, route, base: releaseBase, x64, arm64, bonjour };
+}
+
+export async function bonjourAdvertise(dir: string) {
+	return withStateDirectory(
+		dir,
+		async (root) =>
+			parseDistribution(await readStateFile(statePath(root, "distribution"), distributionLimit)).bonjour,
+	).catch(() => false);
+}
+
+// Rewrite only the trailing bonjour field, preserving the operator's
+// route, release base and checksums byte for byte. The parent reads the
+// distribution config at startup, so this takes effect on its next
+// restart; nothing here restarts it.
+export async function setBonjourAdvertise(dir: string, enabled: boolean, authorize?: CheckAuthority) {
+	return locked(dir, async (root) => {
+		await authorize?.();
+		const parsed = parseDistribution(await readStateFile(statePath(root, "distribution"), distributionLimit));
+		if (parsed.bonjour === enabled) return;
+		const fields = [parsed.address, parsed.base, parsed.x64, parsed.arm64];
+		if (enabled) fields.push("bonjour");
+		const pending = statePath(root, ".distribution.pending");
+		await rm(pending, { force: true }); // Inactive staging from an interrupted toggle.
+		const handle = await open(pending, "wx", 0o600);
+		try {
+			try {
+				await handle.writeFile(`${fields.join(" ")}\n`);
+				await handle.sync();
+			} finally {
+				await handle.close();
+			}
+			await authorize?.();
+			await rename(pending, statePath(root, "distribution"));
+			await root.sync();
+		} catch (error) {
+			// Never remove a published distribution config: a failed
+			// toggle must leave the parent's settings intact either way.
+			await rm(pending, { force: true });
+			throw error;
+		}
+	});
 }
 
 const installLease = ".provisioning";
@@ -260,7 +313,7 @@ export type ProvisionDistribution = Awaited<ReturnType<typeof provisionDistribut
 
 async function checkProvisionDistribution(root: FileHandle, expected: ProvisionDistribution) {
 	const current = await readProvisionDistribution(root);
-	if ((["peer", "route", "base", "x64", "arm64"] as const).some((key) => current[key] !== expected[key]))
+	if ((["peer", "route", "base", "x64", "arm64", "bonjour"] as const).some((key) => current[key] !== expected[key]))
 		throw new Error("The Hydra parent distribution changed after review.");
 }
 

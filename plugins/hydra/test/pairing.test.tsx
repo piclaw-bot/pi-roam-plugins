@@ -34,6 +34,8 @@ for (const [width, setup] of [
 		const mode = standInValue<string>("auto");
 		const suggestedLabel = standInValue<string>("lab-pi");
 		const orphanedLabel = standInValue<string>("");
+		const bonjourAdvertise = standInValue<boolean>(false);
+		const bonjourToggles: boolean[] = [];
 		const viewport = { phone: width < 600, width, height: 800 };
 		const page = await fixturePage(
 			{
@@ -56,6 +58,12 @@ for (const [width, setup] of [
 						pairingRevision: self.derive([paired.watch(self)], ([isPaired]) => (isPaired ? 123 : 0)),
 						suggestedLabel: suggestedLabel.watch(self),
 						orphanedLabel: orphanedLabel.watch(self),
+						bonjourAdvertise: bonjourAdvertise.watch(self),
+						setBonjourAdvertise: async (enabled) => {
+							bonjourToggles.push(enabled);
+							bonjourAdvertise.set(enabled);
+							return null;
+						},
 						revoke: async (revision) => {
 							revoked.push(revision);
 							paired.set(false);
@@ -92,6 +100,8 @@ for (const [width, setup] of [
 				assert.ok(page.screen.queryByRole("textbox", { name: "Linux execution account" }) === null);
 				assert.ok(page.screen.queryByRole("textbox", { name: "Namespace label" }) === null);
 				assert.equal(page.screen.queryByText("Masters"), null);
+				assert.equal(page.screen.queryByText("Bonjour"), null);
+				assert.ok(page.screen.queryByRole("checkbox", { name: /Advertise this instance/ }) === null);
 				assert.ok(page.screen.queryByRole("button", { name: "Create pairing record" }) === null);
 				assert.ok(page.screen.queryByRole("button", { name: "Create installation command" }) === null);
 				assert.deepEqual(issued, []);
@@ -105,6 +115,18 @@ for (const [width, setup] of [
 			const method = await page.screen.findByRole("combobox", {
 				name: "Installation method Automatic installation",
 			});
+			const bonjour = await page.screen.findByRole("checkbox", {
+				name: /Advertise this instance on the local network/,
+			});
+			assert.equal((bonjour as HTMLInputElement).checked, false);
+			await page.user.click(bonjour);
+			await waitFor(() => assert.deepEqual(bonjourToggles, [true]));
+			await waitFor(() =>
+				assert.equal(
+					(page.screen.getByRole("checkbox", { name: /Advertise this instance/ }) as HTMLInputElement).checked,
+					true,
+				),
+			);
 			const relaySettings = await page.screen.findByText("Relay settings · Iroh public · Discovery on", {
 				selector: "summary",
 			});

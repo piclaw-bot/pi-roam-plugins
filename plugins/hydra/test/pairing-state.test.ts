@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, type TestContext } from "node:test";
 import { forgetSlot, makeSlot, pairingPin, revokePairing, slotOf } from "../grants.ts";
-import { inviteRecord, setupMode } from "../invite.ts";
+import { bonjourAdvertise, inviteRecord, setBonjourAdvertise, setupMode } from "../invite.ts";
 
 const options = { mode: "public", relay: "", rendezvous: false };
 const distribution = `public https://fixture.invalid/release ${"a".repeat(64)} ${"b".repeat(64)}`;
@@ -277,4 +277,36 @@ it("rolls back only its own new empty slot if the owner loses access during crea
 		{ code: "EEXIST" },
 	);
 	assert.equal((await stat(folder)).isDirectory(), true);
+});
+
+it("keeps Bonjour advertise as a parent-only distribution opt-in", async (t) => {
+	const { root, distPath } = await state(t);
+	await makeSlot(root, machine);
+	assert.equal(await bonjourAdvertise(root), false);
+	const record = await inviteRecord(root, machine, options);
+	assert.equal(record.split(" ")[1], "public");
+	await setBonjourAdvertise(root, true);
+	assert.equal(await readFile(distPath, "utf8"), `${distribution} bonjour\n`);
+	assert.equal(await bonjourAdvertise(root), true);
+	assert.equal(await setupMode(root), "public");
+	// The pairing record never carries the parent opt-in.
+	assert.equal((await inviteRecord(root, machine, options)).split(" ")[1], "public");
+	await setBonjourAdvertise(root, true);
+	assert.equal(await readFile(distPath, "utf8"), `${distribution} bonjour\n`);
+	await assert.rejects(
+		setBonjourAdvertise(root, false, async () => {
+			throw new Error("fixture authority lost");
+		}),
+		/fixture authority lost/,
+	);
+	assert.equal(await readFile(distPath, "utf8"), `${distribution} bonjour\n`);
+	await setBonjourAdvertise(root, false);
+	assert.equal(await readFile(distPath, "utf8"), `${distribution}\n`);
+	assert.equal(await bonjourAdvertise(root), false);
+	// A mistyped flag is invalid settings, never a silent enable.
+	await writeFile(distPath, `${distribution} bonjor`);
+	assert.equal(await bonjourAdvertise(root), false);
+	await assert.rejects(inviteRecord(root, machine, options), /Invalid Hydra distribution settings/);
+	await assert.rejects(setBonjourAdvertise(root, true), /Invalid Hydra distribution settings/);
+	assert.equal(await readFile(distPath, "utf8"), `${distribution} bonjor`);
 });
